@@ -128,6 +128,13 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
     const isSplit = runs.length > 1;
     const isMerge = validRowIndices.length > 1;
 
+    if (runs.length === 0) {
+      // Every referenced ingredient row in this stage column is already occupied by an earlier step;
+      // preserve the step in unlinkedSteps so the CFE view never silently drops a step.
+      unlinkedSteps.push(step);
+      continue;
+    }
+
     for (const run of runs) {
       const startRow = run[0]!;
       const span = run.length;

@@ -1,7 +1,10 @@
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import type {
+  Allergen,
   IngredientCatalogItem,
   Recipe,
   RecipeIngredient,
@@ -11,6 +14,7 @@ import { deriveCfeStepsFromText } from '../shared/cfe.js';
 
 const MAX_HTML_BYTES = 2 * 1024 * 1024; // 2 MB cap
 const FETCH_TIMEOUT_MS = 10_000;
+const MAX_REDIRECTS = 5;
 
 export function isBlockedIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
@@ -29,7 +33,12 @@ export function isBlockedIp(ip: string): boolean {
     const lower = ip.toLowerCase();
     if (lower === '::1' || lower === '::') return true;
     if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // ULA
-    if (lower.startsWith('fe8') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')) {
+    if (
+      lower.startsWith('fe8') ||
+      lower.startsWith('fe9') ||
+      lower.startsWith('fea') ||
+      lower.startsWith('feb')
+    ) {
       return true; // link-local
     }
     if (lower.startsWith('::ffff:')) {
@@ -40,7 +49,13 @@ export function isBlockedIp(ip: string): boolean {
   return true;
 }
 
-export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
+export interface ValidatedPublicTarget {
+  url: URL;
+  address: string;
+  family: 4 | 6;
+}
+
+export async function assertSafePublicUrl(rawUrl: string): Promise<ValidatedPublicTarget> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
@@ -52,7 +67,7 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
     throw new Error('Only http:// and https:// recipe URLs are allowed.');
   }
 
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
     host === 'localhost' ||
     host.endsWith('.local') ||
@@ -62,11 +77,12 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
     throw new Error('Private or local network URLs are not allowed.');
   }
 
-  if (net.isIP(host)) {
+  const ipVer = net.isIP(host);
+  if (ipVer === 4 || ipVer === 6) {
     if (isBlockedIp(host)) {
       throw new Error('Private or loopback IP addresses are not allowed.');
     }
-    return parsed;
+    return { url: parsed, address: host, family: ipVer };
   }
 
   const records = await dns.lookup(host, { all: true });
@@ -78,7 +94,135 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
       throw new Error('URL resolves to a private or loopback IP address.');
     }
   }
-  return parsed;
+  const primary = records[0]!;
+  return {
+    url: parsed,
+    address: primary.address,
+    family: primary.family === 6 ? 6 : 4,
+  };
+}
+
+export function isHttpUrl(raw?: string): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetch a validated public URL with:
+ * - pinned DNS lookup (prevents DNS rebinding / TOCTOU)
+ * - manual redirect loop re-validating every hop through assertSafePublicUrl
+ * - streaming 2 MB body cap (rejects oversized Content-Length and aborts mid-stream)
+ */
+export async function fetchPublicHtml(
+  rawUrl: string,
+  maxRedirects = MAX_REDIRECTS,
+  maxBytes = MAX_HTML_BYTES
+): Promise<{ html: string; finalUrl: string }> {
+  let currentUrl = rawUrl;
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const target = await assertSafePublicUrl(currentUrl);
+    const response = await requestPinnedOnce(target, maxBytes);
+
+    if (
+      response.statusCode >= 300 &&
+      response.statusCode < 400 &&
+      response.location
+    ) {
+      if (hop === maxRedirects) {
+        throw new Error('Recipe URL exceeded maximum redirect limit.');
+      }
+      currentUrl = new URL(response.location, target.url).toString();
+      continue;
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw new Error(`Recipe URL returned HTTP ${response.statusCode}.`);
+    }
+
+    return { html: response.body, finalUrl: target.url.toString() };
+  }
+
+  throw new Error('Recipe URL exceeded maximum redirect limit.');
+}
+
+function requestPinnedOnce(
+  target: ValidatedPublicTarget,
+  maxBytes: number
+): Promise<{ statusCode: number; location?: string; body: string }> {
+  return new Promise((resolve, reject) => {
+    const isHttps = target.url.protocol === 'https:';
+    const mod = isHttps ? https : http;
+    const req = mod.request(
+      {
+        protocol: target.url.protocol,
+        hostname: target.url.hostname,
+        port: target.url.port || (isHttps ? 443 : 80),
+        path: `${target.url.pathname}${target.url.search}`,
+        method: 'GET',
+        timeout: FETCH_TIMEOUT_MS,
+        // Pin the already-validated IP to prevent DNS rebinding (TOCTOU)
+        lookup: (_host, _opts, cb) => {
+          cb(null, target.address, target.family);
+        },
+        headers: {
+          Host: target.url.host,
+          'User-Agent': 'mise-local-recipe-importer/0.1 (personal household app)',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      },
+      (res) => {
+        const statusCode = res.statusCode ?? 0;
+        const location = typeof res.headers.location === 'string' ? res.headers.location : undefined;
+
+        // If redirect, drain and return immediately so the caller validates the next hop
+        if (statusCode >= 300 && statusCode < 400 && location) {
+          res.resume();
+          resolve({ statusCode, location, body: '' });
+          return;
+        }
+
+        const contentLength = Number(res.headers['content-length'] ?? 0);
+        if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+          req.destroy();
+          reject(new Error('Recipe page exceeded the 2 MB size limit.'));
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let total = 0;
+
+        res.on('data', (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > maxBytes) {
+            req.destroy();
+            reject(new Error('Recipe page exceeded the 2 MB size limit.'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+
+        res.on('end', () => {
+          resolve({ statusCode, body: Buffer.concat(chunks).toString('utf-8') });
+        });
+
+        res.on('error', (err) => reject(err));
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error('Recipe URL request timed out.'));
+    });
+
+    req.on('error', (err) => reject(err));
+    req.end();
+  });
 }
 
 export function parseIsoDurationMinutes(iso?: string): number {
@@ -162,12 +306,10 @@ export function parseIngredientLine(line: string): {
   prepNote?: string;
 } {
   const clean = line.replace(/\s+/g, ' ').trim();
-  // Split optional prep note after comma
   const [mainPart, ...noteParts] = clean.split(',');
   const prepNote = noteParts.join(',').trim() || undefined;
   const text = (mainPart ?? clean).trim();
 
-  // Match leading quantity like "500g", "1 1/2 tbsp", "2 large", "½ tsp"
   const m = text.match(/^(\d+(?:\.\d+)?|\d+\/\d+|[½⅓⅔¼¾])(?:\s+(\d+\/\d+|[½⅓⅔¼¾]))?\s*([a-zA-Z]+)?\s*(.*)$/);
   if (!m) {
     return { quantity: 1, unit: 'pcs', name: text || clean, prepNote };
@@ -184,7 +326,6 @@ export function parseIngredientLine(line: string): {
 
   if (rawUnit && UNIT_ALIASES[rawUnit]) {
     unit = UNIT_ALIASES[rawUnit];
-    // Convert US/imperial cups/oz/lb into metric ml/g cleanly
     if (rawUnit === 'cup' || rawUnit === 'cups') qty = Math.round(qty * 240);
     if (rawUnit === 'oz') qty = Math.round(qty * 28.35);
     if (rawUnit === 'lb') qty = Math.round(qty * 454);
@@ -192,42 +333,80 @@ export function parseIngredientLine(line: string): {
     name = [m[3], m[4]].filter(Boolean).join(' ').trim();
   }
 
-  // Strip leading "of "
   name = name.replace(/^of\s+/i, '').trim() || clean;
   return { quantity: Math.max(0.1, Math.round(qty * 100) / 100), unit, name, prepNote };
+}
+
+const INGREDIENT_STOP_WORDS = new Set([
+  'ripe', 'fresh', 'frozen', 'tinned', 'canned', 'dried', 'smoked', 'sliced',
+  'diced', 'chopped', 'minced', 'ground', 'irish', 'spanish', 'greek', 'free',
+  'range', 'organic', 'large', 'medium', 'small', 'lean', 'baby', 'soft',
+  'smooth', 'extra', 'virgin', 'light', 'full', 'clear', 'brown', 'white',
+  'green', 'mixed', 'mature', 'boneless', 'firm', 'flat', 'split', 'double',
+  'concentrated', 'sweet', 'style', 'natural', 'whole', 'raw', 'cooked',
+  'plain', 'fine', 'finely', 'coarse',
+]);
+
+function tokenizeName(s: string): string[] {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !INGREDIENT_STOP_WORDS.has(w));
 }
 
 export function matchCatalogIngredient(
   parsedName: string,
   catalog: IngredientCatalogItem[]
 ): IngredientCatalogItem | null {
-  const lower = parsedName.toLowerCase();
-  // Exact or substring match
+  const lower = parsedName.toLowerCase().trim();
+  if (!lower) return null;
+
   for (const item of catalog) {
-    const itemLower = item.name.toLowerCase();
+    const itemLower = item.name.toLowerCase().trim();
+    if (!itemLower) continue;
     if (lower === itemLower || lower.includes(itemLower) || itemLower.includes(lower)) {
       return item;
     }
   }
-  // Token overlap match
-  const tokens = lower
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 4);
+
+  const tokens = tokenizeName(lower);
+  if (tokens.length === 0) return null;
+
   let best: IngredientCatalogItem | null = null;
   let bestScore = 0;
   for (const item of catalog) {
-    const itemWords = item.name
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/);
-    const overlap = tokens.filter((t) => itemWords.some((w) => w.includes(t) || t.includes(w))).length;
+    const itemWords = tokenizeName(item.name);
+    if (itemWords.length === 0) continue;
+    const overlap = tokens.filter((t) =>
+      itemWords.some((w) => w === t || w.includes(t) || t.includes(w))
+    ).length;
     if (overlap > bestScore) {
       bestScore = overlap;
       best = item;
     }
   }
   return bestScore > 0 ? best : null;
+}
+
+const ALLERGEN_PATTERNS: Array<{ allergen: Allergen; pattern: RegExp }> = [
+  { allergen: 'gluten', pattern: /\b(wheat|flour|bread|pasta|spaghetti|penne|noodle|couscous|barley|rye|tortilla|naan|pitta|soy sauce|crouton|breadcrumb)\b/i },
+  { allergen: 'dairy', pattern: /\b(milk|cream|butter|cheese|cheddar|parmesan|mozzarella|feta|halloumi|ricotta|yogurt|yoghurt|whey|ghee|pesto)\b/i },
+  { allergen: 'eggs', pattern: /\b(egg|eggs|mayo|mayonnaise|aioli)\b/i },
+  { allergen: 'fish', pattern: /\b(fish|salmon|cod|haddock|tuna|mackerel|trout|anchovy|anchovies|sardine|sea bass)\b/i },
+  { allergen: 'shellfish', pattern: /\b(prawn|prawns|shrimp|crab|lobster|mussel|mussels|clam|clams|scallop|oyster|squid|calamari)\b/i },
+  { allergen: 'nuts', pattern: /\b(walnut|walnuts|almond|almonds|cashew|cashews|hazelnut|pecan|pistachio|pine nut|macadamia|pesto)\b/i },
+  { allergen: 'peanuts', pattern: /\b(peanut|peanuts|satay)\b/i },
+  { allergen: 'soy', pattern: /\b(soy|soya|tofu|edamame|tempeh|miso|tamari)\b/i },
+  { allergen: 'sesame', pattern: /\b(sesame|tahini)\b/i },
+];
+
+export function inferAllergensFromName(name: string): Allergen[] {
+  const found: Allergen[] = [];
+  for (const { allergen, pattern } of ALLERGEN_PATTERNS) {
+    if (pattern.test(name)) found.push(allergen);
+  }
+  return found;
 }
 
 function extractRecipeJsonLd(html: string): Record<string, unknown> | null {
@@ -347,10 +526,15 @@ export function parseRecipeFromHtml(
           id: ingredientId,
           name: parsed.name,
           aisle: 'Other',
-          baseUnit: parsed.unit === 'ml' || parsed.unit === 'l' || parsed.unit === 'tbsp' || parsed.unit === 'tsp' ? 'ml' : parsed.unit === 'pcs' || parsed.unit === 'clove' ? 'pcs' : 'g',
+          baseUnit:
+            parsed.unit === 'ml' || parsed.unit === 'l' || parsed.unit === 'tbsp' || parsed.unit === 'tsp'
+              ? 'ml'
+              : parsed.unit === 'pcs' || parsed.unit === 'clove'
+                ? 'pcs'
+                : 'g',
           gramsPerPiece: 100,
           nutritionPer100: { kcal: 100, proteinG: 4, carbsG: 12, fatG: 3, fiberG: 2 },
-          allergens: [],
+          allergens: inferAllergensFromName(parsed.name),
         });
       }
       return {
@@ -391,33 +575,6 @@ export async function importRecipeFromUrl(
   rawUrl: string,
   catalog: IngredientCatalogItem[]
 ): Promise<{ recipe: Recipe; newCatalogItems: IngredientCatalogItem[] }> {
-  const safeUrl = await assertSafePublicUrl(rawUrl);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
-  try {
-    const res = await fetch(safeUrl.toString(), {
-      method: 'GET',
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'mise-local-recipe-importer/0.1 (personal household app)',
-        Accept: 'text/html,application/xhtml+xml',
-      },
-    });
-
-    if (!res.ok) {
-      throw new Error(`Recipe URL returned HTTP ${res.status}.`);
-    }
-
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength > MAX_HTML_BYTES) {
-      throw new Error('Recipe page exceeded the 2 MB size limit.');
-    }
-    const html = new TextDecoder('utf-8').decode(buf);
-    return parseRecipeFromHtml(html, safeUrl.toString(), catalog);
-  } finally {
-    clearTimeout(timer);
-  }
+  const { html, finalUrl } = await fetchPublicHtml(rawUrl);
+  return parseRecipeFromHtml(html, finalUrl, catalog);
 }

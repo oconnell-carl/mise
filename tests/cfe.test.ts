@@ -56,4 +56,37 @@ describe('Cooking for Engineers (buildCfeTable)', () => {
     const covered = new Set(steps.flatMap((s) => s.ingredientIds));
     expect(covered).toEqual(new Set(['ing-1', 'ing-2', 'ing-3']));
   });
+
+  it('preserves colliding same-column steps in unlinkedSteps instead of dropping them (F2 regression)', () => {
+    const recipe = {
+      id: 'collide-test',
+      title: 'Collide Test',
+      description: '',
+      servings: 2,
+      prepMin: 5,
+      cookMin: 5,
+      isFavorite: false,
+      dietaryTags: [],
+      appliances: ['hob' as const],
+      ingredients: [
+        { id: 'ing-1', ingredientId: 'onion', name: 'Brown onions', quantity: 1, unit: 'pcs' as const, orderIndex: 0 },
+      ],
+      steps: [
+        { id: 's1', stageIndex: 0, stageLabel: 'Prep', instruction: 'Chop the onion.', ingredientIds: ['ing-1'] },
+        { id: 's2', stageIndex: 0, stageLabel: 'Prep', instruction: 'Fry the onion.', ingredientIds: ['ing-1'] },
+      ],
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+    };
+
+    const table = buildCfeTable(recipe, 2);
+    const renderedIds = new Set<string>();
+    for (const row of table.rows) {
+      for (const cell of Object.values(row.cells)) {
+        if (cell.kind === 'step' && cell.stepId) renderedIds.add(cell.stepId);
+      }
+    }
+    for (const s of table.unlinkedSteps) renderedIds.add(s.id);
+    expect(renderedIds).toEqual(new Set(['s1', 's2']));
+  });
 });

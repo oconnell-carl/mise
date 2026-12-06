@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   assertSafePublicUrl,
+  inferAllergensFromName,
   isBlockedIp,
+  isHttpUrl,
+  matchCatalogIngredient,
   parseIngredientLine,
   parseRecipeFromHtml,
 } from '../src/server/urlImporter.js';
@@ -71,6 +74,22 @@ describe('urlImporter SSRF & parsing', () => {
     expect(recipe.ingredients).toHaveLength(3);
     expect(recipe.steps).toHaveLength(2);
     expect(recipe.steps.flatMap((s) => s.ingredientIds).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('does not falsely match novel ingredients to seed items with trailing punctuation (F1 regression)', () => {
+    expect(matchCatalogIngredient('walnuts', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('ripe bananas', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('raw prawns', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('caster sugar', SEED_INGREDIENTS)).toBeNull();
+  });
+
+  it('infers common allergens for novel imported ingredients (F3 regression)', () => {
+    expect(inferAllergensFromName('raw king prawns')).toContain('shellfish');
+    expect(inferAllergensFromName('chopped walnuts')).toContain('nuts');
+    expect(inferAllergensFromName('basil pesto')).toContain('nuts');
+    expect(inferAllergensFromName('basil pesto')).toContain('dairy');
+    expect(isHttpUrl('https://example.com/recipe')).toBe(true);
+    expect(isHttpUrl('javascript:alert(1)')).toBe(false);
   });
 });
 

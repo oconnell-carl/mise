@@ -6,7 +6,7 @@ Locally hosted recipe, budgeting, nutrition, weekly meal planning, and Irish sup
 
 - `npm run dev` — start API server (`:3847`) and Vite client (`:5173`) concurrently
 - `npm run build` — build production client (`dist/client`) and typecheck
-- `npm start` — run production server on `0.0.0.0:3847` (serves API + built frontend, reachable over Tailscale)
+- `npm start` — run production server on `127.0.0.1:3847` (serves API + built frontend; expose to iPhone over Tailscale with `tailscale serve --bg 3847` or override `HOST`)
 - `npm test` — run Vitest unit & integration suite
 - `npm run typecheck` — run `tsc --noEmit`
 

@@ -94,9 +94,12 @@ export async function refreshStorePricesLive(
     };
   }
 
-  const sample = ingredients.slice(0, limit);
+  // Only query built-in catalogue items (never custom user/imported recipe ingredient text)
+  const sample = ingredients.filter((i) => !i.id.startsWith('custom-')).slice(0, limit);
   let updatedLive = 0;
   let blockedReason = '';
+
+  const MAX_STORE_HTML_BYTES = 2 * 1024 * 1024;
 
   for (const ing of sample) {
     const url = buildUrl(ing.name);
@@ -105,6 +108,7 @@ export async function refreshStorePricesLive(
     try {
       const res = await fetch(url, {
         method: 'GET',
+        redirect: 'manual',
         signal: controller.signal,
         headers: {
           'User-Agent': 'mise-local-price-checker/0.1 (personal household meal planner)',
@@ -118,7 +122,32 @@ export async function refreshStorePricesLive(
       }
       if (!res.ok) continue;
 
-      const html = await res.text();
+      const cl = Number(res.headers.get('content-length') ?? 0);
+      if (Number.isFinite(cl) && cl > MAX_STORE_HTML_BYTES) continue;
+
+      const reader = res.body?.getReader();
+      let html = '';
+      if (reader) {
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > MAX_STORE_HTML_BYTES) {
+            await reader.cancel();
+            break;
+          }
+          chunks.push(value);
+        }
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const c of chunks) {
+          merged.set(c, offset);
+          offset += c.byteLength;
+        }
+        html = new TextDecoder('utf-8').decode(merged);
+      }
       if (/captcha|cf-turnstile|access denied|verify you are human/i.test(html)) {
         blockedReason = 'anti-bot challenge detected';
         break;

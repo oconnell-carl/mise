@@ -213,6 +213,15 @@ export function RecipeDetail({
           </div>
         </div>
 
+        {metrics.missingPriceIngredientIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-800/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span>
+              {metrics.missingPriceIngredientIds.length} ingredient(s) have no local price for {storeName} yet (counted as €0.00). Add their prices in the Stores tab for exact meal costing.
+            </span>
+          </div>
+        )}
+
         {metrics.allergens.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-amber-300">
             <AlertTriangle className="h-3.5 w-3.5" />

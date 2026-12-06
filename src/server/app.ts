@@ -17,11 +17,21 @@ import {
 } from '../shared/calculations.js';
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
 import { MiseDb } from './db.js';
-import { importRecipeFromUrl } from './urlImporter.js';
+import { importRecipeFromUrl, isHttpUrl } from './urlImporter.js';
 import { refreshStorePricesLive } from './storeFetcher.js';
 
 export function getMondayIso(date = new Date()): string {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  // Compute local calendar date in Europe/Dublin so IST summer midnight does not drift
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Dublin',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = Number(parts.find((p) => p.type === 'year')?.value ?? date.getUTCFullYear());
+  const month = Number(parts.find((p) => p.type === 'month')?.value ?? date.getUTCMonth() + 1);
+  const dayNum = Number(parts.find((p) => p.type === 'day')?.value ?? date.getUTCDate());
+  const d = new Date(Date.UTC(year, month - 1, dayNum));
   const day = d.getUTCDay();
   const diff = day === 0 ? -6 : 1 - day;
   d.setUTCDate(d.getUTCDate() + diff);
@@ -144,7 +154,7 @@ export function createApp(db: MiseDb) {
       servings: body.servings && body.servings > 0 ? Math.round(body.servings) : 4,
       prepMin: body.prepMin ?? 10,
       cookMin: body.cookMin ?? 20,
-      sourceUrl: body.sourceUrl,
+      sourceUrl: isHttpUrl(body.sourceUrl) ? body.sourceUrl!.trim() : undefined,
       isFavorite: Boolean(body.isFavorite),
       dietaryTags: Array.isArray(body.dietaryTags) ? body.dietaryTags : [],
       appliances: Array.isArray(body.appliances) && body.appliances.length > 0 ? body.appliances : ['hob'],
@@ -168,6 +178,12 @@ export function createApp(db: MiseDb) {
       ...existing,
       ...body,
       id: existing.id,
+      sourceUrl:
+        body.sourceUrl !== undefined
+          ? isHttpUrl(body.sourceUrl)
+            ? body.sourceUrl.trim()
+            : undefined
+          : existing.sourceUrl,
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),
     };

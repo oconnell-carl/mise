@@ -81,4 +81,18 @@ describe('mise API integration', () => {
     expect(updated.priceEur).toBe(4.49);
     expect(updated.source).toBe('local');
   });
+
+  it('strips non-http sourceUrl on manual recipe create (S6 regression)', async () => {
+    const res = await fetch(`${baseUrl}/api/recipes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Safe Link Test',
+        sourceUrl: 'javascript:alert(1)',
+      }),
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { sourceUrl?: string };
+    expect(created.sourceUrl).toBeUndefined();
+  });
 });

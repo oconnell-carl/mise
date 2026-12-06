@@ -10,7 +10,13 @@ npm run build
 npm start
 ```
 
-Open `http://localhost:3847` on your MacBook, or `http://<tailscale-host>:3847` (e.g. `http://100.115.141.96:3847`) on your iPhone over Tailscale.
+Open `http://127.0.0.1:3847` on your MacBook. To reach it from your iPhone over Tailscale without exposing it to the local LAN, run:
+
+```bash
+tailscale serve --bg 3847
+```
+
+(Or set `HOST=0.0.0.0` explicitly if you want direct tailnet/LAN binding.)
 
 For development with hot reload:
 
