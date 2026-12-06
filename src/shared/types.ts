@@ -1,0 +1,245 @@
+export type StoreId = 'tesco-ie' | 'dunnes' | 'supervalu' | 'aldi-ie' | 'lidl-ie';
+
+export type Aisle =
+  | 'Produce'
+  | 'Meat & Fish'
+  | 'Dairy & Eggs'
+  | 'Bakery'
+  | 'Pantry & Tins'
+  | 'Frozen'
+  | 'Spices & Oils'
+  | 'Other';
+
+export const AISLE_ORDER: Aisle[] = [
+  'Produce',
+  'Bakery',
+  'Meat & Fish',
+  'Dairy & Eggs',
+  'Pantry & Tins',
+  'Spices & Oils',
+  'Frozen',
+  'Other',
+];
+
+export type BaseUnit = 'g' | 'ml' | 'pcs';
+
+export type Unit =
+  | 'g'
+  | 'kg'
+  | 'ml'
+  | 'l'
+  | 'pcs'
+  | 'tbsp'
+  | 'tsp'
+  | 'clove'
+  | 'slice'
+  | 'can'
+  | 'bunch';
+
+export type Allergen =
+  | 'gluten'
+  | 'dairy'
+  | 'eggs'
+  | 'fish'
+  | 'shellfish'
+  | 'nuts'
+  | 'peanuts'
+  | 'soy'
+  | 'sesame';
+
+export const ALL_ALLERGENS: Allergen[] = [
+  'gluten',
+  'dairy',
+  'eggs',
+  'fish',
+  'shellfish',
+  'nuts',
+  'peanuts',
+  'soy',
+  'sesame',
+];
+
+export type DietaryTag =
+  | 'vegetarian'
+  | 'vegan'
+  | 'pescatarian'
+  | 'gluten-free'
+  | 'dairy-free'
+  | 'high-protein'
+  | 'budget';
+
+export const ALL_DIETARY_TAGS: DietaryTag[] = [
+  'vegetarian',
+  'vegan',
+  'pescatarian',
+  'gluten-free',
+  'dairy-free',
+  'high-protein',
+  'budget',
+];
+
+export type Appliance =
+  | 'hob'
+  | 'oven'
+  | 'air-fryer'
+  | 'slow-cooker'
+  | 'microwave'
+  | 'blender';
+
+export const ALL_APPLIANCES: Appliance[] = [
+  'hob',
+  'oven',
+  'air-fryer',
+  'slow-cooker',
+  'microwave',
+  'blender',
+];
+
+export interface StoreInfo {
+  id: StoreId;
+  name: string;
+  supportsLiveFetch: boolean;
+  website: string;
+}
+
+export const IRISH_STORES: StoreInfo[] = [
+  { id: 'tesco-ie', name: 'Tesco Ireland', supportsLiveFetch: true, website: 'https://www.tesco.ie' },
+  { id: 'dunnes', name: 'Dunnes Stores', supportsLiveFetch: true, website: 'https://www.dunnesstoresgrocery.com' },
+  { id: 'supervalu', name: 'SuperValu', supportsLiveFetch: true, website: 'https://shop.supervalu.ie' },
+  { id: 'aldi-ie', name: 'Aldi Ireland', supportsLiveFetch: false, website: 'https://www.aldi.ie' },
+  { id: 'lidl-ie', name: 'Lidl Ireland', supportsLiveFetch: false, website: 'https://www.lidl.ie' },
+];
+
+export interface NutritionProfile {
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  fiberG: number;
+}
+
+export interface IngredientCatalogItem {
+  id: string;
+  name: string;
+  aisle: Aisle;
+  baseUnit: BaseUnit;
+  /** Weight in grams per 1 piece (used when baseUnit is 'pcs' or converting pcs <-> g). */
+  gramsPerPiece: number;
+  /** Nutrition per 100g (or per 100ml for liquids). */
+  nutritionPer100: NutritionProfile;
+  allergens: Allergen[];
+}
+
+export type PriceSource = 'live' | 'cached' | 'local';
+
+export interface StorePrice {
+  storeId: StoreId;
+  ingredientId: string;
+  packSize: number;
+  packUnit: BaseUnit;
+  priceEur: number;
+  productName: string;
+  productUrl?: string;
+  source: PriceSource;
+  updatedAt: string;
+}
+
+export interface RecipeIngredient {
+  id: string;
+  ingredientId: string;
+  name: string;
+  quantity: number;
+  unit: Unit;
+  prepNote?: string;
+  orderIndex: number;
+}
+
+export interface RecipeStep {
+  id: string;
+  stageIndex: number;
+  stageLabel: string;
+  instruction: string;
+  ingredientIds: string[];
+  durationMin?: number;
+}
+
+export interface Recipe {
+  id: string;
+  title: string;
+  description: string;
+  servings: number;
+  prepMin: number;
+  cookMin: number;
+  sourceUrl?: string;
+  isFavorite: boolean;
+  dietaryTags: DietaryTag[];
+  appliances: Appliance[];
+  ingredients: RecipeIngredient[];
+  steps: RecipeStep[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecipeMetrics {
+  servings: number;
+  totalCostEur: number;
+  costPerServingEur: number;
+  nutritionTotal: NutritionProfile;
+  nutritionPerServing: NutritionProfile;
+  allergens: Allergen[];
+  missingPriceIngredientIds: string[];
+}
+
+export interface HouseholdSettings {
+  servings: number;
+  weeklyBudgetEur: number;
+  selectedStoreId: StoreId;
+  dietaryPreferences: DietaryTag[];
+  blockedAllergens: Allergen[];
+  availableAppliances: Appliance[];
+}
+
+export interface MealPlanDay {
+  dayIndex: number; // 0 = Mon .. 6 = Sun
+  recipeId: string;
+  servings: number;
+  locked: boolean;
+}
+
+export interface MealPlan {
+  id: string;
+  weekStart: string; // ISO YYYY-MM-DD (Monday)
+  storeId: StoreId;
+  budgetCapEur: number;
+  days: MealPlanDay[];
+  createdAt: string;
+}
+
+export interface ShoppingListItem {
+  key: string;
+  ingredientId: string;
+  name: string;
+  aisle: Aisle;
+  totalBaseQty: number;
+  baseUnit: BaseUnit;
+  displayQty: string;
+  packsNeeded: number;
+  packSize: number;
+  packUnit: BaseUnit;
+  packPriceEur: number;
+  estimatedCostEur: number;
+  priceSource: PriceSource;
+  checked: boolean;
+  sourceRecipes: string[];
+}
+
+export interface ShoppingListSummary {
+  storeId: StoreId;
+  weekStart: string;
+  items: ShoppingListItem[];
+  byAisle: Record<Aisle, ShoppingListItem[]>;
+  totalBasketCostEur: number;
+  mealProportionalCostEur: number;
+  checkedCount: number;
+  totalCount: number;
+}

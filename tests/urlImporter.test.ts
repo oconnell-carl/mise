@@ -1,0 +1,86 @@
+import { describe, it, expect } from 'vitest';
+import {
+  assertSafePublicUrl,
+  isBlockedIp,
+  parseIngredientLine,
+  parseRecipeFromHtml,
+} from '../src/server/urlImporter.js';
+import { extractEurPriceFromHtml } from '../src/server/storeFetcher.js';
+import { SEED_INGREDIENTS } from '../src/server/seedData.js';
+
+describe('urlImporter SSRF & parsing', () => {
+  it('blocks private, loopback, link-local, and Tailscale CGNAT IPs', () => {
+    expect(isBlockedIp('127.0.0.1')).toBe(true);
+    expect(isBlockedIp('10.0.0.5')).toBe(true);
+    expect(isBlockedIp('192.168.1.20')).toBe(true);
+    expect(isBlockedIp('172.16.0.1')).toBe(true);
+    expect(isBlockedIp('169.254.169.254')).toBe(true);
+    expect(isBlockedIp('100.115.141.96')).toBe(true);
+    expect(isBlockedIp('::1')).toBe(true);
+    expect(isBlockedIp('93.184.216.34')).toBe(false);
+  });
+
+  it('rejects non-http schemes and localhost URLs', async () => {
+    await expect(assertSafePublicUrl('file:///etc/passwd')).rejects.toThrow();
+    await expect(assertSafePublicUrl('http://localhost:3847/api/bootstrap')).rejects.toThrow();
+    await expect(assertSafePublicUrl('http://192.168.1.23:8123')).rejects.toThrow();
+    await expect(assertSafePublicUrl('https://home-server.tailf370b4.ts.net')).rejects.toThrow();
+  });
+
+  it('parses ingredient lines with metric and US units cleanly', () => {
+    expect(parseIngredientLine('500g chicken breast, diced')).toEqual({
+      quantity: 500,
+      unit: 'g',
+      name: 'chicken breast',
+      prepNote: 'diced',
+    });
+    expect(parseIngredientLine('1 1/2 tbsp olive oil')).toEqual({
+      quantity: 1.5,
+      unit: 'tbsp',
+      name: 'olive oil',
+      prepNote: undefined,
+    });
+  });
+
+  it('parses schema.org Recipe JSON-LD and auto-derives Cooking for Engineers steps', () => {
+    const html = `
+      <html><head>
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@graph": [{
+            "@type": "Recipe",
+            "name": "Quick Garlic Prawn Pasta",
+            "description": "Fast weeknight pasta",
+            "recipeYield": "4 servings",
+            "prepTime": "PT10M",
+            "cookTime": "PT15M",
+            "recipeIngredient": ["300g spaghetti", "3 cloves garlic, minced", "2 tbsp olive oil"],
+            "recipeInstructions": [
+              {"@type": "HowToStep", "text": "Boil spaghetti in salted water for 10 minutes."},
+              {"@type": "HowToStep", "text": "Sauté garlic in olive oil and toss with spaghetti."}
+            ]
+          }]
+        }
+        </script>
+      </head><body></body></html>
+    `;
+    const { recipe } = parseRecipeFromHtml(html, 'https://example.com/pasta', SEED_INGREDIENTS);
+    expect(recipe.title).toBe('Quick Garlic Prawn Pasta');
+    expect(recipe.servings).toBe(4);
+    expect(recipe.ingredients).toHaveLength(3);
+    expect(recipe.steps).toHaveLength(2);
+    expect(recipe.steps.flatMap((s) => s.ingredientIds).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('storeFetcher price extraction', () => {
+  it('extracts EUR price from Product JSON-LD', () => {
+    const html = `<script type="application/ld+json">{"@type":"Product","offers":{"price":"4.99","priceCurrency":"EUR"}}</script>`;
+    expect(extractEurPriceFromHtml(html)).toBe(4.99);
+  });
+
+  it('extracts EUR price from HTML text fallback', () => {
+    expect(extractEurPriceFromHtml('<span class="price">€2.79</span>')).toBe(2.79);
+  });
+});

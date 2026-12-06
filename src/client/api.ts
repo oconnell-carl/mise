@@ -1,0 +1,100 @@
+import type {
+  HouseholdSettings,
+  IngredientCatalogItem,
+  MealPlan,
+  Recipe,
+  RecipeMetrics,
+  ShoppingListSummary,
+  StoreId,
+  StoreInfo,
+  StorePrice,
+} from '../shared/types.js';
+import type { EligibleRecipe } from '../shared/planner.js';
+import type { StoreRefreshResult } from '../server/storeFetcher.js';
+
+export interface BootstrapPayload {
+  stores: StoreInfo[];
+  settings: HouseholdSettings;
+  ingredients: IngredientCatalogItem[];
+  prices: StorePrice[];
+  recipes: Recipe[];
+  metricsByRecipeId: Record<string, RecipeMetrics>;
+  plans: MealPlan[];
+  currentWeek: string;
+}
+
+async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    ...init,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = (data as { error?: string; reason?: string }).error
+      || (data as { reason?: string }).reason
+      || `Request failed (${res.status})`;
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+export const api = {
+  bootstrap: () => jsonFetch<BootstrapPayload>('/api/bootstrap'),
+  updateSettings: (patch: Partial<HouseholdSettings>) =>
+    jsonFetch<HouseholdSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
+  createRecipe: (recipe: Partial<Recipe>) =>
+    jsonFetch<Recipe>('/api/recipes', { method: 'POST', body: JSON.stringify(recipe) }),
+  updateRecipe: (id: string, patch: Partial<Recipe>) =>
+    jsonFetch<Recipe>(`/api/recipes/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  toggleFavorite: (id: string) =>
+    jsonFetch<Recipe>(`/api/recipes/${encodeURIComponent(id)}/favorite`, { method: 'POST' }),
+  deleteRecipe: (id: string) =>
+    jsonFetch<{ ok: boolean }>(`/api/recipes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  importRecipeUrl: (url: string) =>
+    jsonFetch<{ recipe: Recipe; newIngredientsAdded: number }>('/api/recipes/import', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
+  generatePlan: (weekStart: string, keepLocked = true) =>
+    jsonFetch<{ plan: MealPlan; totalCostEur: number; remainingBudgetEur: number }>(
+      '/api/plans/generate',
+      { method: 'POST', body: JSON.stringify({ weekStart, keepLocked }) }
+    ),
+  getSwapCandidates: (weekStart: string, dayIndex: number) =>
+    jsonFetch<{ candidates: EligibleRecipe[] }>(
+      `/api/plans/${encodeURIComponent(weekStart)}/swap-candidates/${dayIndex}`
+    ),
+  swapDay: (weekStart: string, dayIndex: number, recipeId?: string) =>
+    jsonFetch<{ plan: MealPlan }>(`/api/plans/${encodeURIComponent(weekStart)}/swap`, {
+      method: 'POST',
+      body: JSON.stringify({ dayIndex, recipeId }),
+    }),
+  toggleLockDay: (weekStart: string, dayIndex: number) =>
+    jsonFetch<{ plan: MealPlan }>(`/api/plans/${encodeURIComponent(weekStart)}/lock`, {
+      method: 'POST',
+      body: JSON.stringify({ dayIndex }),
+    }),
+  getShoppingList: (weekStart: string) =>
+    jsonFetch<ShoppingListSummary>(`/api/shopping-list/${encodeURIComponent(weekStart)}`),
+  toggleShopCheck: (weekStart: string, itemKey: string, checked: boolean) =>
+    jsonFetch<{ ok: boolean }>(`/api/shopping-list/${encodeURIComponent(weekStart)}/check`, {
+      method: 'POST',
+      body: JSON.stringify({ itemKey, checked }),
+    }),
+  updateStorePrice: (
+    storeId: StoreId,
+    ingredientId: string,
+    payload: { priceEur: number; packSize: number; packUnit?: string; productName?: string }
+  ) =>
+    jsonFetch<StorePrice>(
+      `/api/stores/${encodeURIComponent(storeId)}/prices/${encodeURIComponent(ingredientId)}`,
+      { method: 'PUT', body: JSON.stringify(payload) }
+    ),
+  refreshStorePrices: (storeId: StoreId) =>
+    jsonFetch<StoreRefreshResult>(`/api/stores/${encodeURIComponent(storeId)}/refresh`, {
+      method: 'POST',
+    }),
+};
