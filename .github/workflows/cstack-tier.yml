@@ -1,0 +1,37 @@
+# Copy to .github/workflows/cstack-tier.yml, with tier-floor.py and
+# tier-map.json in .github/cstack/. .github/ is a protected path, so the writer
+# cannot lower the floor that judges it (D29).
+name: cstack tier floor
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  tier-floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: List the changed files
+        run: |
+          git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+          git diff --name-only "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/changed.txt"
+          cat "$RUNNER_TEMP/changed.txt"
+
+      - name: Check the declared tier
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          declared=$(printf '%s' "$PR_BODY" | tr -d '\r' \
+            | grep -oE '\*\*Tier:\*\* *[ABCD]' | grep -oE '[ABCD]' | head -1)
+          python3 .github/cstack/tier-floor.py \
+            --map .github/cstack/tier-map.json \
+            --files "$RUNNER_TEMP/changed.txt" \
+            --declared "$declared"

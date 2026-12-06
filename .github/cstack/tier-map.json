@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "default": "C",
+  "_comment": [
+    "The minimum tier each path forces.",
+    "A pattern ending in / matches a directory; anything else matches one file.",
+    "The most specific match wins, and a tie goes to the higher tier.",
+    "A change's floor is the highest tier any of its files forces.",
+    "The card may declare a higher tier. It may never declare a lower one.",
+    ".github/ holds this map and the script that reads it, so editing the floor",
+    "is itself tier C. Change the floor in a reviewed pull request.",
+    "claims lists paths that carry a figure or a rule the owner acts on."
+  ],
+  "paths": {
+    "A": ["docs/", "tests/", "e2e/", "README.md"],
+    "B": ["src/"],
+    "C": [
+      ".github/",
+      "package.json",
+      "package-lock.json",
+      "pnpm-lock.yaml",
+      "bun.lock",
+      "migrations/",
+      "prisma/migrations/",
+      "drizzle/"
+    ],
+    "D": []
+  },
+  "claims": []
+}

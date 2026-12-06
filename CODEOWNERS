@@ -1,0 +1,10 @@
+# Protected paths — changes require owner review (@oconnell-carl)
+/holdout/ @oconnell-carl
+/.github/ @oconnell-carl
+/CODEOWNERS @oconnell-carl
+/REVIEW.md @oconnell-carl
+/docs/intent.md @oconnell-carl
+/docs/review-log.md @oconnell-carl
+/docs/known-issues.md @oconnell-carl
+/docs/protected-paths.md @oconnell-carl
+/.env* @oconnell-carl
