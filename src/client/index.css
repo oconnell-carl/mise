@@ -1,5 +1,22 @@
 @import "tailwindcss";
 
+/* Self-hosted OFL variable fonts (zero third-party requests, offline-safe) */
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 500 600;
+  font-display: swap;
+  src: url("/fonts/fraunces-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/instrument-sans-latin.woff2") format("woff2");
+}
+
 @theme {
   /* Core editorial-kitchen neutral ramp (warm unbleached linen -> cast-iron espresso ink) */
   --color-linen: #F5F2EB;

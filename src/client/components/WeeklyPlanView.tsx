@@ -83,24 +83,19 @@ export function buildWeekDays(weekStart: string): WeekDayMeta[] {
   });
 }
 
-export function formatWeekRangeLabel(weekStart: string): string {
+export function formatWeekRangeLabel(
+  weekStart: string,
+  casing: 'upper' | 'title' = 'upper'
+): string {
   const days = buildWeekDays(weekStart);
   const first = days[0]!;
   const last = days[6]!;
+  const m1 = casing === 'upper' ? first.monthShort.toUpperCase() : first.monthShort;
+  const m2 = casing === 'upper' ? last.monthShort.toUpperCase() : last.monthShort;
   if (first.monthShort === last.monthShort) {
-    return `${first.monthShort.toUpperCase()} ${first.dayNumber} – ${last.dayNumber}`;
+    return `${m1} ${first.dayNumber} – ${last.dayNumber}`;
   }
-  return `${first.monthShort.toUpperCase()} ${first.dayNumber} – ${last.monthShort.toUpperCase()} ${last.dayNumber}`;
-}
-
-function formatWeekTitleCase(weekStart: string): string {
-  const days = buildWeekDays(weekStart);
-  const first = days[0]!;
-  const last = days[6]!;
-  if (first.monthShort === last.monthShort) {
-    return `${first.monthShort} ${first.dayNumber}–${last.dayNumber}`;
-  }
-  return `${first.monthShort} ${first.dayNumber} – ${last.monthShort} ${last.dayNumber}`;
+  return `${m1} ${first.dayNumber} – ${m2} ${last.dayNumber}`;
 }
 
 export function getTodayDublinIso(): string {
@@ -190,7 +185,7 @@ export function WeeklyPlanView({
 }: WeeklyPlanViewProps) {
   const todayIso = useMemo(() => getTodayDublinIso(), []);
   const weekDays = useMemo(() => buildWeekDays(selectedWeek), [selectedWeek]);
-  const weekRangeLabel = useMemo(() => formatWeekTitleCase(selectedWeek), [selectedWeek]);
+  const weekRangeLabel = useMemo(() => formatWeekRangeLabel(selectedWeek, 'title'), [selectedWeek]);
 
   const initialDayIndex = useMemo(() => {
     const todayIdx = weekDays.findIndex((d) => d.isoDate === todayIso);
@@ -320,7 +315,7 @@ export function WeeklyPlanView({
                                 : 'text-ink hover:bg-stone'
                             }`}
                           >
-                            <span>{formatWeekTitleCase(w)}</span>
+                            <span>{formatWeekRangeLabel(w, 'title')}</span>
                             <span
                               className={`text-[11px] ${
                                 isSelected ? 'text-copper-light' : 'text-umber'
