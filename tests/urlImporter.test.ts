@@ -76,11 +76,25 @@ describe('urlImporter SSRF & parsing', () => {
     expect(recipe.steps.flatMap((s) => s.ingredientIds).length).toBeGreaterThanOrEqual(3);
   });
 
-  it('does not falsely match novel ingredients to seed items with trailing punctuation (F1 regression)', () => {
+  it('does not falsely match novel ingredients or single-token lookalikes (F1 & F4 regressions)', () => {
+    // Novel ingredients must return null (never cross-match on partial/generic tokens)
     expect(matchCatalogIngredient('walnuts', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('ripe bananas', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('raw prawns', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('caster sugar', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('beef stock', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('plain flour', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('black pepper', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('tomato ketchup', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('cream cheese', SEED_INGREDIENTS)).toBeNull();
+
+    // Legitimate phrasings must still match accurately
+    expect(matchCatalogIngredient('chicken breast', SEED_INGREDIENTS)?.id).toBe('chicken-breast');
+    expect(matchCatalogIngredient('garlic cloves', SEED_INGREDIENTS)?.id).toBe('garlic');
+    expect(matchCatalogIngredient('olive oil', SEED_INGREDIENTS)?.id).toBe('olive-oil');
+    expect(matchCatalogIngredient('spaghetti', SEED_INGREDIENTS)?.id).toBe('spaghetti');
+    expect(matchCatalogIngredient('baby spinach', SEED_INGREDIENTS)?.id).toBe('baby-spinach');
+    expect(matchCatalogIngredient('halloumi', SEED_INGREDIENTS)?.id).toBe('halloumi');
   });
 
   it('infers common allergens for novel imported ingredients (F3 regression)', () => {

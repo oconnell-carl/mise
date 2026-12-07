@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "tsx watch src/server/index.ts",
-    "dev:client": "vite --host 0.0.0.0",
+    "dev:client": "vite",
     "build": "vite build && tsc --noEmit",
     "start": "NODE_ENV=production tsx src/server/index.ts",
     "test": "vitest run",

@@ -344,15 +344,53 @@ const INGREDIENT_STOP_WORDS = new Set([
   'smooth', 'extra', 'virgin', 'light', 'full', 'clear', 'brown', 'white',
   'green', 'mixed', 'mature', 'boneless', 'firm', 'flat', 'split', 'double',
   'concentrated', 'sweet', 'style', 'natural', 'whole', 'raw', 'cooked',
-  'plain', 'fine', 'finely', 'coarse',
+  'plain', 'fine', 'finely', 'coarse', 'fat', 'root', 'garden', 'toasted',
+  // Packaging / form nouns that do not change ingredient identity
+  'fillet', 'fillets', 'bulb', 'bulbs', 'clove', 'cloves', 'leaf', 'leaves',
+  'ring', 'head', 'bunch', 'tin', 'pot', 'pots', 'cube', 'cubes', 'wedge',
+  'pack', 'oil',
 ]);
 
-function tokenizeName(s: string): string[] {
-  return s
+// Words that ARE meaningful identity words (kept even if short, e.g. 'cod', 'oil', 'soy', 'egg')
+const KEEP_SHORT_WORDS = new Set(['cod', 'soy', 'egg', 'ham', 'oat', 'rye', 'pea', 'oil']);
+
+function stemToken(w: string): string {
+  if (w.length > 4 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
+  if (w.length > 4 && w.endsWith('oes')) return w.slice(0, -2);
+  if (w.length > 4 && w.endsWith('ves')) return `${w.slice(0, -3)}f`;
+  if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') && !w.endsWith('us')) {
+    return w.slice(0, -1);
+  }
+  return w;
+}
+
+function coreTokens(s: string, keepOil = false): Set<string> {
+  const words = s
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^a-z\s]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 4 && !INGREDIENT_STOP_WORDS.has(w));
+    .filter(Boolean);
+
+  const result = new Set<string>();
+  for (const raw of words) {
+    if (raw === 'oil' && keepOil) {
+      result.add('oil');
+      continue;
+    }
+    if (raw.length < 3 && !KEEP_SHORT_WORDS.has(raw)) continue;
+    if (raw.length === 3 && !KEEP_SHORT_WORDS.has(raw)) continue;
+    if (INGREDIENT_STOP_WORDS.has(raw)) continue;
+    result.add(stemToken(raw));
+  }
+  return result;
+}
+
+function setsEqual(a: Set<string>, b: Set<string>): boolean {
+  if (a.size === 0 || a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) return false;
+  }
+  return true;
 }
 
 export function matchCatalogIngredient(
@@ -362,31 +400,35 @@ export function matchCatalogIngredient(
   const lower = parsedName.toLowerCase().trim();
   if (!lower) return null;
 
+  // 1. Exact normalized name match
   for (const item of catalog) {
-    const itemLower = item.name.toLowerCase().trim();
-    if (!itemLower) continue;
-    if (lower === itemLower || lower.includes(itemLower) || itemLower.includes(lower)) {
+    if (item.name.toLowerCase().trim() === lower) {
       return item;
     }
   }
 
-  const tokens = tokenizeName(lower);
-  if (tokens.length === 0) return null;
+  // 2. Exact core-identity token set match against item name or item id.
+  // Requires EVERY core token on both sides to match so single shared words
+  // (e.g. "beef stock" vs "beef mince", "black pepper" vs "bell pepper",
+  // "plain flour" vs "flour tortilla wraps") never falsely cross-match.
+  const queryHasOil = /\boil\b/.test(lower);
+  const queryTokens = coreTokens(lower, queryHasOil);
+  if (queryTokens.size === 0) return null;
 
-  let best: IngredientCatalogItem | null = null;
-  let bestScore = 0;
   for (const item of catalog) {
-    const itemWords = tokenizeName(item.name);
-    if (itemWords.length === 0) continue;
-    const overlap = tokens.filter((t) =>
-      itemWords.some((w) => w === t || w.includes(t) || t.includes(w))
-    ).length;
-    if (overlap > bestScore) {
-      bestScore = overlap;
-      best = item;
+    const itemNameLower = item.name.toLowerCase();
+    const itemKeepOil = /\boil\b/.test(itemNameLower) && !/\bin oil\b/.test(itemNameLower);
+    const nameTokens = coreTokens(itemNameLower, itemKeepOil);
+    if (setsEqual(queryTokens, nameTokens)) {
+      return item;
+    }
+    const idTokens = coreTokens(item.id.replace(/-/g, ' '), item.id.includes('oil'));
+    if (setsEqual(queryTokens, idTokens)) {
+      return item;
     }
   }
-  return bestScore > 0 ? best : null;
+
+  return null;
 }
 
 const ALLERGEN_PATTERNS: Array<{ allergen: Allergen; pattern: RegExp }> = [
