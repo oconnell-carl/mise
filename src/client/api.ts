@@ -28,11 +28,17 @@ export interface BootstrapPayload {
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      throw new Error(
+        `mise server is unreachable (${res.status}). Check that the mise server is running.`
+      );
+    }
     const msg = (data as { error?: string; reason?: string }).error
       || (data as { reason?: string }).reason
       || `Request failed (${res.status})`;
@@ -66,24 +72,34 @@ export const api = {
       body: JSON.stringify({ url }),
     }),
   generatePlan: (weekStart: string, keepLocked = true) =>
-    jsonFetch<{ plan: MealPlan; totalCostEur: number; remainingBudgetEur: number }>(
-      '/api/plans/generate',
-      { method: 'POST', body: JSON.stringify({ weekStart, keepLocked }) }
-    ),
+    jsonFetch<{
+      plan: MealPlan;
+      totalCostEur: number;
+      remainingBudgetEur: number;
+      shoppingList?: ShoppingListSummary;
+    }>('/api/plans/generate', { method: 'POST', body: JSON.stringify({ weekStart, keepLocked }) }),
   savePlan: (weekStart: string, days: MealPlanDay[]) =>
-    jsonFetch<{ plan: MealPlan; totalCostEur: number; remainingBudgetEur: number }>(
-      `/api/plans/${encodeURIComponent(weekStart)}`,
-      { method: 'PUT', body: JSON.stringify({ days }) }
-    ),
+    jsonFetch<{
+      plan: MealPlan;
+      totalCostEur: number;
+      remainingBudgetEur: number;
+      shoppingList?: ShoppingListSummary;
+    }>(`/api/plans/${encodeURIComponent(weekStart)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ days }),
+    }),
   getSwapCandidates: (weekStart: string, dayIndex: number) =>
     jsonFetch<{ candidates: EligibleRecipe[] }>(
       `/api/plans/${encodeURIComponent(weekStart)}/swap-candidates/${dayIndex}`
     ),
   swapDay: (weekStart: string, dayIndex: number, recipeId?: string) =>
-    jsonFetch<{ plan: MealPlan }>(`/api/plans/${encodeURIComponent(weekStart)}/swap`, {
-      method: 'POST',
-      body: JSON.stringify({ dayIndex, recipeId }),
-    }),
+    jsonFetch<{ plan: MealPlan; shoppingList?: ShoppingListSummary }>(
+      `/api/plans/${encodeURIComponent(weekStart)}/swap`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ dayIndex, recipeId }),
+      }
+    ),
   toggleLockDay: (weekStart: string, dayIndex: number) =>
     jsonFetch<{ plan: MealPlan }>(`/api/plans/${encodeURIComponent(weekStart)}/lock`, {
       method: 'POST',

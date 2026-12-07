@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { aggregateShoppingList, priceKey } from '../src/shared/calculations.js';
+import {
+  formatCfeTableHtml,
+  formatCfeTableMarkdown,
+  formatShoppingListCsv,
+  formatShoppingListHtml,
+  formatShoppingListMarkdown,
+  slugifyFilename,
+} from '../src/shared/export.js';
+import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS } from '../src/server/seedData.js';
+
+const nowIso = '2026-12-07T00:00:00.000Z';
+const recipes = buildSeedRecipes(nowIso);
+const prices = buildSeedStorePrices(nowIso);
+const catalogMap = new Map(SEED_INGREDIENTS.map((i) => [i.id, i]));
+const priceMap = new Map(prices.map((p) => [priceKey(p.storeId, p.ingredientId), p]));
+const recipesMap = new Map(recipes.map((r) => [r.id, r]));
+
+describe('export formatters', () => {
+  const sampleDays = [
+    { dayIndex: 0, recipeId: 'babish-aglio-e-olio', servings: 4, locked: false },
+    { dayIndex: 1, recipeId: 'tuscan-chicken-pasta', servings: 4, locked: false },
+  ];
+  const summary = aggregateShoppingList(
+    '2026-12-07',
+    sampleDays,
+    recipesMap,
+    'dunnes',
+    catalogMap,
+    priceMap,
+    new Set(['spaghetti::g'])
+  );
+
+  it('slugifies filenames cleanly', () => {
+    expect(slugifyFilename('One-Pot Greek Lemon Chicken & Orzo')).toBe(
+      'one-pot-greek-lemon-chicken-orzo'
+    );
+    expect(slugifyFilename('Crème Brûlée')).toBe('creme-brulee');
+  });
+
+  it('exports shopping list as Markdown, CSV, and printable HTML', () => {
+    const md = formatShoppingListMarkdown(summary, 'Dunnes Stores', true);
+    expect(md).toContain('# Grocery List — Dunnes Stores');
+    expect(md).toContain('## Pantry & Tins');
+    expect(md).toContain('- [x] **Spaghetti**');
+
+    const csv = formatShoppingListCsv(summary, 'Dunnes Stores', true);
+    const lines = csv.trim().split('\n');
+    expect(lines[0]).toBe(
+      'Store,Week,Aisle,Item,Brand,Quantity,Meal Need,Cost (EUR),Price Source,Recipes,Checked'
+    );
+    expect(lines.length).toBe(summary.items.length + 1);
+    expect(csv).toContain('Dunnes Stores');
+
+    const html = formatShoppingListHtml(summary, 'Dunnes Stores', true);
+    expect(html).toContain('<!doctype html>');
+    expect(html).toContain('Grocery List — Dunnes Stores');
+    expect(html).toContain('Spaghetti');
+  });
+
+  it('exports recipe engineer table as Markdown and standalone merged-cell HTML', () => {
+    const aglio = recipesMap.get('babish-aglio-e-olio')!;
+    const md = formatCfeTableMarkdown(aglio, 2);
+    expect(md).toContain('# Pasta Aglio e Olio');
+    expect(md).toContain('**Serves:** 2');
+    expect(md).toContain('**200 g** Spaghetti');
+
+    const html = formatCfeTableHtml(aglio, 4);
+    expect(html).toContain('<!doctype html>');
+    expect(html).toContain('table class="recipe-table"');
+    expect(html).toContain('rowspan="6"');
+    expect(html).toContain('<strong>400 g</strong> Spaghetti');
+  });
+});

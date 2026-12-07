@@ -6,10 +6,14 @@ import {
   ChevronDown,
   ChevronLeft,
   Copy,
+  Download,
   Droplets,
+  FileSpreadsheet,
+  FileText,
   Info,
   Milk,
   Package,
+  Printer,
   Share2,
   ShoppingBasket,
   ShoppingCart,
@@ -34,6 +38,17 @@ import {
   getDisplayItemQty,
   getPricingModeLabel,
 } from '../../shared/groceryList.js';
+import {
+  formatShoppingListCsv,
+  formatShoppingListHtml,
+  formatShoppingListMarkdown,
+  slugifyFilename,
+} from '../../shared/export.js';
+import {
+  copyTextToClipboard,
+  downloadTextFile,
+  openPrintableHtml,
+} from '../download.js';
 import { CurvedHeader, InkButton } from './ui/index.js';
 
 const AISLE_ICONS: Record<Aisle, typeof Carrot> = {
@@ -78,11 +93,14 @@ export function GroceryListView({
   const [showPricingInfo, setShowPricingInfo] = useState(false);
   const [showStoreMenu, setShowStoreMenu] = useState(false);
   const [showWeekMenu, setShowWeekMenu] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
 
   const storeMenuRef = useRef<HTMLDivElement | null>(null);
   const weekMenuRef = useRef<HTMLDivElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const handlePointerDown = (event: MouseEvent) => {
@@ -93,11 +111,15 @@ export function GroceryListView({
       if (weekMenuRef.current && !weekMenuRef.current.contains(target)) {
         setShowWeekMenu(false);
       }
+      if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
+        setShowExportMenu(false);
+      }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setShowStoreMenu(false);
         setShowWeekMenu(false);
+        setShowExportMenu(false);
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -133,25 +155,39 @@ export function GroceryListView({
     const text = formatShoppingListText(shopList, storeName, storePacks);
     setCopyError(null);
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = text;
-        textarea.setAttribute('readonly', '');
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        const ok = document.execCommand('copy');
-        document.body.removeChild(textarea);
-        if (!ok) throw new Error('Clipboard unavailable');
-      }
+      await copyTextToClipboard(text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
       setCopyError('Could not copy to clipboard in this browser.');
     }
+  };
+
+  const flashExportNotice = (msg: string) => {
+    setExportNotice(msg);
+    window.setTimeout(() => setExportNotice(null), 2400);
+  };
+
+  const exportBaseName = `grocery-list-${slugifyFilename(storeName)}-${shopList.weekStart}`;
+
+  const handleExportMarkdown = () => {
+    setShowExportMenu(false);
+    const md = formatShoppingListMarkdown(shopList, storeName, storePacks);
+    downloadTextFile(`${exportBaseName}.md`, md, 'text/markdown;charset=utf-8');
+    flashExportNotice('Exported grocery list as Markdown (.md)');
+  };
+
+  const handleExportCsv = () => {
+    setShowExportMenu(false);
+    const csv = formatShoppingListCsv(shopList, storeName, storePacks);
+    downloadTextFile(`${exportBaseName}.csv`, csv, 'text/csv;charset=utf-8');
+    flashExportNotice('Exported grocery list as CSV (.csv)');
+  };
+
+  const handleExportPrint = () => {
+    setShowExportMenu(false);
+    const html = formatShoppingListHtml(shopList, storeName, storePacks);
+    openPrintableHtml(html, `${exportBaseName}.html`);
   };
 
   const handleShare = async () => {
@@ -395,6 +431,12 @@ export function GroceryListView({
           </div>
         )}
 
+        {exportNotice && (
+          <div className="rounded-xl border border-herb/25 bg-herb-soft px-3.5 py-2.5 text-xs font-medium text-herb">
+            {exportNotice}
+          </div>
+        )}
+
         {/* Empty State */}
         {shopList.items.length === 0 ? (
           <div className="rounded-2xl border border-rule bg-ivory p-8 text-center shadow-[var(--shadow-card)]">
@@ -526,7 +568,7 @@ export function GroceryListView({
         )}
       </div>
 
-      {/* Floating Bottom Bar: Share + Copy List & Trolley Progress */}
+      {/* Floating Bottom Bar: Share + Export + Copy List & Trolley Progress */}
       {shopList.items.length > 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[76px] z-20 px-4 sm:bottom-5">
           <div className="pointer-events-auto mx-auto flex max-w-xl items-center gap-2.5">
@@ -539,6 +581,60 @@ export function GroceryListView({
             >
               <Share2 className="h-4 w-4 stroke-[1.75]" />
             </button>
+
+            <div className="relative" ref={exportMenuRef}>
+              <button
+                type="button"
+                onClick={() => setShowExportMenu((v) => !v)}
+                aria-label="Export grocery list"
+                aria-haspopup="menu"
+                aria-expanded={showExportMenu}
+                title="Export grocery list"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-rule bg-ivory text-ink shadow-[var(--shadow-floating)] transition-[background-color,transform] duration-150 hover:bg-stone active:scale-95"
+              >
+                <Download className="h-4 w-4 stroke-[1.75]" />
+              </button>
+
+              {showExportMenu && (
+                <div
+                  role="menu"
+                  aria-label="Export grocery list format"
+                  className="absolute bottom-14 left-0 z-30 w-52 overflow-hidden rounded-2xl border border-rule bg-ivory py-1.5 text-ink shadow-[var(--shadow-floating)]"
+                >
+                  <div className="px-3.5 py-1.5 text-[11px] font-medium text-ash">
+                    Export grocery list
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportMarkdown}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-medium text-ink transition-colors hover:bg-linen"
+                  >
+                    <FileText className="h-3.5 w-3.5 stroke-[1.75] text-copper" />
+                    <span>Download Markdown (.md)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportCsv}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-medium text-ink transition-colors hover:bg-linen"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 stroke-[1.75] text-umber" />
+                    <span>Download CSV (.csv)</span>
+                  </button>
+                  <div className="my-1 border-t border-rule" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportPrint}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-medium text-ink transition-colors hover:bg-linen"
+                  >
+                    <Printer className="h-3.5 w-3.5 stroke-[1.75] text-umber" />
+                    <span>Print / Save as PDF</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"

@@ -111,6 +111,7 @@ export function WeeklyQuizFlow({
   const [history, setHistory] = useState<DeckHistoryEntry[]>([]);
   const [showIngredients, setShowIngredients] = useState(false);
   const [stageError, setStageError] = useState<string | null>(null);
+  const [failedHeroIds, setFailedHeroIds] = useState<Record<string, boolean>>({});
 
   // Stage 3 state
   const [arrangedDays, setArrangedDays] = useState<MealPlanDay[]>([]);
@@ -843,11 +844,14 @@ export function WeeklyQuizFlow({
                 <article className="overflow-hidden rounded-2xl border border-rule bg-ivory shadow-[var(--shadow-raised)]">
                   {/* Large appetizing hero photo */}
                   <div className="relative h-56 w-full overflow-hidden bg-gradient-to-br from-herb-soft via-herb-soft to-stone sm:h-64">
-                    {safeExternalUrl(currentCard.recipe.imageUrl) ? (
+                    {safeExternalUrl(currentCard.recipe.imageUrl) && !failedHeroIds[currentCard.recipe.id] ? (
                       <img
                         src={safeExternalUrl(currentCard.recipe.imageUrl)!}
                         alt={currentCard.recipe.title}
                         referrerPolicy="no-referrer"
+                        onError={() =>
+                          setFailedHeroIds((prev) => ({ ...prev, [currentCard.recipe.id]: true }))
+                        }
                         className="h-full w-full object-cover"
                       />
                     ) : (

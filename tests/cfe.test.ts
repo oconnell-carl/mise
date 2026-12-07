@@ -89,4 +89,26 @@ describe('Cooking for Engineers (buildCfeTable)', () => {
     for (const s of table.unlinkedSteps) renderedIds.add(s.id);
     expect(renderedIds).toEqual(new Set(['s1', 's2']));
   });
+
+  it('transitively merges combined ingredient streams into unified RecipeTables rowSpans without split cells', () => {
+    const aglio = recipes.find((r) => r.id === 'babish-aglio-e-olio')!;
+    const table = buildCfeTable(aglio, 4);
+
+    // Final stage (col 2: Finish) should converge all 6 rows into a single rowSpan=6 cell
+    const finalColIdx = table.stages.length - 1;
+    const finalStepCells = table.rows
+      .map((r) => r.cells[finalColIdx])
+      .filter((c) => c && c.kind === 'step');
+
+    expect(finalStepCells).toHaveLength(1);
+    expect(finalStepCells[0]!.rowSpan).toBe(aglio.ingredients.length);
+    expect(finalStepCells[0]!.mergeGroupLabel).toBeUndefined();
+
+    // Unoccupied cells in earlier columns should be cleanly merged `blank` cells
+    const col0Blanks = table.rows
+      .map((r) => r.cells[0])
+      .filter((c) => c && c.kind === 'blank');
+    expect(col0Blanks).toHaveLength(1);
+    expect(col0Blanks[0]!.rowSpan).toBe(2);
+  });
 });

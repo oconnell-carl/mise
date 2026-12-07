@@ -221,6 +221,27 @@ export class MiseDb {
 
           this.db.exec('PRAGMA user_version = 2');
           this.db.exec('COMMIT');
+          userVersion = 2;
+        } catch (err) {
+          this.db.exec('ROLLBACK');
+          throw err;
+        }
+      }
+
+      // One-time migration (PRAGMA user_version < 3): insert newly added seeded recipes (44 -> 60)
+      // without touching existing recipes, user edits, or live store prices.
+      if (userVersion < 3) {
+        const nowIso = new Date().toISOString();
+        this.db.exec('BEGIN');
+        try {
+          const insertRecipe = this.db.prepare(`
+            INSERT OR IGNORE INTO recipes (id, data_json, updated_at) VALUES (?, ?, ?)
+          `);
+          for (const seedRecipe of buildSeedRecipes(nowIso)) {
+            insertRecipe.run(seedRecipe.id, JSON.stringify(seedRecipe), seedRecipe.updatedAt);
+          }
+          this.db.exec('PRAGMA user_version = 3');
+          this.db.exec('COMMIT');
         } catch (err) {
           this.db.exec('ROLLBACK');
           throw err;
@@ -274,7 +295,7 @@ export class MiseDb {
     this.db
       .prepare('INSERT OR IGNORE INTO settings (id, data_json) VALUES (1, ?)')
       .run(JSON.stringify(DEFAULT_SETTINGS));
-    this.db.exec('PRAGMA user_version = 2');
+    this.db.exec('PRAGMA user_version = 3');
   }
 
   getIngredients(): IngredientCatalogItem[] {
@@ -437,6 +458,20 @@ export class MiseDb {
          ON CONFLICT(week_start, item_key) DO UPDATE SET checked=excluded.checked`
       )
       .run(weekStart, itemKey, checked ? 1 : 0);
+  }
+
+  clearCheckedKeys(weekStart: string): void {
+    this.db.prepare('DELETE FROM shopping_checks WHERE week_start = ?').run(weekStart);
+  }
+
+  pruneCheckedKeys(weekStart: string, validKeys: Set<string>): void {
+    const existing = this.getCheckedKeys(weekStart);
+    const del = this.db.prepare('DELETE FROM shopping_checks WHERE week_start = ? AND item_key = ?');
+    for (const key of existing) {
+      if (!validKeys.has(key)) {
+        del.run(weekStart, key);
+      }
+    }
   }
 
   close(): void {

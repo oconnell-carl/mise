@@ -348,4 +348,56 @@ describe('mise API integration', () => {
       }),
     });
   });
+
+  it('POST /api/plans/generate refreshes unlocked meals, updates shopping list, clears checks, and sets no-store', async () => {
+    const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
+    expect(bootRes.headers.get('cache-control')).toBe('no-store');
+    const boot = (await bootRes.json()) as { currentWeek: string };
+
+    // Generate initial unlocked plan
+    const gen1Res = await fetch(`${baseUrl}/api/plans/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ weekStart: boot.currentWeek, keepLocked: false }),
+    });
+    expect(gen1Res.status).toBe(200);
+    const gen1 = (await gen1Res.json()) as {
+      plan: { days: Array<{ recipeId: string }> };
+      shoppingList: { items: Array<{ key: string }>; checkedCount: number; totalCount: number };
+    };
+    expect(gen1.shoppingList.totalCount).toBeGreaterThan(0);
+
+    // Check off an item on the list
+    const firstKey = gen1.shoppingList.items[0]!.key;
+    await fetch(`${baseUrl}/api/shopping-list/${boot.currentWeek}/check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemKey: firstKey, checked: true }),
+    });
+
+    // Regenerate -> should pick fresh recipes, return updated shopping list, and reset checks
+    const gen2Res = await fetch(`${baseUrl}/api/plans/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ weekStart: boot.currentWeek, keepLocked: true }),
+    });
+    expect(gen2Res.status).toBe(200);
+    const gen2 = (await gen2Res.json()) as {
+      plan: { days: Array<{ recipeId: string }> };
+      shoppingList: { items: Array<{ key: string }>; checkedCount: number; totalCount: number };
+    };
+
+    const set1 = new Set(gen1.plan.days.map((d) => d.recipeId));
+    const set2 = new Set(gen2.plan.days.map((d) => d.recipeId));
+    const overlap = Array.from(set2).filter((id) => set1.has(id));
+    expect(overlap.length).toBeLessThan(set1.size);
+    expect(gen2.shoppingList.checkedCount).toBe(0);
+
+    // GET /api/shopping-list/:weekStart matches the returned shoppingList and sets no-store
+    const shopRes = await fetch(`${baseUrl}/api/shopping-list/${boot.currentWeek}`);
+    expect(shopRes.headers.get('cache-control')).toBe('no-store');
+    const shop = (await shopRes.json()) as { totalCount: number; items: Array<{ key: string }> };
+    expect(shop.totalCount).toBe(gen2.shoppingList.totalCount);
+    expect(shop.items.map((i) => i.key)).toEqual(gen2.shoppingList.items.map((i) => i.key));
+  });
 });

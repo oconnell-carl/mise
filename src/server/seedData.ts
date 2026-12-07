@@ -311,6 +311,23 @@ export const SEED_RECIPE_IMAGES: Record<string, string> = {
   'ba-gochujang-roasted-aubergine-rice': '/api/recipe-images/ba-gochujang-roasted-aubergine-rice.jpg',
   'ba-charred-broccoli-white-bean-caesar': '/api/recipe-images/ba-charred-broccoli-white-bean-caesar.jpg',
   'ba-greek-lemon-chicken-orzo': '/api/recipe-images/ba-greek-lemon-chicken-orzo.jpg',
+  // Expanded Collection (16)
+  'irish-beef-and-stout-pie': '/api/recipe-images/irish-beef-and-stout-pie.jpg',
+  'air-fryer-honey-garlic-chicken-thighs': '/api/recipe-images/air-fryer-honey-garlic-chicken-thighs.jpg',
+  'slow-cooker-pulled-pork-burrito-bowls': '/api/recipe-images/slow-cooker-pulled-pork-burrito-bowls.jpg',
+  'mediterranean-halloumi-couscous-traybake': '/api/recipe-images/mediterranean-halloumi-couscous-traybake.jpg',
+  'babish-beef-stroganoff': '/api/recipe-images/babish-beef-stroganoff.jpg',
+  'babish-lemon-garlic-butter-chicken': '/api/recipe-images/babish-lemon-garlic-butter-chicken.jpg',
+  'babish-loaded-chorizo-potato-hash': '/api/recipe-images/babish-loaded-chorizo-potato-hash.jpg',
+  'babish-roasted-tomato-basil-soup-cheddar-toasties': '/api/recipe-images/babish-roasted-tomato-basil-soup-cheddar-toasties.jpg',
+  'weissman-chicken-tikka-masala': '/api/recipe-images/weissman-chicken-tikka-masala.jpg',
+  'weissman-spicy-pork-dan-dan-noodles': '/api/recipe-images/weissman-spicy-pork-dan-dan-noodles.jpg',
+  'weissman-crispy-tofu-katsu-curry': '/api/recipe-images/weissman-crispy-tofu-katsu-curry.jpg',
+  'weissman-steak-fajita-rice-bowls': '/api/recipe-images/weissman-steak-fajita-rice-bowls.jpg',
+  'ba-creamy-white-bean-chorizo-skillet': '/api/recipe-images/ba-creamy-white-bean-chorizo-skillet.jpg',
+  'ba-ginger-garlic-chicken-rice-soup': '/api/recipe-images/ba-ginger-garlic-chicken-rice-soup.jpg',
+  'ba-harissa-roasted-sweet-potato-feta-bowls': '/api/recipe-images/ba-harissa-roasted-sweet-potato-feta-bowls.jpg',
+  'ba-creamy-mushroom-orzo-parmesan': '/api/recipe-images/ba-creamy-mushroom-orzo-parmesan.jpg',
 };
 
 export function buildSeedRecipes(nowIso: string): Recipe[] {

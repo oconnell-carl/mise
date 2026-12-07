@@ -71,6 +71,31 @@ export function createApp(db: MiseDb) {
   const recipeImagesDir = path.resolve(import.meta.dirname, 'assets/recipes');
   app.use('/api/recipe-images', express.static(recipeImagesDir, { maxAge: '7d' }));
 
+  // Prevent browsers / reverse proxies (e.g. Safari over Tailscale) from caching dynamic API state
+  app.use('/api', (req, res, next) => {
+    if (!req.path.startsWith('/recipe-images')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    next();
+  });
+
+  const buildShoppingListForWeek = (weekStart: string) => {
+    const plan = db.getMealPlan(weekStart);
+    const settings = db.getSettings();
+    const { catalogMap, priceMap } = buildMaps();
+    const recipesMap = new Map(db.getRecipes().map((r) => [r.id, r]));
+    const checkedKeys = db.getCheckedKeys(weekStart);
+    return aggregateShoppingList(
+      weekStart,
+      plan?.days ?? [],
+      recipesMap,
+      settings.selectedStoreId,
+      catalogMap,
+      priceMap,
+      checkedKeys
+    );
+  };
+
   // Full initial state for the UI
   app.get('/api/bootstrap', (_req, res) => {
     const settings = db.getSettings();
@@ -350,8 +375,12 @@ export function createApp(db: MiseDb) {
         ? req.body.weekStart
         : getMondayIso();
     const keepLocked = req.body?.keepLocked !== false;
-    const existing = keepLocked ? db.getMealPlan(weekStart) : null;
+    const existingAll = db.getMealPlan(weekStart);
+    const existing = keepLocked ? existingAll : null;
     const lockedDays = existing ? existing.days.filter((d) => d.locked) : [];
+    const previousUnlockedRecipeIds = existingAll
+      ? existingAll.days.filter((d) => !d.locked).map((d) => d.recipeId)
+      : [];
 
     const result = generateWeeklyPlan(
       recipes,
@@ -359,7 +388,8 @@ export function createApp(db: MiseDb) {
       catalogMap,
       priceMap,
       lockedDays,
-      Date.now()
+      Date.now(),
+      previousUnlockedRecipeIds
     );
 
     if (!result.ok) {
@@ -376,7 +406,19 @@ export function createApp(db: MiseDb) {
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
     db.saveMealPlan(plan);
-    res.json({ plan, totalCostEur: result.totalCostEur, remainingBudgetEur: result.remainingBudgetEur });
+    if (lockedDays.length === 0) {
+      db.clearCheckedKeys(weekStart);
+    } else {
+      const nextSummary = buildShoppingListForWeek(weekStart);
+      db.pruneCheckedKeys(weekStart, new Set(nextSummary.items.map((i) => i.key)));
+    }
+    const shoppingList = buildShoppingListForWeek(weekStart);
+    res.json({
+      plan,
+      totalCostEur: result.totalCostEur,
+      remainingBudgetEur: result.remainingBudgetEur,
+      shoppingList,
+    });
   });
 
   app.put('/api/plans/:weekStart', (req, res) => {
@@ -512,10 +554,14 @@ export function createApp(db: MiseDb) {
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
     db.saveMealPlan(plan);
+    const prePruneList = buildShoppingListForWeek(weekStart);
+    db.pruneCheckedKeys(weekStart, new Set(prePruneList.items.map((i) => i.key)));
+    const shoppingList = buildShoppingListForWeek(weekStart);
     res.json({
       plan,
       totalCostEur: roundedTotalCost,
       remainingBudgetEur: round2(settings.weeklyBudgetEur - roundedTotalCost),
+      shoppingList,
     });
   });
 
@@ -575,7 +621,10 @@ export function createApp(db: MiseDb) {
       ),
     };
     db.saveMealPlan(updatedPlan);
-    res.json({ plan: updatedPlan });
+    const prePruneList = buildShoppingListForWeek(req.params.weekStart);
+    db.pruneCheckedKeys(req.params.weekStart, new Set(prePruneList.items.map((i) => i.key)));
+    const shoppingList = buildShoppingListForWeek(req.params.weekStart);
+    res.json({ plan: updatedPlan, shoppingList });
   });
 
   app.post('/api/plans/:weekStart/lock', (req, res) => {
@@ -590,27 +639,15 @@ export function createApp(db: MiseDb) {
       days: plan.days.map((d) => (d.dayIndex === dayIndex ? { ...d, locked: !d.locked } : d)),
     };
     db.saveMealPlan(updatedPlan);
-    res.json({ plan: updatedPlan });
+    const prePruneList = buildShoppingListForWeek(req.params.weekStart);
+    db.pruneCheckedKeys(req.params.weekStart, new Set(prePruneList.items.map((i) => i.key)));
+    const shoppingList = buildShoppingListForWeek(req.params.weekStart);
+    res.json({ plan: updatedPlan, shoppingList });
   });
 
   // Shopping list
   app.get('/api/shopping-list/:weekStart', (req, res) => {
-    const plan = db.getMealPlan(req.params.weekStart);
-    const settings = db.getSettings();
-    const { catalogMap, priceMap } = buildMaps();
-    const recipesMap = new Map(db.getRecipes().map((r) => [r.id, r]));
-    const checkedKeys = db.getCheckedKeys(req.params.weekStart);
-
-    const summary = aggregateShoppingList(
-      req.params.weekStart,
-      plan?.days ?? [],
-      recipesMap,
-      settings.selectedStoreId,
-      catalogMap,
-      priceMap,
-      checkedKeys
-    );
-    res.json(summary);
+    res.json(buildShoppingListForWeek(req.params.weekStart));
   });
 
   app.post('/api/shopping-list/:weekStart/check', (req, res) => {
@@ -747,13 +784,22 @@ export function createApp(db: MiseDb) {
   });
 
   // Serve built frontend in production (so one process works over Tailscale too)
-  const clientDist = path.resolve(process.cwd(), 'dist/client');
+  const cwdClientDist = path.resolve(process.cwd(), 'dist/client');
+  const localClientDist = path.resolve(import.meta.dirname, '../../dist/client');
+  const clientDist = fs.existsSync(cwdClientDist) ? cwdClientDist : localClientDist;
   if (fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get(/^(?!\/api\/).*/, (_req, res) => {
       res.sendFile(path.join(clientDist, 'index.html'));
     });
   }
+
+  // JSON error handler so unexpected errors never drop connections or return raw HTML
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('[mise] Unhandled route error:', err);
+    if (res.headersSent) return;
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Internal server error.' });
+  });
 
   return app;
 }

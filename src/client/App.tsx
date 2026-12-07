@@ -80,10 +80,10 @@ export function App() {
   const loadAll = useCallback(async (keepWeek?: string) => {
     try {
       const payload = await api.bootstrap();
-      setData(payload);
       const week = keepWeek || payload.currentWeek;
-      setSelectedWeek(week);
       const list = await api.getShoppingList(week);
+      setData(payload);
+      setSelectedWeek(week);
       setShopList(list);
       setError(null);
     } catch (err) {
@@ -108,10 +108,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (selectedWeek && data) {
+    if (selectedWeek && shopList && shopList.weekStart !== selectedWeek) {
       void loadShoppingList(selectedWeek);
     }
-  }, [selectedWeek, data, loadShoppingList]);
+  }, [selectedWeek, shopList, loadShoppingList]);
 
   const currentPlan = useMemo(
     () => data?.plans.find((p) => p.weekStart === selectedWeek) ?? null,
@@ -143,8 +143,11 @@ export function App() {
     setRegeneratingPlan(true);
     try {
       const res = await api.generatePlan(selectedWeek, true);
+      if (res.shoppingList) {
+        setShopList(res.shoppingList);
+      }
       setNotice(
-        `Generated 7-day plan (${formatEur(res.totalCostEur)} — ${formatEur(res.remainingBudgetEur)} under cap).`
+        `Generated 7-day plan (${formatEur(res.totalCostEur)} — ${formatEur(res.remainingBudgetEur)} under cap). Grocery list updated.`
       );
       await loadAll(selectedWeek);
     } catch (err) {
@@ -366,6 +369,9 @@ export function App() {
     if (!selectedWeek) return;
     setError(null);
     const res = await api.savePlan(selectedWeek, days);
+    if (res.shoppingList) {
+      setShopList(res.shoppingList);
+    }
     await loadAll(selectedWeek);
     setShowWeeklyQuiz(false);
     setTab('plan');

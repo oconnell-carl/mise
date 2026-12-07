@@ -23,8 +23,8 @@ describe('expanded recipe catalog', () => {
   const catalogMap = new Map(SEED_INGREDIENTS.map((i) => [i.id, i]));
   const priceMap = new Map(prices.map((p) => [priceKey(p.storeId, p.ingredientId), p]));
 
-  it('contains at least 40 unique seeded recipes spanning Babish, Joshua Weissman, Bon Appétit, and Mise Classics', () => {
-    expect(recipes.length).toBeGreaterThanOrEqual(40);
+  it('contains at least 60 unique seeded recipes spanning Babish, Joshua Weissman, Bon Appétit, and Mise Classics', () => {
+    expect(recipes.length).toBeGreaterThanOrEqual(60);
 
     const uniqueIds = new Set(recipes.map((r) => r.id));
     expect(uniqueIds.size).toBe(recipes.length);
@@ -275,10 +275,10 @@ describe('MiseDb idempotent v2 catalog migration', () => {
       raw.exec('PRAGMA user_version = 1');
       raw.close();
 
-      // Open with MiseDb -> triggers v2 migration
+      // Open with MiseDb -> triggers v2 + v3 migrations
       const migrated = new MiseDb(dbPath);
       const ver = migrated.db.prepare('PRAGMA user_version').get() as { user_version: number };
-      expect(ver.user_version).toBe(2);
+      expect(ver.user_version).toBe(3);
 
       // All expanded ingredients inserted, existing custom name preserved
       const ingredients = migrated.getIngredients();

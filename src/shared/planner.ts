@@ -211,7 +211,8 @@ export function generateWeeklyPlan(
   catalogMap: Map<string, IngredientCatalogItem>,
   priceMap: Map<string, StorePrice>,
   lockedDays: MealPlanDay[] = [],
-  seed = Date.now()
+  seed = Date.now(),
+  previousRecipeIds: string[] = []
 ): PlanGenerationResult {
   const eligible = filterEligibleRecipes(recipes, settings, catalogMap, priceMap);
 
@@ -273,11 +274,25 @@ export function generateWeeklyPlan(
   // Precompute soft preference scores (favourites, food priorities, nutrition targets, kid-friendly)
   const scoreById = new Map(eligible.map((e) => [e.recipe.id, scoreRecipeForSettings(e, settings)]));
 
-  // Start with a preference-ranked selection (with mild deterministic variety), then greedily swap down if over budget
-  const rankedWithJitter = eligible.map((item) => ({
-    item,
-    rank: (scoreById.get(item.recipe.id) ?? 0) + nextRand() * 0.5,
-  }));
+  // When regenerating an existing week, deprioritise previously chosen unlocked recipes
+  // whenever there are enough fresh alternatives, and use enough jitter so every refresh
+  // feels genuinely new while still favouring household preferences.
+  const prevSet = new Set(previousRecipeIds);
+  const lockedRecipeIds = new Set(Array.from(lockedByDay.values()).map((d) => d.recipeId));
+  const freshAlternativeCount = eligible.filter(
+    (e) => !prevSet.has(e.recipe.id) && !lockedRecipeIds.has(e.recipe.id)
+  ).length;
+  const repeatPenalty = freshAlternativeCount >= openDayIndices.length ? 2.5 : freshAlternativeCount > 0 ? 1.25 : 0;
+
+  // Start with a preference-ranked selection (with deterministic variety), then greedily swap down if over budget
+  const rankedWithJitter = eligible.map((item) => {
+    const baseScore = scoreById.get(item.recipe.id) ?? 0;
+    const penalty = prevSet.has(item.recipe.id) ? repeatPenalty : 0;
+    return {
+      item,
+      rank: baseScore - penalty + nextRand() * 1.5,
+    };
+  });
   rankedWithJitter.sort((a, b) => b.rank - a.rank);
   const shuffled = rankedWithJitter.map((r) => r.item);
 
