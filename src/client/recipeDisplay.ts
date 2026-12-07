@@ -3,11 +3,15 @@ import type { Aisle, Recipe } from '../shared/types.js';
 export type RecipeFilterTab = 'all' | 'favorites' | 'imported';
 
 /**
- * Validates that an external URL (recipe image or source link) uses http: or https:
+ * Validates that a recipe image or external source URL is either a safe local
+ * bundled recipe image path (`/api/recipe-images/...`) or an http(s) URL
  * before rendering it in an <a> href or <img> src.
  */
 export function safeExternalUrl(raw?: string): string | null {
   if (!raw) return null;
+  if (raw.startsWith('/api/recipe-images/') && !raw.includes('..') && !raw.includes('\\')) {
+    return raw;
+  }
   try {
     const parsed = new URL(raw);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
