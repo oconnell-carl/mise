@@ -4,10 +4,6 @@ import {
   BookOpen,
   ShoppingBag,
   User,
-  Sparkles,
-  RefreshCw,
-  Lock,
-  Unlock,
   Heart,
   Link2,
   Plus,
@@ -29,18 +25,17 @@ import { api, type BootstrapPayload } from './api.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
 import { ProfileTab } from './components/ProfileTab.js';
+import { WeeklyPlanView } from './components/WeeklyPlanView.js';
 import {
   BottomSheet,
   CurvedHeader,
   LimeButton,
   NoticeBanner,
-  SecondaryButton,
   TagPill,
 } from './components/ui/index.js';
 
 type Tab = 'plan' | 'recipes' | 'shop' | 'profile';
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const FULL_DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export function App() {
   const [data, setData] = useState<BootstrapPayload | null>(null);
@@ -65,6 +60,7 @@ export function App() {
   // Swap modal state
   const [swapDayIndex, setSwapDayIndex] = useState<number | null>(null);
   const [swapCandidates, setSwapCandidates] = useState<EligibleRecipe[]>([]);
+  const [regeneratingPlan, setRegeneratingPlan] = useState(false);
 
   // Store refresh & product picker state
   const [refreshingStore, setRefreshingStore] = useState(false);
@@ -125,18 +121,19 @@ export function App() {
     [data]
   );
 
-  const planTotalCost = useMemo(() => {
-    if (!currentPlan || !data) return 0;
-    return currentPlan.days.reduce((sum, d) => {
-      const m = data.metricsByRecipeId[d.recipeId];
-      return sum + (m ? m.totalCostEur : 0);
-    }, 0);
-  }, [currentPlan, data]);
+  const availableWeeks = useMemo(
+    () =>
+      data
+        ? Array.from(new Set([data.currentWeek, ...data.plans.map((p) => p.weekStart)])).sort().reverse()
+        : [],
+    [data]
+  );
 
   const handleGeneratePlan = async () => {
     if (!selectedWeek) return;
     setError(null);
     setNotice(null);
+    setRegeneratingPlan(true);
     try {
       const res = await api.generatePlan(selectedWeek, true);
       setNotice(
@@ -145,6 +142,8 @@ export function App() {
       await loadAll(selectedWeek);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not generate plan.');
+    } finally {
+      setRegeneratingPlan(false);
     }
   };
 
@@ -315,8 +314,6 @@ export function App() {
   }
 
   const budgetCap = data.settings.weeklyBudgetEur;
-  const budgetPct = Math.min(100, Math.round((planTotalCost / Math.max(1, budgetCap)) * 100));
-  const overBudget = planTotalCost > budgetCap + 0.001;
   const remainingShopItems = shopList ? shopList.totalCount - shopList.checkedCount : 0;
 
   const selectedRecipe = selectedRecipeId ? recipesById.get(selectedRecipeId) ?? null : null;
@@ -424,174 +421,27 @@ export function App() {
           <>
             {/* PLAN TAB */}
             {tab === 'plan' && (
-              <div className="space-y-5">
-                <CurvedHeader className="space-y-4">
-                  {/* Top Row: Mobile Brand + Store / Week Controls */}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-2xl font-extrabold italic tracking-tight text-lime sm:hidden">
-                        mise
-                      </span>
-                      <span className="hidden text-[11px] font-semibold uppercase tracking-[0.12em] text-lime sm:inline">
-                        Weekly Meal Plan
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label="Select week"
-                        value={selectedWeek}
-                        onChange={(e) => setSelectedWeek(e.target.value)}
-                        className="rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white focus:border-lime focus:outline-none"
-                      >
-                        {Array.from(new Set([data.currentWeek, ...data.plans.map((p) => p.weekStart)]))
-                          .sort()
-                          .reverse()
-                          .map((w) => (
-                            <option key={w} value={w} className="bg-forest text-white">
-                              Week of {w} {w === data.currentWeek ? '(Current)' : ''}
-                            </option>
-                          ))}
-                      </select>
-
-                      <select
-                        aria-label="Select Irish supermarket"
-                        value={data.settings.selectedStoreId}
-                        onChange={(e) =>
-                          handleUpdateSettings({ selectedStoreId: e.target.value as StoreId })
-                        }
-                        className="rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white focus:border-lime focus:outline-none"
-                      >
-                        {data.stores.map((s) => (
-                          <option key={s.id} value={s.id} className="bg-forest text-white">
-                            {s.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Budget Summary + Generate CTA */}
-                  <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="text-3xl font-extrabold tabular-nums text-white sm:text-4xl">
-                          {formatEur(planTotalCost)}
-                        </span>
-                        <span className="text-xs font-medium text-white/75 tabular-nums">
-                          of {formatEur(budgetCap)} budget · {currentPlan?.days.length ?? 0} meals ·{' '}
-                          {data.settings.servings} srv
-                        </span>
-                      </div>
-                      <div
-                        className={`text-xs font-semibold tabular-nums ${
-                          overBudget ? 'text-rose-300' : 'text-lime'
-                        }`}
-                      >
-                        {overBudget
-                          ? `${formatEur(planTotalCost - budgetCap)} over cap — regenerate to fit`
-                          : `${formatEur(budgetCap - planTotalCost)} under cap`}
-                      </div>
-                    </div>
-
-                    <LimeButton size="md" onClick={handleGeneratePlan}>
-                      <Sparkles className="h-4 w-4" />
-                      Generate 7-Day Plan
-                    </LimeButton>
-                  </div>
-
-                  {/* Budget Progress Bar */}
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        overBudget ? 'bg-rose-400' : 'bg-lime'
-                      }`}
-                      style={{ width: `${budgetPct}%` }}
-                    />
-                  </div>
-                </CurvedHeader>
-
-                {/* 7-Day Grid */}
-                <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {(currentPlan?.days ?? []).map((day) => {
-                    const recipe = recipesById.get(day.recipeId);
-                    const metrics = data.metricsByRecipeId[day.recipeId];
-                    if (!recipe || !metrics) return null;
-                    return (
-                      <article
-                        key={day.dayIndex}
-                        className="flex flex-col justify-between rounded-3xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-card)] transition hover:border-forest/25"
-                      >
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-forest">
-                              {FULL_DAY_NAMES[day.dayIndex]}
-                            </span>
-                            <span className="font-bold tabular-nums text-forest">
-                              {formatEur(metrics.totalCostEur)}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap gap-1.5">
-                            {recipe.dietaryTags.slice(0, 2).map((tag) => (
-                              <TagPill key={tag} variant="lime">
-                                {tag}
-                              </TagPill>
-                            ))}
-                            {recipe.appliances.slice(0, 2).map((a) => (
-                              <TagPill key={a} variant="neutral">
-                                {a}
-                              </TagPill>
-                            ))}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setSelectedRecipeId(recipe.id)}
-                            className="block text-left text-base font-bold leading-snug text-forest transition hover:text-forest-soft"
-                          >
-                            {recipe.title}
-                          </button>
-
-                          {recipe.description && (
-                            <p className="line-clamp-2 text-xs text-sage">{recipe.description}</p>
-                          )}
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs text-sage tabular-nums">
-                            <span>
-                              {recipe.prepMin + recipe.cookMin} min · {metrics.nutritionPerServing.kcal} kcal ·{' '}
-                              {metrics.nutritionPerServing.proteinG}g P
-                            </span>
-                            <span className="font-semibold text-forest">
-                              {formatEur(metrics.costPerServingEur)} pp
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex items-center justify-between border-t border-border-warm pt-3">
-                          <SecondaryButton size="sm" onClick={() => handleOpenSwap(day.dayIndex)}>
-                            <RefreshCw className="h-3 w-3" />
-                            Swap
-                          </SecondaryButton>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleLock(day.dayIndex)}
-                            title={day.locked ? 'Unlock day' : 'Lock day'}
-                            aria-label={day.locked ? 'Unlock day' : 'Lock day'}
-                            className={`rounded-full p-2 transition ${
-                              day.locked
-                                ? 'bg-forest text-lime shadow-xs'
-                                : 'bg-cream text-sage hover:bg-mist hover:text-forest'
-                            }`}
-                          >
-                            {day.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </section>
-              </div>
+              <WeeklyPlanView
+                selectedWeek={selectedWeek}
+                currentWeek={data.currentWeek}
+                availableWeeks={availableWeeks}
+                plan={currentPlan}
+                recipesById={recipesById}
+                metricsByRecipeId={data.metricsByRecipeId}
+                stores={data.stores}
+                selectedStoreId={data.settings.selectedStoreId}
+                budgetCap={budgetCap}
+                servings={data.settings.servings}
+                groceryItemCount={remainingShopItems}
+                regenerating={regeneratingPlan}
+                onSelectWeek={(w) => setSelectedWeek(w)}
+                onSelectStore={(storeId) => handleUpdateSettings({ selectedStoreId: storeId })}
+                onRegeneratePlan={handleGeneratePlan}
+                onSelectRecipe={(id) => setSelectedRecipeId(id)}
+                onOpenSwap={handleOpenSwap}
+                onToggleLock={handleToggleLock}
+                onGoToShop={() => setTab('shop')}
+              />
             )}
 
             {/* RECIPES TAB */}

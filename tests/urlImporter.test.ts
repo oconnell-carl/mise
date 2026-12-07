@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   assertSafePublicUrl,
+  extractRecipeImageUrl,
   inferAllergensFromName,
   isBlockedIp,
   isHttpUrl,
@@ -104,6 +105,50 @@ describe('urlImporter SSRF & parsing', () => {
     expect(inferAllergensFromName('basil pesto')).toContain('dairy');
     expect(isHttpUrl('https://example.com/recipe')).toBe(true);
     expect(isHttpUrl('javascript:alert(1)')).toBe(false);
+  });
+
+  it('extracts and sanitizes recipe imageUrl from JSON-LD image shapes', () => {
+    expect(
+      extractRecipeImageUrl('https://cdn.example.com/pasta.jpg', 'https://example.com/r')
+    ).toBe('https://cdn.example.com/pasta.jpg');
+    expect(
+      extractRecipeImageUrl(['/images/dish.webp', 'https://cdn.example.com/b.jpg'], 'https://example.com/r')
+    ).toBe('https://example.com/images/dish.webp');
+    expect(
+      extractRecipeImageUrl({ '@type': 'ImageObject', url: 'https://cdn.example.com/obj.jpg' }, 'https://example.com/r')
+    ).toBe('https://cdn.example.com/obj.jpg');
+    expect(
+      extractRecipeImageUrl('javascript:alert(1)', 'https://example.com/r')
+    ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('http://127.0.0.1:8123/secret.png', 'https://example.com/r')
+    ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('http://192.168.1.1/action', 'https://example.com/r')
+    ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('https://home-server.tailf370b4.ts.net/img.jpg', 'https://example.com/r')
+    ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('http://localhost:3847/api/health', 'https://example.com/r')
+    ).toBeUndefined();
+
+    const html = `
+      <html><head>
+        <script type="application/ld+json">
+        {
+          "@type": "Recipe",
+          "name": "Photo Pasta",
+          "image": [{"@type": "ImageObject", "contentUrl": "https://cdn.example.com/photo.jpg"}],
+          "recipeYield": "2 servings",
+          "recipeIngredient": ["200g spaghetti"],
+          "recipeInstructions": ["Boil spaghetti."]
+        }
+        </script>
+      </head></html>
+    `;
+    const { recipe } = parseRecipeFromHtml(html, 'https://example.com/pasta', SEED_INGREDIENTS);
+    expect(recipe.imageUrl).toBe('https://cdn.example.com/photo.jpg');
   });
 });
 
