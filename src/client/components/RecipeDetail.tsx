@@ -24,6 +24,7 @@ import {
   computeMacroSegments,
   getIngredientEmoji,
   getRecipeFallbackEmoji,
+  safeExternalUrl,
 } from '../recipeDisplay.js';
 import { CfeTableView } from './CfeTableView.js';
 import { CfeEditModal } from './CfeEditModal.js';
@@ -41,19 +42,6 @@ interface Props {
 }
 
 type DetailTab = 'ingredients' | 'preparation' | 'cfe';
-
-function safeExternalUrl(raw?: string): string | null {
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.toString();
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 export function RecipeDetail({
   recipe,
@@ -117,6 +105,7 @@ export function RecipeDetail({
           <img
             src={heroImageUrl}
             alt={recipe.title}
+            referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
             className="h-full w-full object-cover"
           />

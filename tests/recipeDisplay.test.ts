@@ -3,6 +3,7 @@ import {
   computeMacroSegments,
   filterRecipes,
   getIngredientEmoji,
+  safeExternalUrl,
 } from '../src/client/recipeDisplay.js';
 import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS } from '../src/server/seedData.js';
 import { calculateRecipeMetrics, priceKey } from '../src/shared/calculations.js';
@@ -55,6 +56,16 @@ describe('recipeDisplay helpers', () => {
     expect(getIngredientEmoji('Boneless chicken thighs')).toBe('🍗');
     expect(getIngredientEmoji('Broccoli head')).toBe('🥦');
     expect(getIngredientEmoji('Unknown Mystery Item', 'Dairy & Eggs')).toBe('🧀');
+  });
+
+  it('validates external URLs to http/https only', () => {
+    expect(safeExternalUrl('https://example.com/photo.jpg')).toBe('https://example.com/photo.jpg');
+    expect(safeExternalUrl('http://example.com/recipe')).toBe('http://example.com/recipe');
+    expect(safeExternalUrl('javascript:alert(1)')).toBeNull();
+    expect(safeExternalUrl('data:image/svg+xml,<svg/>')).toBeNull();
+    expect(safeExternalUrl('file:///etc/passwd')).toBeNull();
+    expect(safeExternalUrl('not-a-url')).toBeNull();
+    expect(safeExternalUrl(undefined)).toBeNull();
   });
 
   it('keeps scaled ingredients, EUR cost, nutrition, and CFE table in lockstep', () => {

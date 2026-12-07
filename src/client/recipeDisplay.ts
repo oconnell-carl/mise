@@ -2,6 +2,23 @@ import type { Aisle, Recipe } from '../shared/types.js';
 
 export type RecipeFilterTab = 'all' | 'favorites' | 'imported';
 
+/**
+ * Validates that an external URL (recipe image or source link) uses http: or https:
+ * before rendering it in an <a> href or <img> src.
+ */
+export function safeExternalUrl(raw?: string): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export interface MacroSegments {
   proteinPct: number;
   carbsPct: number;

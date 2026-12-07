@@ -5,6 +5,7 @@ import { formatEur } from '../../shared/units.js';
 import {
   filterRecipes,
   getRecipeFallbackEmoji,
+  safeExternalUrl,
   type RecipeFilterTab,
 } from '../recipeDisplay.js';
 
@@ -149,7 +150,7 @@ export function RecipesView({
             {filtered.map((r) => {
               const m = metricsByRecipeId[r.id];
               const totalMin = r.prepMin + r.cookMin;
-              const showPhoto = Boolean(r.imageUrl) && !failedImages[r.id];
+              const safeImageUrl = !failedImages[r.id] ? safeExternalUrl(r.imageUrl) : null;
               return (
                 <article
                   key={r.id}
@@ -162,11 +163,12 @@ export function RecipesView({
                       onClick={() => onSelectRecipe(r.id)}
                       className="block h-full w-full text-left focus:outline-none"
                     >
-                      {showPhoto ? (
+                      {safeImageUrl ? (
                         <img
-                          src={r.imageUrl}
+                          src={safeImageUrl}
                           alt={r.title}
                           loading="lazy"
+                          referrerPolicy="no-referrer"
                           onError={() =>
                             setFailedImages((prev) => ({ ...prev, [r.id]: true }))
                           }
