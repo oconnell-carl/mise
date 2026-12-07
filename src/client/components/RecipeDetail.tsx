@@ -12,6 +12,7 @@ import {
   Users,
   AlertTriangle,
   Edit3,
+  UtensilsCrossed,
 } from 'lucide-react';
 import type {
   IngredientCatalogItem,
@@ -25,12 +26,11 @@ import { formatEur, formatQuantity, scaleQuantity } from '../../shared/units.js'
 import {
   computeMacroSegments,
   formatChefAttribution,
-  getIngredientEmoji,
-  getRecipeFallbackEmoji,
   safeExternalUrl,
 } from '../recipeDisplay.js';
 import { CfeTableView } from './CfeTableView.js';
 import { CfeEditModal } from './CfeEditModal.js';
+import { SecondaryButton, SegmentedControl } from './ui/index.js';
 
 interface Props {
   recipe: Recipe;
@@ -46,6 +46,12 @@ interface Props {
 }
 
 type DetailTab = 'ingredients' | 'preparation' | 'cfe';
+
+const DETAIL_TABS: ReadonlyArray<{ value: DetailTab; label: string }> = [
+  { value: 'ingredients', label: 'Ingredients' },
+  { value: 'preparation', label: 'Preparation' },
+  { value: 'cfe', label: 'Engineers Table' },
+];
 
 export function RecipeDetail({
   recipe,
@@ -104,9 +110,9 @@ export function RecipeDetail({
   );
 
   return (
-    <div className="-mx-4 -mt-5 min-h-[calc(100vh-3.5rem)] bg-[#F6F5F0] text-[#132A1B] sm:mx-auto sm:mt-0 sm:max-w-3xl sm:overflow-hidden sm:rounded-[32px] sm:border sm:border-[#E6E3DA] sm:shadow-[0_8px_30px_rgba(19,42,27,0.08)]">
+    <div className="-mx-4 -mt-5 min-h-[calc(100vh-3.5rem)] bg-linen text-ink sm:mx-auto sm:mt-0 sm:max-w-3xl sm:overflow-hidden sm:rounded-2xl sm:border sm:border-rule sm:shadow-[var(--shadow-raised)]">
       {/* Full-bleed Hero Header */}
-      <div className="relative h-64 w-full overflow-hidden sm:h-80">
+      <div className="relative h-60 w-full overflow-hidden sm:h-76">
         {heroImageUrl ? (
           <img
             src={heroImageUrl}
@@ -116,29 +122,18 @@ export function RecipeDetail({
             className="h-full w-full object-cover"
           />
         ) : (
-          <div className="relative flex h-full w-full items-center justify-center bg-gradient-to-br from-[#163120] via-[#284D32] to-[#5F7B2E]">
-            <div
-              className="pointer-events-none absolute inset-0 opacity-35"
-              style={{
-                backgroundImage:
-                  'radial-gradient(circle at 28% 24%, rgba(200,230,76,0.45), transparent 52%), radial-gradient(circle at 78% 72%, rgba(246,245,240,0.22), transparent 50%)',
-              }}
-            />
-            <div className="relative flex flex-col items-center gap-2 pb-6">
-              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/15 text-4xl shadow-inner backdrop-blur-xs ring-1 ring-white/25">
-                <span role="img" aria-hidden="true">
-                  {getRecipeFallbackEmoji(recipe)}
-                </span>
+          <div className="relative flex h-full w-full items-center justify-center bg-ink">
+            <div className="flex flex-col items-center gap-2.5 pb-6 text-ivory">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-ivory/15 bg-ivory/8 text-copper-light">
+                <UtensilsCrossed className="h-7 w-7 stroke-[1.5]" />
               </div>
-              <span className="rounded-full bg-black/20 px-3 py-0.5 text-[11px] font-medium tracking-wide text-[#EEF6C7] backdrop-blur-xs">
-                {storeName}
-              </span>
+              <span className="text-xs font-medium text-ivory/75">{storeName}</span>
             </div>
           </div>
         )}
 
-        {/* Subtle top gradient for legibility of floating controls */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/30 to-transparent" />
+        {/* Subtle top scrim for floating control legibility */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-ink/40 to-transparent" />
 
         {/* Floating Top Controls */}
         <div className="absolute inset-x-4 top-4 flex items-center justify-between gap-2">
@@ -146,9 +141,9 @@ export function RecipeDetail({
             type="button"
             onClick={onBack}
             aria-label="Back"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#132A1B] shadow-md backdrop-blur-xs transition hover:bg-white active:scale-95"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-rule/80 bg-ivory/95 text-ink shadow-[var(--shadow-card)] backdrop-blur-xs transition-colors duration-150 hover:bg-ivory active:scale-95"
           >
-            <ChevronLeft className="h-5 w-5" />
+            <ChevronLeft className="h-5 w-5 stroke-[1.75]" />
           </button>
 
           <div className="flex items-center gap-2">
@@ -156,46 +151,45 @@ export function RecipeDetail({
               type="button"
               onClick={() => onToggleFavorite(recipe.id)}
               aria-label={recipe.isFavorite ? 'Remove from favourites' : 'Add to favourites'}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#132A1B] shadow-md backdrop-blur-xs transition hover:bg-white active:scale-95"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-rule/80 bg-ivory/95 text-ink shadow-[var(--shadow-card)] backdrop-blur-xs transition-colors duration-150 hover:bg-ivory active:scale-95"
             >
               <Heart
-                className={`h-5 w-5 transition ${
-                  recipe.isFavorite ? 'fill-rose-500 text-rose-500' : 'text-[#132A1B]'
+                className={`h-4 w-4 stroke-[1.75] ${
+                  recipe.isFavorite ? 'fill-copper text-copper' : 'text-ink'
                 }`}
               />
             </button>
 
-            <div className="rounded-full bg-white/95 px-3.5 py-2 text-sm font-bold tracking-tight text-[#132A1B] shadow-md backdrop-blur-xs">
+            <div className="rounded-xl border border-rule/80 bg-ivory/95 px-3.5 py-2 text-sm font-semibold tabular-nums text-ink shadow-[var(--shadow-card)] backdrop-blur-xs">
               {formatEur(metrics.costPerServingEur)} pp
             </div>
           </div>
         </div>
       </div>
 
-      {/* Overlapping Warm-Cream Sheet */}
-      <div className="relative -mt-7 rounded-t-[28px] bg-[#F6F5F0] px-5 pt-6 pb-10 space-y-5">
-        {/* Tag Pills */}
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Overlapping Linen Sheet */}
+      <div className="relative -mt-6 space-y-5 rounded-t-2xl bg-linen px-5 pb-10 pt-6">
+        <div className="flex flex-wrap items-center gap-1.5">
           {chefBadge && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#132A1B] px-3 py-1 text-xs font-semibold text-[#EEF6C7]">
-              <ChefHat className="h-3.5 w-3.5 text-[#D8F94A]" />
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-ink px-2.5 py-1 text-xs font-medium text-ivory">
+              <ChefHat className="h-3.5 w-3.5 stroke-[1.5] text-copper-light" />
               {chefBadge}
             </span>
           )}
           {recipe.cuisine && (
-            <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#132A1B] ring-1 ring-[#E4E1D8]">
+            <span className="rounded-md border border-rule bg-ivory px-2.5 py-1 text-xs font-medium text-ink">
               {recipe.cuisine}
             </span>
           )}
           {isQuickPrep && (
-            <span className="rounded-full bg-[#EEF6C7] px-3 py-1 text-xs font-semibold text-[#1E3A24]">
+            <span className="rounded-md bg-herb-soft px-2.5 py-1 text-xs font-medium text-herb">
               Quick prep
             </span>
           )}
           {recipe.dietaryTags.map((tag) => (
             <span
               key={tag}
-              className="rounded-full bg-[#EEF6C7] px-3 py-1 text-xs font-semibold capitalize text-[#1E3A24]"
+              className="rounded-md bg-herb-soft px-2.5 py-1 text-xs font-medium capitalize text-herb"
             >
               {tag.replace(/-/g, ' ')}
             </span>
@@ -203,7 +197,7 @@ export function RecipeDetail({
           {recipe.appliances.map((app) => (
             <span
               key={app}
-              className="rounded-full bg-[#EAE8E1] px-3 py-1 text-xs font-medium capitalize text-[#4A564C]"
+              className="rounded-md bg-stone px-2.5 py-1 text-xs font-medium capitalize text-umber"
             >
               {app.replace(/-/g, ' ')}
             </span>
@@ -213,10 +207,10 @@ export function RecipeDetail({
               href={safeSourceUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#132A1B] ring-1 ring-[#E4E1D8] transition hover:bg-[#EEF6C7]/60"
+              className="inline-flex items-center gap-1 rounded-md border border-rule bg-ivory px-2.5 py-1 text-xs font-medium text-ink transition-colors duration-150 hover:bg-stone"
             >
               Source
-              <ExternalLink className="h-3 w-3" />
+              <ExternalLink className="h-3 w-3 stroke-[1.75]" />
             </a>
           )}
         </div>
@@ -224,29 +218,29 @@ export function RecipeDetail({
         {/* Title & Description */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1.5">
-            <h2 className="text-2xl font-bold tracking-tight text-[#132A1B] sm:text-3xl">
+            <h1 className="font-display text-2xl font-medium tracking-tight text-ink sm:text-3xl">
               {recipe.title}
-            </h2>
+            </h1>
             {recipe.description && (
-              <p className="text-sm leading-relaxed text-[#5B655D]">{recipe.description}</p>
+              <p className="max-w-2xl text-sm leading-relaxed text-umber">{recipe.description}</p>
             )}
           </div>
           {onAddToWeek && (
             <button
               type="button"
               onClick={() => onAddToWeek(recipe)}
-              className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-full bg-[#C8E64C] px-4 py-2.5 text-xs font-bold text-[#132A1B] shadow-xs transition hover:bg-[#bddb41] active:scale-95 sm:text-sm"
+              className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-xl bg-copper px-4 py-2.5 text-xs font-semibold text-ivory shadow-[var(--shadow-card)] transition-colors duration-150 hover:bg-copper-dark active:scale-95 sm:text-sm"
             >
-              <CalendarPlus className="h-4 w-4" />
+              <CalendarPlus className="h-4 w-4 stroke-[1.75]" />
               Add to this week
             </button>
           )}
         </div>
 
-        {/* White Nutrition & Meta Card */}
-        <section className="rounded-3xl border border-[#ECEAE3] bg-white p-5 shadow-[0_2px_12px_rgba(19,42,27,0.05)] space-y-4">
+        {/* Porcelain Nutrition & Meta Card */}
+        <section className="space-y-4 rounded-2xl border border-rule bg-ivory p-5 shadow-[var(--shadow-card)]">
           {/* 3-Column Meta Grid */}
-          <div className="grid grid-cols-3 divide-x divide-[#ECEAE3] text-center">
+          <div className="grid grid-cols-3 divide-x divide-rule text-center">
             {/* Serves with interactive - / + */}
             <div className="flex flex-col items-center justify-center px-1">
               <div className="inline-flex items-center gap-2">
@@ -255,11 +249,11 @@ export function RecipeDetail({
                   aria-label="Decrease servings"
                   onClick={() => setServings((s) => Math.max(1, s - 1))}
                   disabled={servings <= 1}
-                  className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F6F5F0] text-[#132A1B] transition hover:bg-[#EAE8E1] disabled:opacity-40"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-rule bg-linen text-ink transition-colors duration-150 hover:bg-stone disabled:opacity-40"
                 >
-                  <Minus className="h-3 w-3" />
+                  <Minus className="h-3 w-3 stroke-[2]" />
                 </button>
-                <span className="min-w-[1.5rem] text-lg font-bold tabular-nums text-[#132A1B]">
+                <span className="min-w-[1.5rem] text-lg font-semibold tabular-nums text-ink">
                   {servings}
                 </span>
                 <button
@@ -267,13 +261,13 @@ export function RecipeDetail({
                   aria-label="Increase servings"
                   onClick={() => setServings((s) => Math.min(12, s + 1))}
                   disabled={servings >= 12}
-                  className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F6F5F0] text-[#132A1B] transition hover:bg-[#EAE8E1] disabled:opacity-40"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-rule bg-linen text-ink transition-colors duration-150 hover:bg-stone disabled:opacity-40"
                 >
-                  <Plus className="h-3 w-3" />
+                  <Plus className="h-3 w-3 stroke-[2]" />
                 </button>
               </div>
-              <div className="mt-1 inline-flex items-center gap-1 text-xs text-[#6C756D]">
-                <Users className="h-3.5 w-3.5" />
+              <div className="mt-1.5 inline-flex items-center gap-1 text-xs text-ash">
+                <Users className="h-3.5 w-3.5 stroke-[1.5]" />
                 <span>Serves</span>
               </div>
             </div>
@@ -283,31 +277,31 @@ export function RecipeDetail({
               className="flex flex-col items-center justify-center px-1"
               title={`${recipe.prepMin}m prep · ${recipe.cookMin}m cook`}
             >
-              <div className="text-lg font-bold tabular-nums text-[#132A1B]">
+              <div className="text-lg font-semibold tabular-nums text-ink">
                 {totalTimeMin} min
               </div>
-              <div className="mt-1 inline-flex items-center gap-1 text-xs text-[#6C756D]">
-                <Clock className="h-3.5 w-3.5" />
+              <div className="mt-1.5 inline-flex items-center gap-1 text-xs text-ash">
+                <Clock className="h-3.5 w-3.5 stroke-[1.5]" />
                 <span>Time</span>
               </div>
             </div>
 
             {/* kcal */}
             <div className="flex flex-col items-center justify-center px-1">
-              <div className="text-lg font-bold tabular-nums text-[#132A1B]">
+              <div className="text-lg font-semibold tabular-nums text-ink">
                 {metrics.nutritionPerServing.kcal}
               </div>
-              <div className="mt-1 inline-flex items-center gap-1 text-xs text-[#6C756D]">
-                <Flame className="h-3.5 w-3.5" />
+              <div className="mt-1.5 inline-flex items-center gap-1 text-xs text-ash">
+                <Flame className="h-3.5 w-3.5 stroke-[1.5]" />
                 <span>kcal</span>
               </div>
             </div>
           </div>
 
           {/* Proportional 3-Segment Macro Bar */}
-          <div className="space-y-3 border-t border-[#F0EFE9] pt-4">
+          <div className="space-y-3 border-t border-rule pt-4">
             <div
-              className="flex h-2.5 w-full gap-1.5"
+              className="flex h-2 w-full gap-1"
               role="img"
               aria-label={`Macros per serving: ${metrics.nutritionPerServing.proteinG}g protein, ${metrics.nutritionPerServing.carbsG}g carbs, ${metrics.nutritionPerServing.fatG}g fat`}
             >
@@ -315,63 +309,65 @@ export function RecipeDetail({
                 <>
                   {macroSegments.proteinPct > 0 && (
                     <div
-                      className="h-full rounded-full bg-[#132A1B] transition-all duration-300"
+                      className="h-full rounded-full bg-ink transition-[width] duration-300"
                       style={{ width: `${macroSegments.proteinPct}%` }}
                     />
                   )}
                   {macroSegments.carbsPct > 0 && (
                     <div
-                      className="h-full rounded-full bg-[#8DAE20] transition-all duration-300"
+                      className="h-full rounded-full bg-copper transition-[width] duration-300"
                       style={{ width: `${macroSegments.carbsPct}%` }}
                     />
                   )}
                   {macroSegments.fatPct > 0 && (
                     <div
-                      className="h-full rounded-full bg-[#D9F553] transition-all duration-300"
+                      className="h-full rounded-full bg-saffron transition-[width] duration-300"
                       style={{ width: `${macroSegments.fatPct}%` }}
                     />
                   )}
                 </>
               ) : (
-                <div className="h-full w-full rounded-full bg-[#ECEAE3]" />
+                <div className="h-full w-full rounded-full bg-stone" />
               )}
             </div>
 
             {/* Macro Callouts */}
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <div className="text-base font-bold tabular-nums text-[#132A1B]">
+                <div className="text-base font-semibold tabular-nums text-ink">
                   {metrics.nutritionPerServing.proteinG}g
                 </div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#6C756D]">
-                  <span className="h-2 w-2 rounded-full bg-[#132A1B]" />
+                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-umber">
+                  <span className="h-2 w-2 rounded-full bg-ink" />
                   <span>Protein</span>
                 </div>
               </div>
               <div>
-                <div className="text-base font-bold tabular-nums text-[#132A1B]">
+                <div className="text-base font-semibold tabular-nums text-ink">
                   {metrics.nutritionPerServing.carbsG}g
                 </div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#6C756D]">
-                  <span className="h-2 w-2 rounded-full bg-[#8DAE20]" />
+                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-umber">
+                  <span className="h-2 w-2 rounded-full bg-copper" />
                   <span>Carbs</span>
                 </div>
               </div>
               <div>
-                <div className="text-base font-bold tabular-nums text-[#132A1B]">
+                <div className="text-base font-semibold tabular-nums text-ink">
                   {metrics.nutritionPerServing.fatG}g
                 </div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[#6C756D]">
-                  <span className="h-2 w-2 rounded-full bg-[#D9F553]" />
+                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-umber">
+                  <span className="h-2 w-2 rounded-full bg-saffron" />
                   <span>Fat</span>
                 </div>
               </div>
             </div>
 
             {/* Fibre + Total Cost Summary */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F4F3EE] pt-3 text-xs text-[#6C756D]">
-              <span>Fibre: {metrics.nutritionPerServing.fiberG}g / serving</span>
-              <span className="font-medium text-[#132A1B]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule/70 pt-3 text-xs text-umber">
+              <span className="tabular-nums">
+                Fibre: {metrics.nutritionPerServing.fiberG}g per serving
+              </span>
+              <span className="font-medium tabular-nums text-ink">
                 {formatEur(metrics.totalCostEur)} total · {storeName}
               </span>
             </div>
@@ -380,11 +376,11 @@ export function RecipeDetail({
 
         {/* Missing Price Notice */}
         {metrics.missingPriceIngredientIds.length > 0 && (
-          <div className="flex items-start gap-2.5 rounded-2xl border border-[#F0DCAA] bg-[#FEF9EC] px-4 py-3 text-xs text-[#7A5200]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B87D00]" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-saffron/30 bg-saffron-soft px-4 py-3 text-xs text-ink">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.75] text-saffron" />
             <span>
               {metrics.missingPriceIngredientIds.length} ingredient(s) have no local price for{' '}
-              {storeName} yet (counted as €0.00). Add their prices in the Stores tab for exact meal
+              {storeName} yet (counted as €0.00). Add their prices in Profile for exact meal
               costing.
             </span>
           </div>
@@ -392,13 +388,13 @@ export function RecipeDetail({
 
         {/* Allergen Badges */}
         {metrics.allergens.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#7A5200]">
-            <AlertTriangle className="h-3.5 w-3.5 text-[#B87D00]" />
-            <span className="font-medium">Contains allergens:</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-umber">
+            <AlertTriangle className="h-3.5 w-3.5 stroke-[1.75] text-saffron" />
+            <span className="font-medium text-ink">Contains allergens:</span>
             {metrics.allergens.map((a) => (
               <span
                 key={a}
-                className="rounded-full bg-[#FEF4D6] px-2.5 py-0.5 text-[11px] font-medium capitalize text-[#7A5200] ring-1 ring-[#F0DCAA]"
+                className="rounded-md border border-saffron/30 bg-saffron-soft px-2 py-0.5 text-xs font-medium capitalize text-ink"
               >
                 {a}
               </span>
@@ -406,53 +402,28 @@ export function RecipeDetail({
           </div>
         )}
 
-        {/* Segmented Pill Switcher: Ingredients | Preparation | Engineers Table */}
-        <div
-          role="tablist"
-          aria-label="Recipe view"
-          className="grid grid-cols-3 gap-1 rounded-full bg-[#E9E7E0] p-1"
-        >
-          {(
-            [
-              ['ingredients', 'Ingredients'],
-              ['preparation', 'Preparation'],
-              ['cfe', 'Engineers Table'],
-            ] as const
-          ).map(([key, label]) => {
-            const active = activeTab === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveTab(key)}
-                className={`rounded-full px-2.5 py-2.5 text-xs font-semibold transition sm:text-sm ${
-                  active
-                    ? 'bg-[#132A1B] text-white shadow-xs'
-                    : 'text-[#4A564C] hover:text-[#132A1B]'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Segmented Switcher: Ingredients | Preparation | Engineers Table */}
+        <SegmentedControl
+          options={DETAIL_TABS}
+          value={activeTab}
+          onChange={setActiveTab}
+          variant="ink"
+          fullWidth
+        />
 
         {/* Ingredients Tab */}
         {activeTab === 'ingredients' && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between px-1 text-xs text-[#5B655D]">
+            <div className="flex items-center justify-between px-1 text-xs text-umber tabular-nums">
               <span>
                 Amounts for {servings} {servings === 1 ? 'serving' : 'servings'}
               </span>
               <span>{recipe.ingredients.length} ingredients</span>
             </div>
 
-            <ul className="divide-y divide-[#F0EFE9] overflow-hidden rounded-3xl border border-[#ECEAE3] bg-white shadow-[0_2px_12px_rgba(19,42,27,0.04)]">
+            <ul className="divide-y divide-rule overflow-hidden rounded-2xl border border-rule bg-ivory shadow-[var(--shadow-card)]">
               {recipe.ingredients.map((ing) => {
                 const cat = catalogMap.get(ing.ingredientId);
-                const emoji = getIngredientEmoji(ing.name, cat?.aisle);
                 const scaledQty = formatQuantity(
                   scaleQuantity(ing.quantity, recipe.servings, servings),
                   ing.unit
@@ -460,25 +431,17 @@ export function RecipeDetail({
                 return (
                   <li
                     key={ing.id}
-                    className="flex items-center justify-between gap-3 px-4 py-3.5"
+                    className="flex items-center justify-between gap-4 px-4 py-3.5"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span
-                        aria-hidden="true"
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F6F5F0] text-lg"
-                      >
-                        {emoji}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-[#132A1B]">
-                          {ing.name}
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium text-ink">{ing.name}</div>
+                      {(ing.prepNote || cat?.aisle) && (
+                        <div className="truncate text-xs text-ash">
+                          {ing.prepNote ?? cat?.aisle}
                         </div>
-                        {ing.prepNote && (
-                          <div className="truncate text-xs text-[#6C756D]">{ing.prepNote}</div>
-                        )}
-                      </div>
+                      )}
                     </div>
-                    <span className="shrink-0 text-sm font-medium tabular-nums text-[#5B655D]">
+                    <span className="shrink-0 font-mono text-xs font-medium tabular-nums text-umber">
                       {scaledQty}
                     </span>
                   </li>
@@ -492,41 +455,35 @@ export function RecipeDetail({
         {activeTab === 'preparation' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between px-1">
-              <span className="text-xs text-[#5B655D]">
+              <span className="text-xs text-umber tabular-nums">
                 {sortedSteps.length} {sortedSteps.length === 1 ? 'step' : 'steps'}
               </span>
-              <button
-                type="button"
-                onClick={() => setEditingCfe(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E1D8] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#132A1B] shadow-xs transition hover:bg-[#EEF6C7]/60"
-              >
-                <Edit3 className="h-3.5 w-3.5" />
+              <SecondaryButton size="sm" onClick={() => setEditingCfe(true)}>
+                <Edit3 className="h-3.5 w-3.5 stroke-[1.75]" />
                 Edit steps
-              </button>
+              </SecondaryButton>
             </div>
 
             <ol className="space-y-3">
               {sortedSteps.map((step, i) => (
                 <li
                   key={step.id}
-                  className="flex gap-3.5 rounded-2xl border border-[#ECEAE3] bg-white p-4 shadow-[0_2px_8px_rgba(19,42,27,0.03)]"
+                  className="flex gap-3.5 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]"
                 >
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EEF6C7] text-xs font-bold text-[#132A1B]">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-copper-soft text-xs font-semibold tabular-nums text-copper">
                     {i + 1}
                   </span>
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold uppercase tracking-wide text-[#5B655D]">
-                        {step.stageLabel}
-                      </span>
+                      <span className="text-xs font-semibold text-ink">{step.stageLabel}</span>
                       {step.durationMin ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#F6F5F0] px-2 py-0.5 text-[11px] font-medium text-[#5B655D]">
-                          <Clock className="h-3 w-3" />
+                        <span className="inline-flex items-center gap-1 rounded-md bg-stone px-2 py-0.5 text-[11px] font-medium tabular-nums text-umber">
+                          <Clock className="h-3 w-3 stroke-[1.5]" />
                           {step.durationMin} min
                         </span>
                       ) : null}
                     </div>
-                    <p className="text-sm leading-relaxed text-[#1E3124]">{step.instruction}</p>
+                    <p className="text-sm leading-relaxed text-umber">{step.instruction}</p>
                   </div>
                 </li>
               ))}

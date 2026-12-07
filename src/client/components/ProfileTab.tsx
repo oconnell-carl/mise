@@ -28,8 +28,8 @@ import {
 import { formatEur } from '../../shared/units.js';
 import {
   CurvedHeader,
-  ForestButton,
-  LimeButton,
+  InkButton,
+  PrimaryButton,
   SecondaryButton,
   SettingsCard,
   TagPill,
@@ -103,33 +103,31 @@ export function ProfileTab({
 
   return (
     <div className="space-y-5">
-      {/* Curved Forest-Green Profile Summary Header */}
+      {/* Editorial Espresso-Ink Profile Summary Header */}
       <CurvedHeader>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-lime">
-              Household Profile
+            <div className="text-xs font-medium text-copper-light">
+              Household profile
             </div>
-            <h1 className="text-2xl font-bold text-white sm:text-3xl">Preferences &amp; Stores</h1>
-            <p className="text-xs text-white/75">
+            <h1 className="font-display text-3xl font-medium text-ivory sm:text-4xl">
+              Preferences &amp; stores
+            </h1>
+            <p className="max-w-xl text-xs leading-relaxed text-ivory/75">
               Everything stays local on your device — budget caps, dietary rules, and Irish supermarket prices.
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <div className="rounded-2xl bg-white/10 px-3.5 py-2 text-right backdrop-blur-xs">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-white/70">
-                Weekly Cap
-              </div>
-              <div className="text-lg font-bold tabular-nums text-lime">
+          <div className="flex flex-wrap gap-2.5">
+            <div className="rounded-xl border border-ivory/12 bg-ivory/8 px-3.5 py-2 text-right">
+              <div className="text-[11px] font-medium text-ivory/70">Weekly cap</div>
+              <div className="font-display text-xl font-medium tabular-nums text-copper-light">
                 {formatEur(settings.weeklyBudgetEur)}
               </div>
             </div>
-            <div className="rounded-2xl bg-white/10 px-3.5 py-2 text-right backdrop-blur-xs">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-white/70">
-                Cooking For
-              </div>
-              <div className="text-lg font-bold tabular-nums text-white">
+            <div className="rounded-xl border border-ivory/12 bg-ivory/8 px-3.5 py-2 text-right">
+              <div className="text-[11px] font-medium text-ivory/70">Cooking for</div>
+              <div className="font-display text-xl font-medium tabular-nums text-ivory">
                 {settings.servings} {settings.servings === 1 ? 'person' : 'people'}
               </div>
             </div>
@@ -139,21 +137,21 @@ export function ProfileTab({
 
       {/* Card 1: Household Budget & Servings */}
       <SettingsCard
-        title="Household Budget & Servings"
-        subtitle="Weekly meal plans will never silently exceed your EUR budget cap."
-        icon={<Wallet className="h-5 w-5" />}
+        title="Household budget & servings"
+        subtitle="Weekly meal plans never silently exceed your EUR budget cap."
+        icon={<Wallet className="h-5 w-5 stroke-[1.5]" />}
       >
-        <div className="grid gap-5 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2">
           {/* Budget Slider + Numeric Input */}
-          <div className="rounded-2xl border border-border-warm bg-cream/70 p-4 space-y-4">
+          <div className="space-y-4 rounded-xl border border-rule bg-linen/70 p-4">
             <div className="flex items-baseline justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-sage">Weekly grocery cap</div>
-                <div className="mt-0.5 text-3xl font-extrabold tabular-nums text-forest">
+                <div className="text-xs font-medium text-umber">Weekly grocery cap</div>
+                <div className="mt-0.5 font-display text-3xl font-medium tabular-nums text-ink">
                   {formatEur(budgetDraft)}
                 </div>
               </div>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-sage">
+              <label className="flex items-center gap-1.5 text-xs font-medium text-umber">
                 <span>Exact €</span>
                 <input
                   type="number"
@@ -167,7 +165,7 @@ export function ProfileTab({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') commitBudget(budgetDraft);
                   }}
-                  className="w-20 rounded-xl border border-border-warm bg-surface px-2.5 py-1.5 text-right text-sm font-bold tabular-nums text-forest focus:border-forest focus:outline-none"
+                  className="w-20 rounded-lg border border-rule bg-ivory px-2.5 py-1.5 text-right text-sm font-semibold tabular-nums text-ink focus:border-ink focus:outline-none"
                 />
               </label>
             </div>
@@ -186,10 +184,10 @@ export function ProfileTab({
                 onKeyUp={() => commitBudget(budgetDraft)}
                 className="mise-slider w-full"
                 style={{
-                  background: `linear-gradient(to right, #D8F94A 0%, #D8F94A ${budgetSliderPct}%, #E5E6DC ${budgetSliderPct}%, #E5E6DC 100%)`,
+                  background: `linear-gradient(to right, var(--mise-copper) 0%, var(--mise-copper) ${budgetSliderPct}%, var(--mise-rule) ${budgetSliderPct}%, var(--mise-rule) 100%)`,
                 }}
               />
-              <div className="flex justify-between text-[11px] font-medium tabular-nums text-sage">
+              <div className="flex justify-between text-xs tabular-nums text-ash">
                 <span>€{MIN_BUDGET}</span>
                 <span>€{MAX_BUDGET}</span>
               </div>
@@ -197,15 +195,15 @@ export function ProfileTab({
           </div>
 
           {/* Servings Stepper */}
-          <div className="flex flex-col justify-between rounded-2xl border border-border-warm bg-cream/70 p-4 gap-4">
+          <div className="flex flex-col justify-between gap-4 rounded-xl border border-rule bg-linen/70 p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-lime text-forest">
-                  <Users className="h-5 w-5" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-copper-soft text-copper">
+                  <Users className="h-5 w-5 stroke-[1.5]" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-forest">Cooking for</div>
-                  <div className="text-xs text-sage">
+                  <div className="text-sm font-semibold text-ink">Cooking for</div>
+                  <div className="text-xs text-umber">
                     {settings.servings} {settings.servings === 1 ? 'person' : 'people'} per meal
                   </div>
                 </div>
@@ -219,11 +217,11 @@ export function ProfileTab({
                   onClick={() =>
                     void onUpdateSettings({ servings: Math.max(1, settings.servings - 1) })
                   }
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-warm bg-surface text-forest shadow-xs transition hover:bg-mist disabled:opacity-40"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-rule bg-ivory text-ink transition-colors duration-150 hover:bg-stone disabled:opacity-40"
                 >
-                  <Minus className="h-4 w-4" />
+                  <Minus className="h-4 w-4 stroke-[1.75]" />
                 </button>
-                <span className="w-7 text-center text-lg font-bold tabular-nums text-forest">
+                <span className="w-7 text-center text-lg font-semibold tabular-nums text-ink">
                   {settings.servings}
                 </span>
                 <button
@@ -233,16 +231,16 @@ export function ProfileTab({
                   onClick={() =>
                     void onUpdateSettings({ servings: Math.min(12, settings.servings + 1) })
                   }
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-warm bg-surface text-forest shadow-xs transition hover:bg-mist disabled:opacity-40"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-rule bg-ivory text-ink transition-colors duration-150 hover:bg-stone disabled:opacity-40"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4 stroke-[1.75]" />
                 </button>
               </div>
             </div>
 
-            <div className="border-t border-border-warm pt-3 text-xs text-sage">
+            <div className="border-t border-rule pt-3 text-xs text-umber">
               All recipes, nutrition estimates, and shopping list quantities automatically scale to{' '}
-              <strong className="font-semibold text-forest">{settings.servings} servings</strong>.
+              <strong className="font-semibold text-ink">{settings.servings} servings</strong>.
             </div>
           </div>
         </div>
@@ -250,20 +248,20 @@ export function ProfileTab({
 
       {/* Card 2: Dietary & Allergens */}
       <SettingsCard
-        title="Dietary & Allergens"
+        title="Dietary & allergens"
         subtitle="Shape your meal plans and strictly block any allergens."
-        icon={<Utensils className="h-5 w-5" />}
+        icon={<Utensils className="h-5 w-5 stroke-[1.5]" />}
       >
         <div className="space-y-4">
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-sage">Dietary preferences</div>
+            <div className="text-xs font-medium text-umber">Dietary preferences</div>
             <div className="flex flex-wrap gap-2">
               {ALL_DIETARY_TAGS.map((tag: DietaryTag) => {
                 const active = settings.dietaryPreferences.includes(tag);
                 return (
                   <ToggleChip
                     key={tag}
-                    label={tag}
+                    label={tag.replace(/-/g, ' ')}
                     active={active}
                     onClick={() =>
                       void onUpdateSettings({
@@ -278,9 +276,9 @@ export function ProfileTab({
             </div>
           </div>
 
-          <div className="border-t border-border-warm pt-4 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-danger">
-              <ShieldAlert className="h-3.5 w-3.5" />
+          <div className="space-y-2 border-t border-rule pt-4">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-danger">
+              <ShieldAlert className="h-3.5 w-3.5 stroke-[1.75]" />
               Blocked allergens (strictly excluded from plans &amp; swaps)
             </div>
             <div className="flex flex-wrap gap-2">
@@ -309,9 +307,9 @@ export function ProfileTab({
 
       {/* Card 3: Kitchen Appliances */}
       <SettingsCard
-        title="Kitchen Appliances"
+        title="Kitchen appliances"
         subtitle="Only recipes compatible with your available equipment are suggested."
-        icon={<ChefHat className="h-5 w-5" />}
+        icon={<ChefHat className="h-5 w-5 stroke-[1.5]" />}
       >
         <div className="flex flex-wrap gap-2">
           {ALL_APPLIANCES.map((app: Appliance) => {
@@ -319,7 +317,7 @@ export function ProfileTab({
             return (
               <ToggleChip
                 key={app}
-                label={app}
+                label={app.replace(/-/g, ' ')}
                 active={active}
                 onClick={() =>
                   void onUpdateSettings({
@@ -336,27 +334,27 @@ export function ProfileTab({
 
       {/* Card 4: Irish Supermarket & Live Price Sync */}
       <SettingsCard
-        title="Irish Supermarket & Live Price Sync"
+        title="Irish supermarket & live price sync"
         subtitle={
           canPickLive
-            ? 'Live storefront API sync: real brands, EUR prices, pack sizes & per-100g nutrition.'
+            ? 'Live storefront API sync: real brands, EUR prices, pack sizes and per-100g nutrition.'
             : selectedStore?.supportsLiveFetch
               ? 'Polite public price check (falls back cleanly to your local editable EUR catalogue).'
               : 'Local editable EUR catalogue (no public online grocery catalogue).'
         }
-        icon={<Store className="h-5 w-5" />}
+        icon={<Store className="h-5 w-5 stroke-[1.5]" />}
         action={
-          <LimeButton
+          <PrimaryButton
             size="sm"
             disabled={refreshingStore}
             onClick={() => void onRefreshStore(settings.selectedStoreId)}
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshingStore ? 'animate-spin' : ''}`} />
-            {refreshingStore ? 'Syncing…' : 'Refresh Live Prices'}
-          </LimeButton>
+            <RefreshCw className={`h-3.5 w-3.5 stroke-[1.75] ${refreshingStore ? 'animate-spin' : ''}`} />
+            {refreshingStore ? 'Syncing…' : 'Refresh live prices'}
+          </PrimaryButton>
         }
       >
-        {/* Store Selector Pills */}
+        {/* Store Selector */}
         <div className="flex flex-wrap gap-2">
           {stores.map((s) => {
             const active = s.id === settings.selectedStoreId;
@@ -365,17 +363,17 @@ export function ProfileTab({
                 key={s.id}
                 type="button"
                 onClick={() => void onUpdateSettings({ selectedStoreId: s.id })}
-                className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${
                   active
-                    ? 'border-forest bg-forest text-white shadow-xs'
-                    : 'border-border-warm bg-cream text-forest hover:bg-mist'
+                    ? 'border-ink bg-ink text-ivory'
+                    : 'border-rule bg-linen text-ink hover:bg-stone'
                 }`}
               >
                 <span>{s.name}</span>
                 {s.supportsLiveFetch && (
                   <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      active ? 'bg-lime text-forest' : 'bg-lime-soft text-forest'
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                      active ? 'bg-copper-light text-ink' : 'bg-herb-soft text-herb'
                     }`}
                   >
                     Live
@@ -388,21 +386,21 @@ export function ProfileTab({
 
         {/* Ingredient Search */}
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sage-light" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 stroke-[1.5] text-ash" />
           <input
             value={storeSearch}
             onChange={(e) => setStoreSearch(e.target.value)}
-            placeholder={`Filter ${selectedStore?.name ?? 'store'} ingredients…`}
-            className="w-full rounded-2xl border border-border-warm bg-cream py-2.5 pl-10 pr-4 text-xs text-forest placeholder:text-sage-light focus:border-forest focus:bg-surface focus:outline-none"
+            placeholder={`Filter ${selectedStore?.name ?? 'store'} ingredients`}
+            className="h-10 w-full rounded-xl border border-rule bg-linen pl-10 pr-4 text-xs text-ink placeholder:text-ash focus:border-ink focus:bg-ivory focus:outline-none"
           />
         </div>
 
         {/* Price Catalogue Table */}
-        <div className="overflow-x-auto rounded-2xl border border-border-warm">
+        <div className="overflow-x-auto rounded-xl border border-rule">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-border-warm bg-cream text-[11px] font-semibold uppercase tracking-wide text-sage">
-                <th className="px-3.5 py-2.5">Ingredient &amp; Brand</th>
+              <tr className="border-b border-rule bg-linen text-xs font-medium text-umber">
+                <th className="px-3.5 py-2.5">Ingredient &amp; brand</th>
                 <th className="px-3 py-2.5">Nutrition / 100g</th>
                 <th className="px-3 py-2.5">Pack</th>
                 <th className="px-3 py-2.5">Price</th>
@@ -410,42 +408,42 @@ export function ProfileTab({
                 <th className="px-3.5 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-warm/70 bg-surface">
+            <tbody className="divide-y divide-rule/80 bg-ivory">
               {filteredIngredients.map((ing) => {
                 const p = priceByIng.get(ing.id);
                 const isEditing = editingPriceId === ing.id;
                 const nutr = p?.nutritionPer100 ?? ing.nutritionPer100;
                 return (
-                  <tr key={ing.id} className="hover:bg-cream/50">
+                  <tr key={ing.id} className="hover:bg-linen/60">
                     <td className="px-3.5 py-2.5">
                       <div className="flex items-center gap-2.5">
                         {p?.imageUrl && (
                           <img
                             src={p.imageUrl}
                             alt=""
-                            className="h-9 w-9 shrink-0 rounded-xl border border-border-warm bg-white object-contain p-0.5"
+                            className="h-9 w-9 shrink-0 rounded-lg border border-rule bg-white object-contain p-0.5"
                             loading="lazy"
                           />
                         )}
                         <div className="min-w-0">
-                          <div className="font-semibold text-forest">{ing.name}</div>
-                          <div className="max-w-[230px] truncate text-[11px] text-sage">
-                            {p?.brand ? <span className="font-medium text-forest">{p.brand}</span> : null}
+                          <div className="font-medium text-ink">{ing.name}</div>
+                          <div className="max-w-[230px] truncate text-[11px] text-ash">
+                            {p?.brand ? <span className="font-medium text-umber">{p.brand}</span> : null}
                             {p?.brand && p?.productName ? ' · ' : ''}
                             {p?.productName ?? ing.aisle}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 tabular-nums text-[11px] text-sage">
-                      <div className="font-medium text-forest">
+                    <td className="px-3 py-2.5 tabular-nums text-[11px] text-umber">
+                      <div className="font-medium text-ink">
                         {nutr.kcal} kcal · {nutr.proteinG}g P
                       </div>
-                      <div className="text-[10px] text-sage">
+                      <div className="text-[11px] text-ash">
                         {nutr.carbsG}g C · {nutr.fatG}g F
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 tabular-nums text-forest">
+                    <td className="px-3 py-2.5 tabular-nums text-ink">
                       {isEditing ? (
                         <input
                           type="number"
@@ -453,18 +451,18 @@ export function ProfileTab({
                           onChange={(e) =>
                             setPriceDraft((d) => ({ ...d, packSize: e.target.value }))
                           }
-                          className="w-20 rounded-xl border border-border-warm bg-cream px-2 py-1 text-xs font-semibold tabular-nums text-forest focus:border-forest focus:outline-none"
+                          className="w-20 rounded-lg border border-rule bg-linen px-2 py-1 text-xs font-medium tabular-nums text-ink focus:border-ink focus:outline-none"
                         />
                       ) : (
                         <div>
                           <div className="font-medium">{`${p?.packSize ?? '-'} ${p?.packUnit ?? ing.baseUnit}`}</div>
                           {p?.pricePerUnit && (
-                            <div className="text-[10px] text-sage">{p.pricePerUnit}</div>
+                            <div className="text-[11px] text-ash">{p.pricePerUnit}</div>
                           )}
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 font-bold tabular-nums text-forest">
+                    <td className="px-3 py-2.5 font-semibold tabular-nums text-ink">
                       {isEditing ? (
                         <input
                           type="number"
@@ -473,7 +471,7 @@ export function ProfileTab({
                           onChange={(e) =>
                             setPriceDraft((d) => ({ ...d, priceEur: e.target.value }))
                           }
-                          className="w-20 rounded-xl border border-border-warm bg-cream px-2 py-1 text-xs font-semibold tabular-nums text-forest focus:border-forest focus:outline-none"
+                          className="w-20 rounded-lg border border-rule bg-linen px-2 py-1 text-xs font-medium tabular-nums text-ink focus:border-ink focus:outline-none"
                         />
                       ) : p ? (
                         formatEur(p.priceEur)
@@ -482,13 +480,13 @@ export function ProfileTab({
                       )}
                     </td>
                     <td className="px-3 py-2.5">
-                      <TagPill variant={p?.source === 'live' ? 'lime' : 'neutral'}>
+                      <TagPill variant={p?.source === 'live' ? 'herb' : 'neutral'}>
                         {p?.source ?? 'local'}
                       </TagPill>
                     </td>
-                    <td className="px-3.5 py-2.5 text-right whitespace-nowrap space-x-2">
+                    <td className="space-x-2.5 whitespace-nowrap px-3.5 py-2.5 text-right">
                       {isEditing ? (
-                        <ForestButton
+                        <InkButton
                           size="sm"
                           onClick={async () => {
                             const priceEur = Number(priceDraft.priceEur);
@@ -508,14 +506,14 @@ export function ProfileTab({
                           }}
                         >
                           Save
-                        </ForestButton>
+                        </InkButton>
                       ) : (
                         <>
                           {canPickLive && (
                             <button
                               type="button"
                               onClick={() => onOpenProductPicker(ing)}
-                              className="font-semibold text-forest underline decoration-lime decoration-2 underline-offset-2 hover:text-forest-hover"
+                              className="font-medium text-copper underline decoration-copper/40 underline-offset-2 transition-colors duration-150 hover:decoration-copper"
                             >
                               Brand
                             </button>
@@ -529,7 +527,7 @@ export function ProfileTab({
                                 packSize: String(p?.packSize ?? 100),
                               });
                             }}
-                            className="font-semibold text-sage hover:text-forest"
+                            className="font-medium text-umber transition-colors duration-150 hover:text-ink"
                           >
                             Edit
                           </button>
@@ -546,18 +544,18 @@ export function ProfileTab({
 
       {/* Card 5: Onboarding & Setup */}
       <SettingsCard
-        title="Guided Setup"
+        title="Guided setup"
         subtitle="Walk through your weekly budget, dietary goals, kitchen appliances, and supermarket again."
-        icon={<RotateCcw className="h-5 w-5" />}
+        icon={<RotateCcw className="h-5 w-5 stroke-[1.5]" />}
         action={
           <SecondaryButton size="sm" onClick={onRestartOnboarding}>
-            <RotateCcw className="h-3.5 w-3.5" />
-            Re-run Onboarding
+            <RotateCcw className="h-3.5 w-3.5 stroke-[1.75]" />
+            Re-run setup
           </SecondaryButton>
         }
       >
-        <p className="text-xs text-sage">
-          Your saved recipes, meal plans, and custom store prices are preserved when you re-run onboarding.
+        <p className="text-xs text-umber">
+          Your saved recipes, meal plans, and custom store prices are preserved when you re-run setup.
         </p>
       </SettingsCard>
     </div>

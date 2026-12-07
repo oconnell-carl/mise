@@ -7,7 +7,6 @@ import {
   Lock,
   RefreshCw,
   RotateCw,
-  Sparkles,
   Store,
   Unlock,
 } from 'lucide-react';
@@ -20,6 +19,7 @@ import type {
 } from '../../shared/types.js';
 import { formatEur } from '../../shared/units.js';
 import { RecipeThumbnail } from './RecipeThumbnail.js';
+import { CurvedHeader, PrimaryButton } from './ui/index.js';
 
 const FULL_DAY_NAMES = [
   'Monday',
@@ -91,6 +91,16 @@ export function formatWeekRangeLabel(weekStart: string): string {
     return `${first.monthShort.toUpperCase()} ${first.dayNumber} – ${last.dayNumber}`;
   }
   return `${first.monthShort.toUpperCase()} ${first.dayNumber} – ${last.monthShort.toUpperCase()} ${last.dayNumber}`;
+}
+
+function formatWeekTitleCase(weekStart: string): string {
+  const days = buildWeekDays(weekStart);
+  const first = days[0]!;
+  const last = days[6]!;
+  if (first.monthShort === last.monthShort) {
+    return `${first.monthShort} ${first.dayNumber}–${last.dayNumber}`;
+  }
+  return `${first.monthShort} ${first.dayNumber} – ${last.monthShort} ${last.dayNumber}`;
 }
 
 export function getTodayDublinIso(): string {
@@ -180,7 +190,7 @@ export function WeeklyPlanView({
 }: WeeklyPlanViewProps) {
   const todayIso = useMemo(() => getTodayDublinIso(), []);
   const weekDays = useMemo(() => buildWeekDays(selectedWeek), [selectedWeek]);
-  const weekRangeLabel = useMemo(() => formatWeekRangeLabel(selectedWeek), [selectedWeek]);
+  const weekRangeLabel = useMemo(() => formatWeekTitleCase(selectedWeek), [selectedWeek]);
 
   const initialDayIndex = useMemo(() => {
     const todayIdx = weekDays.findIndex((d) => d.isoDate === todayIso);
@@ -243,119 +253,130 @@ export function WeeklyPlanView({
   }, [plan]);
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2] text-[#14301E]">
-      {/* Curved Deep Forest Green Header */}
-      <section className="rounded-b-[28px] bg-[#14301E] px-4 pb-5 pt-4 text-white shadow-[0_8px_28px_rgba(20,48,30,0.18)] sm:px-6 sm:pt-5">
-        <div className="mx-auto max-w-2xl space-y-4">
-          {/* Top bar: lime mise wordmark + circular calendar/week-history button */}
-          <div className="flex items-center justify-between">
-            <span className="text-[26px] font-black italic tracking-tight text-[#D8F94A] leading-none select-none">
-              mise
-            </span>
+    <div className="space-y-6 pb-20 sm:pb-16">
+      {/* Editorial Espresso-Ink Kitchen Header */}
+      <CurvedHeader>
+        <div className="mx-auto max-w-2xl space-y-5">
+          {/* Top bar: mise wordmark (mobile) / week label (desktop) + calendar week history */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-baseline gap-2.5">
+              <span className="inline-flex items-baseline gap-1 font-display text-2xl font-semibold leading-none tracking-tight text-ivory select-none sm:hidden">
+                mise
+                <span className="h-1.5 w-1.5 rounded-full bg-copper-light" aria-hidden="true" />
+              </span>
+              <span className="hidden text-sm font-medium text-ivory/80 sm:inline">
+                {selectedWeek === currentWeek ? 'This week' : 'Week of'} · {weekRangeLabel}
+              </span>
+            </div>
 
-            <div className="relative" ref={weekPickerRef}>
-              <button
-                type="button"
-                aria-label="Choose week"
-                aria-expanded={showWeekPicker}
-                onClick={() => setShowWeekPicker((v) => !v)}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
-              >
-                <Calendar className="h-[18px] w-[18px]" />
-              </button>
+            <div className="flex items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 rounded-xl bg-ivory/10 px-3 py-1.5 text-xs font-medium text-ivory/90 transition-colors duration-150 hover:bg-ivory/15">
+                <Store className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-copper-light" />
+                <select
+                  aria-label="Select Irish supermarket"
+                  value={selectedStoreId}
+                  onChange={(e) => onSelectStore(e.target.value as StoreId)}
+                  className="cursor-pointer bg-transparent pr-1 text-xs font-medium text-ivory focus:outline-none [&>option]:bg-ink [&>option]:text-ivory"
+                >
+                  {stores.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-              {showWeekPicker && (
-                <div className="absolute right-0 top-12 z-40 w-60 rounded-2xl border border-[#E2DFD5] bg-[#FBFBF9] p-2 text-[#14301E] shadow-xl">
-                  <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7268]">
-                    Saved &amp; upcoming weeks
-                  </div>
-                  <div className="max-h-64 space-y-0.5 overflow-y-auto">
-                    {[...sortedWeeks].reverse().map((w) => {
-                      const isSelected = w === selectedWeek;
-                      const isCurrent = w === currentWeek;
-                      return (
-                        <button
-                          key={w}
-                          type="button"
-                          onClick={() => {
-                            onSelectWeek(w);
-                            setShowWeekPicker(false);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
-                            isSelected
-                              ? 'bg-[#14301E] text-white'
-                              : 'text-[#14301E] hover:bg-[#ECEAE2]'
-                          }`}
-                        >
-                          <span>{formatWeekRangeLabel(w)}</span>
-                          <span
-                            className={`text-[10px] font-semibold ${
-                              isSelected ? 'text-[#D8F94A]' : 'text-[#6B7268]'
+              <div className="relative" ref={weekPickerRef}>
+                <button
+                  type="button"
+                  aria-label="Choose week"
+                  aria-expanded={showWeekPicker}
+                  onClick={() => setShowWeekPicker((v) => !v)}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-ivory/10 text-ivory transition-colors duration-150 hover:bg-ivory/20"
+                >
+                  <Calendar className="h-4 w-4 stroke-[1.5]" />
+                </button>
+
+                {showWeekPicker && (
+                  <div className="absolute right-0 top-11 z-40 w-60 rounded-2xl border border-rule bg-ivory p-2 text-ink shadow-[var(--shadow-floating)]">
+                    <div className="px-2.5 py-1.5 text-xs font-medium text-ash">
+                      Saved and upcoming weeks
+                    </div>
+                    <div className="max-h-64 space-y-0.5 overflow-y-auto">
+                      {[...sortedWeeks].reverse().map((w) => {
+                        const isSelected = w === selectedWeek;
+                        const isCurrent = w === currentWeek;
+                        return (
+                          <button
+                            key={w}
+                            type="button"
+                            onClick={() => {
+                              onSelectWeek(w);
+                              setShowWeekPicker(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors duration-150 ${
+                              isSelected
+                                ? 'bg-ink text-ivory'
+                                : 'text-ink hover:bg-stone'
                             }`}
                           >
-                            {isCurrent ? 'This week' : w}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span>{formatWeekTitleCase(w)}</span>
+                            <span
+                              className={`text-[11px] ${
+                                isSelected ? 'text-copper-light' : 'text-umber'
+                              }`}
+                            >
+                              {isCurrent ? 'This week' : w}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Summary row: THIS WEEK · DATE RANGE + selected Irish supermarket */}
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-white/80">
-              {selectedWeek === currentWeek ? 'THIS WEEK' : 'WEEK OF'} · {weekRangeLabel}
-            </span>
-
-            <label className="inline-flex items-center gap-1.5 rounded-full bg-white/8 px-2.5 py-1 text-xs font-medium text-white/90 transition hover:bg-white/15">
-              <Store className="h-3.5 w-3.5 shrink-0 text-white/75" />
-              <select
-                aria-label="Select Irish supermarket"
-                value={selectedStoreId}
-                onChange={(e) => onSelectStore(e.target.value as StoreId)}
-                className="cursor-pointer bg-transparent pr-1 text-xs font-medium text-white focus:outline-none [&>option]:bg-[#14301E] [&>option]:text-white"
-              >
-                {stores.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {/* Mobile week label */}
+          <div className="text-xs font-medium text-ivory/75 sm:hidden">
+            {selectedWeek === currentWeek ? 'This week' : 'Week of'} · {weekRangeLabel}
           </div>
 
           {/* Hero budget readout */}
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-              <span className="text-[32px] font-extrabold leading-none tracking-tight text-white tabular-nums">
-                {formatEur(planTotalCost)}
-              </span>
-              <span className="text-sm text-white/70">
-                of {formatEur(budgetCap)} budget · {mealCount} {mealCount === 1 ? 'meal' : 'meals'}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                <span className="font-display text-3xl font-medium leading-none tracking-tight text-ivory tabular-nums sm:text-4xl">
+                  {formatEur(planTotalCost)}
+                </span>
+                <span className="text-sm text-ivory/70">
+                  of {formatEur(budgetCap)} weekly cap
+                </span>
+              </div>
+              <span className="text-xs font-medium tabular-nums text-ivory/70">
+                {mealCount} {mealCount === 1 ? 'dinner' : 'dinners'} · {servings} {servings === 1 ? 'serving' : 'servings'}
               </span>
             </div>
 
             {overBudget && (
-              <div className="inline-flex items-center rounded-full bg-red-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-red-200">
-                {formatEur(planTotalCost - budgetCap)} over cap — tap regenerate to fit
+              <div className="inline-flex items-center rounded-lg bg-danger/25 px-2.5 py-1 text-xs font-medium text-ivory">
+                {formatEur(planTotalCost - budgetCap)} over cap — regenerate to fit
               </div>
             )}
 
-            {/* Full-width electric-lime budget progress bar */}
+            {/* Hairline copper budget progress bar */}
             <div
               role="progressbar"
               aria-label="Weekly budget usage"
               aria-valuenow={Math.round(planTotalCost * 100) / 100}
               aria-valuemin={0}
               aria-valuemax={budgetCap}
-              className="h-1.5 w-full overflow-hidden rounded-full bg-white/15"
+              className="h-1.5 w-full overflow-hidden rounded-full bg-ivory/15"
             >
               <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  overBudget ? 'bg-red-400' : 'bg-[#D8F94A]'
+                className={`h-full rounded-full transition-[width] duration-300 ${
+                  overBudget ? 'bg-danger' : 'bg-copper-light'
                 }`}
                 style={{ width: `${budgetPct}%` }}
               />
@@ -363,15 +384,15 @@ export function WeeklyPlanView({
           </div>
 
           {/* Interactive 7-day date strip */}
-          <div className="flex items-center justify-between gap-1 pt-1">
+          <div className="flex items-center justify-between gap-1 border-t border-ivory/12 pt-3">
             <button
               type="button"
               aria-label="Previous week"
               disabled={!prevWeek}
               onClick={() => prevWeek && onSelectWeek(prevWeek)}
-              className="flex h-8 w-7 shrink-0 items-center justify-center rounded-full text-white/75 transition hover:bg-white/10 hover:text-white disabled:opacity-30"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ivory/70 transition-colors duration-150 hover:bg-ivory/10 hover:text-ivory disabled:opacity-30"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-4 w-4 stroke-[1.5]" />
             </button>
 
             <div className="grid flex-1 grid-cols-7 gap-0.5">
@@ -385,24 +406,24 @@ export function WeeklyPlanView({
                     aria-label={`${d.fullName} ${d.shortDate}`}
                     aria-pressed={isActive}
                     onClick={() => handleSelectDay(d.dayIndex)}
-                    className="flex flex-col items-center gap-1.5 py-0.5 focus:outline-none"
+                    className="flex flex-col items-center gap-1 py-0.5 focus:outline-none"
                   >
                     <span
-                      className={`text-[11px] font-semibold uppercase ${
+                      className={`text-[11px] font-medium ${
                         isActive
-                          ? 'text-white'
+                          ? 'text-ivory'
                           : isToday
-                            ? 'text-[#D8F94A]'
-                            : 'text-white/55'
+                            ? 'text-copper-light'
+                            : 'text-ivory/55'
                       }`}
                     >
                       {d.letter}
                     </span>
                     <span
-                      className={`flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold tabular-nums transition ${
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl text-sm font-medium tabular-nums transition-colors duration-150 ${
                         isActive
-                          ? 'bg-[#D8F94A] text-[#14301E] shadow-sm'
-                          : 'text-white hover:bg-white/10'
+                          ? 'bg-copper text-ivory'
+                          : 'text-ivory/90 hover:bg-ivory/10'
                       }`}
                     >
                       {d.dayNumber}
@@ -417,31 +438,33 @@ export function WeeklyPlanView({
               aria-label="Next week"
               disabled={!nextWeek}
               onClick={() => nextWeek && onSelectWeek(nextWeek)}
-              className="flex h-8 w-7 shrink-0 items-center justify-center rounded-full text-white/75 transition hover:bg-white/10 hover:text-white disabled:opacity-30"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ivory/70 transition-colors duration-150 hover:bg-ivory/10 hover:text-ivory disabled:opacity-30"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-4 w-4 stroke-[1.5]" />
             </button>
           </div>
         </div>
-      </section>
+      </CurvedHeader>
 
       {/* Day-by-Day Vertical Meal Feed */}
-      <div className="mx-auto max-w-2xl space-y-5 px-4 pb-36 pt-5 sm:px-6 sm:pb-28">
+      <div className="mx-auto max-w-2xl space-y-5">
         {!plan || orderedDays.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5E2D9] bg-white p-6 text-center shadow-[0_2px_10px_rgba(20,48,30,0.05)]">
-            <h2 className="text-base font-bold text-[#14301E]">No meals planned for this week yet</h2>
-            <p className="mt-1 text-xs text-[#6B7268]">
+          <div className="rounded-2xl border border-rule bg-ivory p-6 text-center shadow-[var(--shadow-card)]">
+            <h2 className="font-display text-xl font-medium text-ink">
+              No meals planned for this week
+            </h2>
+            <p className="mt-1.5 text-sm text-umber">
               Generate a 7-day meal plan for {servings} servings under your {formatEur(budgetCap)} budget cap.
             </p>
-            <button
-              type="button"
+            <PrimaryButton
+              size="md"
               disabled={regenerating}
               onClick={onRegeneratePlan}
-              className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#D8F94A] px-5 py-2.5 text-xs font-bold text-[#14301E] shadow-sm transition hover:bg-[#cef238] disabled:opacity-60"
+              className="mt-5"
             >
-              <Sparkles className="h-4 w-4" />
-              {regenerating ? 'Generating…' : 'Generate 7-Day Plan'}
-            </button>
+              <RotateCw className={`h-4 w-4 stroke-[1.75] ${regenerating ? 'animate-spin' : ''}`} />
+              {regenerating ? 'Generating…' : 'Generate 7-day plan'}
+            </PrimaryButton>
           </div>
         ) : (
           orderedDays.map((day) => {
@@ -461,31 +484,31 @@ export function WeeklyPlanView({
                   daySectionRefs.current[day.dayIndex] = el;
                 }}
                 aria-label={`${meta.fullName} ${meta.shortDate}`}
-                className="scroll-mt-6 space-y-2.5"
+                className="scroll-mt-20 space-y-2"
               >
                 {/* Day heading */}
                 <div className="flex items-baseline justify-between px-0.5">
                   <div className="flex items-baseline gap-2">
-                    <h2 className="text-[19px] font-bold tracking-tight text-[#14301E]">
+                    <h2 className="font-display text-xl font-medium tracking-tight text-ink">
                       {meta.fullName}
                     </h2>
-                    <span className="text-sm font-medium text-[#6B7268]">{meta.shortDate}</span>
+                    <span className="text-xs font-medium text-ash">{meta.shortDate}</span>
                   </div>
                   {day.locked && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#ECF9B8] px-2 py-0.5 text-[10px] font-semibold text-[#24452B]">
-                      <Lock className="h-2.5 w-2.5" />
+                    <span className="inline-flex items-center gap-1 rounded-md bg-copper-soft px-2 py-0.5 text-[11px] font-medium text-copper">
+                      <Lock className="h-3 w-3 stroke-[1.75]" />
                       Locked
                     </span>
                   )}
                 </div>
 
-                {/* Horizontal White Meal Card */}
+                {/* Porcelain Meal Card */}
                 <article
                   onClick={() => setActiveDayIndex(day.dayIndex)}
-                  className={`flex items-stretch gap-3.5 rounded-2xl border bg-white p-3.5 transition ${
+                  className={`flex items-stretch gap-4 rounded-2xl border bg-ivory p-4 transition-[border-color,box-shadow] duration-150 ${
                     isActive
-                      ? 'border-[#14301E]/25 shadow-[0_6px_20px_rgba(20,48,30,0.09)] ring-2 ring-[#D8F94A]/70'
-                      : 'border-[#ECEAE2] shadow-[0_2px_10px_rgba(20,48,30,0.05)] hover:border-[#D7D4C8]'
+                      ? 'border-copper/50 shadow-[var(--shadow-raised)]'
+                      : 'border-rule shadow-[var(--shadow-card)] hover:border-ink/25'
                   }`}
                 >
                   {/* Left: Square rounded food thumbnail */}
@@ -496,7 +519,7 @@ export function WeeklyPlanView({
                       onSelectRecipe(recipe.id);
                     }}
                     aria-label={`View ${recipe.title}`}
-                    className="shrink-0 self-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#14301E]"
+                    className="shrink-0 self-center rounded-xl focus:outline-none"
                   >
                     <RecipeThumbnail
                       recipe={recipe}
@@ -504,16 +527,15 @@ export function WeeklyPlanView({
                     />
                   </button>
 
-                  {/* Right: Pills, Title, Description, Metadata */}
+                  {/* Right: Tags, Title, Description, Metadata */}
                   <div className="flex min-w-0 flex-1 flex-col justify-between">
                     <div>
-                      {/* Top row: Soft-lime tag pills + subtle Swap & Lock controls */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {pills.map((pill) => (
                             <span
                               key={pill}
-                              className="rounded-full bg-[#ECF9B8] px-2.5 py-0.5 text-[11px] font-semibold text-[#24452B]"
+                              className="rounded-md bg-herb-soft px-2 py-0.5 text-[11px] font-medium text-herb"
                             >
                               {pill}
                             </span>
@@ -529,9 +551,9 @@ export function WeeklyPlanView({
                             }}
                             title="Swap meal"
                             aria-label={`Swap ${meta.fullName} meal`}
-                            className="flex h-7 w-7 items-center justify-center rounded-full text-[#6B7268] transition hover:bg-[#F1EFE8] hover:text-[#14301E]"
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-ash transition-colors duration-150 hover:bg-stone hover:text-ink"
                           >
-                            <RefreshCw className="h-3.5 w-3.5" />
+                            <RefreshCw className="h-3.5 w-3.5 stroke-[1.6]" />
                           </button>
                           <button
                             type="button"
@@ -541,16 +563,16 @@ export function WeeklyPlanView({
                             }}
                             title={day.locked ? 'Unlock day' : 'Lock day'}
                             aria-label={day.locked ? `Unlock ${meta.fullName}` : `Lock ${meta.fullName}`}
-                            className={`flex h-7 w-7 items-center justify-center rounded-full transition ${
+                            className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors duration-150 ${
                               day.locked
-                                ? 'bg-[#ECF9B8] text-[#14301E]'
-                                : 'text-[#9CA399] hover:bg-[#F1EFE8] hover:text-[#14301E]'
+                                ? 'bg-copper-soft text-copper'
+                                : 'text-ash hover:bg-stone hover:text-ink'
                             }`}
                           >
                             {day.locked ? (
-                              <Lock className="h-3.5 w-3.5" />
+                              <Lock className="h-3.5 w-3.5 stroke-[1.6]" />
                             ) : (
-                              <Unlock className="h-3.5 w-3.5" />
+                              <Unlock className="h-3.5 w-3.5 stroke-[1.6]" />
                             )}
                           </button>
                         </div>
@@ -563,25 +585,25 @@ export function WeeklyPlanView({
                           e.stopPropagation();
                           onSelectRecipe(recipe.id);
                         }}
-                        className="mt-1.5 block text-left text-[15px] font-bold leading-snug text-[#14301E] transition hover:text-[#2D6A3E] sm:text-base"
+                        className="mt-1.5 block text-left font-display text-base font-medium leading-snug text-ink transition-colors duration-150 hover:text-copper sm:text-lg"
                       >
                         {recipe.title}
                       </button>
 
                       {/* 1-line truncated description */}
                       {recipe.description && (
-                        <p className="mt-0.5 truncate text-xs text-[#6B7268]">
+                        <p className="mt-0.5 truncate text-xs text-umber">
                           {recipe.description}
                         </p>
                       )}
                     </div>
 
                     {/* Bottom metadata row */}
-                    <div className="mt-2.5 flex items-baseline justify-between gap-2">
-                      <span className="text-xs font-medium text-[#6B7268]">
+                    <div className="mt-2.5 flex items-baseline justify-between gap-2 border-t border-rule/60 pt-2">
+                      <span className="text-xs text-umber tabular-nums">
                         {totalMin} min · Serves {day.servings}
                       </span>
-                      <span className="text-sm font-bold text-[#14301E] tabular-nums">
+                      <span className="text-sm font-semibold text-ink tabular-nums">
                         {formatEur(metrics.costPerServingEur)} pp
                       </span>
                     </div>
@@ -594,27 +616,27 @@ export function WeeklyPlanView({
       </div>
 
       {/* Floating Action Bar above the bottom nav */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-20 px-4 sm:bottom-5">
-        <div className="pointer-events-auto mx-auto flex max-w-md items-center gap-3">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[76px] z-20 px-4 sm:bottom-5">
+        <div className="pointer-events-auto mx-auto flex max-w-md items-center gap-2.5">
           <button
             type="button"
             disabled={regenerating}
             onClick={onRegeneratePlan}
             title="Regenerate 7-day plan"
             aria-label="Regenerate 7-day plan"
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#E2DFD5] bg-[#FBFBF9] text-[#14301E] shadow-[0_6px_20px_rgba(20,48,30,0.14)] transition hover:bg-white active:scale-95 disabled:opacity-60"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-rule bg-ivory text-ink shadow-[var(--shadow-floating)] transition-[background-color,transform] duration-150 hover:bg-stone active:scale-95 disabled:opacity-50"
           >
-            <RotateCw className={`h-5 w-5 ${regenerating ? 'animate-spin' : ''}`} />
+            <RotateCw className={`h-4 w-4 stroke-[1.75] ${regenerating ? 'animate-spin' : ''}`} />
           </button>
 
           <button
             type="button"
             onClick={onGoToShop}
-            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#D8F94A] px-5 text-[#14301E] shadow-[0_6px_20px_rgba(20,48,30,0.16)] transition hover:bg-[#cef238] active:scale-[0.99]"
+            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-copper px-5 text-ivory shadow-[var(--shadow-floating)] transition-[background-color,transform] duration-150 hover:bg-copper-hover active:scale-[0.98]"
           >
-            <List className="h-[18px] w-[18px] shrink-0 stroke-[2.25]" />
-            <span className="text-[15px] font-bold">Grocery list</span>
-            <span className="text-sm font-medium text-[#14301E]/70">
+            <List className="h-4 w-4 shrink-0 stroke-[1.75]" />
+            <span className="text-sm font-semibold">Grocery list</span>
+            <span className="rounded-md bg-ivory/15 px-2 py-0.5 text-xs font-medium tabular-nums text-ivory">
               {groceryItemCount} {groceryItemCount === 1 ? 'item' : 'items'}
             </span>
           </button>

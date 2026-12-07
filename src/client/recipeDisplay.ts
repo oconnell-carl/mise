@@ -84,7 +84,7 @@ export interface MacroSegments {
 
 /**
  * Computes proportional percentages for the 3-segment macro bar (Protein / Carbs / Fat)
- * based on gram weights, matching Whipp's visual proportions.
+ * based on gram weights.
  */
 export function computeMacroSegments(
   proteinG: number,

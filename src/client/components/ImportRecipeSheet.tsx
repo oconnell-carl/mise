@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link2, AlertCircle, X } from 'lucide-react';
+import { InkButton, PrimaryButton } from './ui/index.js';
 
 interface Props {
   importing: boolean;
@@ -12,7 +13,7 @@ interface Props {
 const SOURCE_CHIPS = ['TikTok', 'Instagram', 'YouTube', 'Recipe sites'] as const;
 
 /**
- * Whipp-inspired bottom sheet for importing a recipe from a public URL,
+ * Editorial bottom sheet for importing a recipe from a public URL,
  * with inline clipboard Paste button, source hint chips, and fallback to manual entry.
  */
 export function ImportRecipeSheet({
@@ -54,7 +55,7 @@ export function ImportRecipeSheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#132A1B]/45 backdrop-blur-[2px] p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !importing) onClose();
       }}
@@ -63,18 +64,18 @@ export function ImportRecipeSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="import-recipe-title"
-        className="w-full max-w-md rounded-t-[28px] bg-[#F6F5F0] px-6 pt-3 pb-8 text-[#132A1B] shadow-2xl sm:rounded-[28px] sm:pb-6"
+        className="w-full max-w-md rounded-t-2xl border border-rule bg-linen px-6 pb-8 pt-3 text-ink shadow-[var(--shadow-floating)] sm:rounded-2xl sm:pb-6"
       >
         {/* Drag handle */}
-        <div className="mx-auto mb-4 h-1.5 w-11 rounded-full bg-[#D5D2C8]" />
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-ink/20 sm:hidden" />
 
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 id="import-recipe-title" className="text-xl font-bold tracking-tight text-[#132A1B]">
-              Import a Recipe
+            <h3 id="import-recipe-title" className="font-display text-xl font-medium tracking-tight text-ink">
+              Import a recipe
             </h3>
-            <p className="mt-1 text-sm text-[#5B655D]">
-              Paste your link to import with a Cooking for Engineers table ready.
+            <p className="mt-1 text-sm text-umber">
+              Paste a public link to build a Cooking for Engineers table automatically.
             </p>
           </div>
           <button
@@ -82,16 +83,16 @@ export function ImportRecipeSheet({
             onClick={onClose}
             disabled={importing}
             aria-label="Close"
-            className="rounded-full bg-white p-1.5 text-[#5B655D] shadow-xs transition hover:bg-[#EAE8E1] hover:text-[#132A1B] disabled:opacity-40"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rule bg-ivory text-umber transition-colors duration-150 hover:bg-stone hover:text-ink disabled:opacity-40"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4 stroke-[1.75]" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {/* Pill URL input with inline forest-green Paste button */}
-          <div className="flex items-center gap-2 rounded-2xl border border-[#E6E3DA] bg-white p-1.5 pl-3.5 shadow-[0_1px_6px_rgba(19,42,27,0.03)] focus-within:border-[#132A1B]">
-            <Link2 className="h-4 w-4 shrink-0 text-[#7B847D]" />
+          {/* URL input with inline Paste button */}
+          <div className="flex items-center gap-2 rounded-xl border border-rule bg-ivory p-1.5 pl-3.5 shadow-[var(--shadow-card)] focus-within:border-ink">
+            <Link2 className="h-4 w-4 shrink-0 stroke-[1.5] text-ash" />
             <input
               type="url"
               value={url}
@@ -99,23 +100,19 @@ export function ImportRecipeSheet({
               placeholder="Recipe link"
               aria-label="Recipe link"
               autoFocus
-              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[#132A1B] placeholder:text-[#8E9690] focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-ink placeholder:text-ash focus:outline-none"
             />
-            <button
-              type="button"
-              onClick={handlePaste}
-              className="shrink-0 rounded-full bg-[#132A1B] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1E3D28] active:scale-95"
-            >
+            <InkButton size="sm" onClick={handlePaste} className="shrink-0">
               Paste
-            </button>
+            </InkButton>
           </div>
 
-          {/* Soft-lime source hint chips */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Source hint tags */}
+          <div className="flex flex-wrap items-center gap-1.5">
             {SOURCE_CHIPS.map((chip) => (
               <span
                 key={chip}
-                className="rounded-full bg-[#EEF6C7] px-3 py-1 text-xs font-semibold text-[#1E3A24]"
+                className="rounded-md bg-stone px-2.5 py-1 text-xs font-medium text-umber"
               >
                 {chip}
               </span>
@@ -123,37 +120,29 @@ export function ImportRecipeSheet({
           </div>
 
           {pasteNotice && (
-            <p className="text-xs text-[#6C756D]">{pasteNotice}</p>
+            <p className="text-xs text-umber">{pasteNotice}</p>
           )}
 
           {error && (
-            <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+            <div className="flex items-start gap-2 rounded-xl border border-danger/25 bg-danger-soft px-3.5 py-2.5 text-xs text-danger">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.75] text-danger" />
               <span>{error}</span>
             </div>
           )}
 
-          {/* Full-width electric-lime Import CTA */}
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className={`w-full rounded-full py-3.5 text-sm font-bold transition ${
-              canSubmit
-                ? 'bg-[#C8E64C] text-[#132A1B] shadow-xs hover:bg-[#bddb41] active:scale-[0.99]'
-                : 'bg-[#EBF2C4] text-[#9EA88E] cursor-not-allowed'
-            }`}
-          >
-            {importing ? 'Importing…' : 'Import'}
-          </button>
+          {/* Full-width burnt-copper Import CTA */}
+          <PrimaryButton type="submit" size="lg" disabled={!canSubmit} className="w-full">
+            {importing ? 'Importing…' : 'Import recipe'}
+          </PrimaryButton>
         </form>
 
         {/* Secondary manual entry link */}
-        <p className="mt-4 text-center text-xs text-[#5B655D]">
+        <p className="mt-4 text-center text-xs text-umber">
           No link?{' '}
           <button
             type="button"
             onClick={onOpenManual}
-            className="font-bold text-[#132A1B] underline decoration-[#132A1B]/30 underline-offset-2 hover:decoration-[#132A1B]"
+            className="font-medium text-ink underline decoration-rule underline-offset-4 transition-colors duration-150 hover:text-copper hover:decoration-copper"
           >
             Create a recipe manually
           </button>

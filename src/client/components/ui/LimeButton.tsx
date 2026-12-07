@@ -2,28 +2,31 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 type ButtonSize = 'sm' | 'md' | 'lg';
 
-interface PillButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: ButtonSize;
   children: ReactNode;
 }
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'px-3.5 py-1.5 text-xs gap-1.5',
-  md: 'px-5 py-2.5 text-sm gap-2',
-  lg: 'px-6 py-3.5 text-sm gap-2',
+  sm: 'h-9 px-3.5 text-xs gap-1.5',
+  md: 'h-10 px-4 text-sm gap-2',
+  lg: 'h-12 px-5 text-sm gap-2',
 };
 
-export function LimeButton({
+/**
+ * Primary burnt-copper CTA button (high-contrast white ink on copper).
+ */
+export function PrimaryButton({
   size = 'md',
   className = '',
   type = 'button',
   children,
   ...rest
-}: PillButtonProps) {
+}: ButtonProps) {
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center rounded-full bg-lime font-semibold text-forest shadow-[var(--shadow-lime)] transition hover:bg-lime-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex items-center justify-center rounded-xl bg-copper font-medium text-ivory shadow-[var(--shadow-card)] transition-[background-color,transform] duration-150 hover:bg-copper-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${SIZE_CLASSES[size]} ${className}`}
       {...rest}
     >
       {children}
@@ -31,17 +34,20 @@ export function LimeButton({
   );
 }
 
-export function ForestButton({
+/**
+ * Deep espresso-ink action button for secondary emphasis.
+ */
+export function InkButton({
   size = 'md',
   className = '',
   type = 'button',
   children,
   ...rest
-}: PillButtonProps) {
+}: ButtonProps) {
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center rounded-full bg-forest font-semibold text-white transition hover:bg-forest-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex items-center justify-center rounded-xl bg-ink font-medium text-ivory transition-[background-color,transform] duration-150 hover:bg-ink-soft active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${SIZE_CLASSES[size]} ${className}`}
       {...rest}
     >
       {children}
@@ -49,20 +55,27 @@ export function ForestButton({
   );
 }
 
+/**
+ * Quiet porcelain surface button with hairline rule border.
+ */
 export function SecondaryButton({
   size = 'md',
   className = '',
   type = 'button',
   children,
   ...rest
-}: PillButtonProps) {
+}: ButtonProps) {
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center rounded-full border border-border-warm bg-surface font-semibold text-forest transition hover:bg-mist/80 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex items-center justify-center rounded-xl border border-rule bg-ivory font-medium text-ink transition-[background-color,border-color,transform] duration-150 hover:bg-stone/70 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${SIZE_CLASSES[size]} ${className}`}
       {...rest}
     >
       {children}
     </button>
   );
 }
+
+// Compatibility aliases for existing callers
+export const LimeButton = PrimaryButton;
+export const ForestButton = InkButton;

@@ -7,12 +7,10 @@ import {
   Minus,
   Plus,
   ShieldAlert,
-  Sparkles,
   Store,
   Users,
   UtensilsCrossed,
   Wind,
-  Zap,
   Soup,
   Microwave,
   Blend,
@@ -31,6 +29,7 @@ import {
   type StoreInfo,
 } from '../../shared/types.js';
 import { formatEur } from '../../shared/units.js';
+import { PrimaryButton } from './ui/index.js';
 
 interface OnboardingFlowProps {
   initialSettings: HouseholdSettings;
@@ -61,8 +60,8 @@ const NUTRITION_PRESETS: Array<{
   },
   {
     id: 'high-protein',
-    label: 'High Protein',
-    subtitle: 'Lean & filling',
+    label: 'High protein',
+    subtitle: 'Lean and filling',
     targets: { dailyKcal: 2200, perMealKcal: 650, proteinG: 45, carbsG: 55, fatG: 18 },
   },
   {
@@ -73,14 +72,14 @@ const NUTRITION_PRESETS: Array<{
   },
 ];
 
-const DIET_LABELS: Record<DietaryTag, { label: string; emoji: string }> = {
-  vegetarian: { label: 'Vegetarian', emoji: '🥬' },
-  vegan: { label: 'Vegan', emoji: '🌱' },
-  pescatarian: { label: 'Pescatarian', emoji: '🐟' },
-  'gluten-free': { label: 'Gluten-free', emoji: '🌾' },
-  'dairy-free': { label: 'Dairy-free', emoji: '🥛' },
-  'high-protein': { label: 'High-protein', emoji: '💪' },
-  budget: { label: 'Budget-friendly', emoji: '💶' },
+const DIET_LABELS: Record<DietaryTag, string> = {
+  vegetarian: 'Vegetarian',
+  vegan: 'Vegan',
+  pescatarian: 'Pescatarian',
+  'gluten-free': 'Gluten-free',
+  'dairy-free': 'Dairy-free',
+  'high-protein': 'High-protein',
+  budget: 'Budget-friendly',
 };
 
 const ALLERGEN_LABELS: Record<Allergen, string> = {
@@ -289,27 +288,27 @@ export function OnboardingFlow({
   };
 
   const priorityLabelById = useMemo(
-    () => new Map<string, string>(FOOD_PRIORITY_OPTIONS.map((o) => [o.id, `${o.emoji} ${o.label}`])),
+    () => new Map<string, string>(FOOD_PRIORITY_OPTIONS.map((o) => [o.id, o.label])),
     []
   );
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#F6F6F1] text-[#14301E]">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-linen text-ink">
       <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-8 pt-5 sm:pt-7">
-        {/* Whipp-style Top Header: circular white back button + 7-segment forest-green bar + counter + skip */}
+        {/* Top Progress Header */}
         <header className="flex items-center gap-3">
           <button
             type="button"
             onClick={handleBack}
             disabled={step === 1 && !canCancel}
             aria-label={step === 1 && canCancel ? 'Close setup' : 'Previous step'}
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-[#14301E] shadow-[0_2px_10px_rgba(20,48,30,0.06)] transition ${
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rule bg-ivory text-ink shadow-[var(--shadow-card)] transition-colors duration-150 ${
               step === 1 && !canCancel
                 ? 'pointer-events-none opacity-0'
-                : 'hover:bg-[#EFEFE8] active:scale-95'
+                : 'hover:bg-stone active:scale-95'
             }`}
           >
-            <ChevronLeft className="h-5 w-5 stroke-[2.25]" />
+            <ChevronLeft className="h-5 w-5 stroke-[1.75]" />
           </button>
 
           <div
@@ -326,7 +325,7 @@ export function OnboardingFlow({
                 <span
                   key={idx}
                   className={`h-1.5 flex-1 rounded-full transition-colors duration-200 ${
-                    filled ? 'bg-[#14301E]' : 'bg-[#DFE1D8]'
+                    filled ? 'bg-copper' : 'bg-rule'
                   }`}
                 />
               );
@@ -334,14 +333,14 @@ export function OnboardingFlow({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <span className="text-xs font-medium tabular-nums text-[#5C675E]">
+            <span className="font-mono text-xs tabular-nums text-ash">
               {step}/{TOTAL_STEPS}
             </span>
             <button
               type="button"
               onClick={handleSkipClick}
               disabled={submitting}
-              className="rounded-lg px-1.5 py-1 text-xs font-medium text-[#5C675E] transition hover:text-[#14301E] disabled:opacity-50"
+              className="rounded-lg px-1.5 py-1 text-xs font-medium text-umber transition-colors duration-150 hover:text-ink disabled:opacity-50"
             >
               Skip
             </button>
@@ -354,10 +353,10 @@ export function OnboardingFlow({
           {step === 1 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
-                <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#14301E]">
+                <h1 className="font-display text-3xl font-medium leading-tight tracking-tight text-ink">
                   Choose your supermarket
                 </h1>
-                <p className="text-sm leading-relaxed text-[#5C675E]">
+                <p className="text-sm leading-relaxed text-umber">
                   We&apos;ll price your weekly plan and shopping list in EUR using your local Irish store.
                 </p>
               </div>
@@ -370,25 +369,25 @@ export function OnboardingFlow({
                       key={store.id}
                       type="button"
                       onClick={() => setSelectedStoreId(store.id)}
-                      className={`flex w-full items-center justify-between gap-3 rounded-3xl px-4 py-4 text-left transition ${
+                      className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-4 text-left transition-colors duration-150 ${
                         selected
-                          ? 'bg-[#14301E] text-white shadow-[0_8px_24px_rgba(20,48,30,0.16)]'
-                          : 'bg-white text-[#14301E] shadow-[0_2px_10px_rgba(20,48,30,0.05)] hover:bg-[#FCFBF8]'
+                          ? 'border-ink bg-ink text-ivory shadow-[var(--shadow-raised)]'
+                          : 'border-rule bg-ivory text-ink shadow-[var(--shadow-card)] hover:border-ink/30'
                       }`}
                     >
                       <div className="flex items-center gap-3.5">
                         <div
-                          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
-                            selected ? 'bg-[#D8F94A] text-[#14301E]' : 'bg-[#F2F3EC] text-[#14301E]'
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                            selected ? 'bg-copper text-ivory' : 'border border-rule bg-linen text-umber'
                           }`}
                         >
-                          <Store className="h-5 w-5" />
+                          <Store className="h-5 w-5 stroke-[1.5]" />
                         </div>
                         <div>
-                          <div className="text-base font-semibold">{store.name}</div>
+                          <div className="text-sm font-semibold">{store.name}</div>
                           <div
                             className={`text-xs ${
-                              selected ? 'text-[#C8D6C9]' : 'text-[#5C675E]'
+                              selected ? 'text-ivory/75' : 'text-umber'
                             }`}
                           >
                             {storeBadge(store)}
@@ -397,13 +396,13 @@ export function OnboardingFlow({
                       </div>
 
                       <div
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition ${
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 ${
                           selected
-                            ? 'border-[#D8F94A] bg-[#D8F94A] text-[#14301E]'
-                            : 'border-[#D5D8CE] bg-transparent'
+                            ? 'border-copper bg-copper text-ivory'
+                            : 'border-rule bg-transparent'
                         }`}
                       >
-                        {selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                        {selected && <Check className="h-3 w-3 stroke-[2.75]" />}
                       </div>
                     </button>
                   );
@@ -412,82 +411,74 @@ export function OnboardingFlow({
             </div>
           )}
 
-          {/* STEP 2: Set your budget & household (matching Whipp budget.png) */}
+          {/* STEP 2: Set your budget & household */}
           {step === 2 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
-                <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#14301E]">
+                <h1 className="font-display text-3xl font-medium leading-tight tracking-tight text-ink">
                   Set your budget
                 </h1>
-                <p className="text-sm leading-relaxed text-[#5C675E]">
+                <p className="text-sm leading-relaxed text-umber">
                   Slide to set your weekly grocery cap.
                 </p>
               </div>
 
-              {/* Large centered €80 with soft radial lime glow */}
-              <div className="relative flex flex-col items-center justify-center py-6">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute h-52 w-52 rounded-full"
-                  style={{
-                    background:
-                      'radial-gradient(circle, rgba(216,249,74,0.72) 0%, rgba(216,249,74,0.28) 45%, rgba(216,249,74,0) 72%)',
-                  }}
-                />
-                <div className="relative flex items-start justify-center font-bold tracking-tight text-[#14301E]">
-                  <span className="mt-2 mr-1 text-3xl">€</span>
-                  <span className="text-[68px] leading-none tabular-nums">{weeklyBudgetEur}</span>
+              {/* Clean editorial budget figure */}
+              <div className="rounded-2xl border border-rule bg-ivory px-5 py-7 text-center shadow-[var(--shadow-card)]">
+                <div className="flex items-start justify-center font-display font-medium tracking-tight text-ink">
+                  <span className="mr-1 mt-1.5 text-2xl text-copper">€</span>
+                  <span className="text-6xl leading-none tabular-nums">{weeklyBudgetEur}</span>
                 </div>
-                <span className="relative mt-2 text-sm font-medium text-[#3E5243]">per week</span>
-              </div>
+                <span className="mt-2 block text-xs font-medium text-umber">per week</span>
 
-              {/* Custom lime slider */}
-              <div className="space-y-2.5 px-1">
-                <input
-                  type="range"
-                  aria-label="Weekly grocery budget in EUR"
-                  min={MIN_BUDGET}
-                  max={MAX_BUDGET}
-                  step={5}
-                  value={weeklyBudgetEur}
-                  onChange={(e) => setWeeklyBudgetEur(Number(e.target.value))}
-                  className="mise-budget-slider w-full"
-                  style={{
-                    background: `linear-gradient(to right, #A8E62E 0%, #D8F94A ${budgetPercent}%, #E2E4DC ${budgetPercent}%, #E2E4DC 100%)`,
-                  }}
-                />
-                <div className="flex items-center justify-between text-xs font-medium text-[#5C675E]">
-                  <span>€{MIN_BUDGET}</span>
-                  <span>€{MAX_BUDGET}</span>
+                {/* Copper budget slider */}
+                <div className="mt-6 space-y-2 px-1">
+                  <input
+                    type="range"
+                    aria-label="Weekly grocery budget in EUR"
+                    min={MIN_BUDGET}
+                    max={MAX_BUDGET}
+                    step={5}
+                    value={weeklyBudgetEur}
+                    onChange={(e) => setWeeklyBudgetEur(Number(e.target.value))}
+                    className="mise-budget-slider w-full"
+                    style={{
+                      background: `linear-gradient(to right, var(--mise-copper) 0%, var(--mise-copper) ${budgetPercent}%, var(--mise-rule) ${budgetPercent}%, var(--mise-rule) 100%)`,
+                    }}
+                  />
+                  <div className="flex items-center justify-between text-xs tabular-nums text-ash">
+                    <span>€{MIN_BUDGET}</span>
+                    <span>€{MAX_BUDGET}</span>
+                  </div>
                 </div>
               </div>
 
-              {/* White Household Card: Cooking for + Kid-friendly toggle */}
-              <div className="rounded-3xl bg-white p-4 shadow-[0_2px_12px_rgba(20,48,30,0.06)]">
+              {/* Household Card: Cooking for + Kid-friendly toggle */}
+              <div className="rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]">
                 <div className="flex items-center justify-between gap-3 pb-3.5">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#D8F94A] text-[#14301E]">
-                      <Users className="h-5 w-5" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-copper-soft text-copper">
+                      <Users className="h-5 w-5 stroke-[1.5]" />
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[#14301E]">Cooking for</div>
-                      <div className="text-xs text-[#5C675E]">
+                      <div className="text-sm font-semibold text-ink">Cooking for</div>
+                      <div className="text-xs text-umber">
                         {servings} {servings === 1 ? 'person' : 'people'}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5">
                     <button
                       type="button"
                       aria-label="Decrease servings"
                       onClick={() => setServings((s) => Math.max(1, s - 1))}
                       disabled={servings <= 1}
-                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F2F3EC] text-[#14301E] transition hover:bg-[#E7E9DF] disabled:opacity-40"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-rule bg-linen text-ink transition-colors duration-150 hover:bg-stone disabled:opacity-40"
                     >
-                      <Minus className="h-4 w-4" />
+                      <Minus className="h-4 w-4 stroke-[1.75]" />
                     </button>
-                    <span className="w-5 text-center text-base font-bold tabular-nums text-[#14301E]">
+                    <span className="w-6 text-center text-base font-semibold tabular-nums text-ink">
                       {servings}
                     </span>
                     <button
@@ -495,15 +486,15 @@ export function OnboardingFlow({
                       aria-label="Increase servings"
                       onClick={() => setServings((s) => Math.min(12, s + 1))}
                       disabled={servings >= 12}
-                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F2F3EC] text-[#14301E] transition hover:bg-[#E7E9DF] disabled:opacity-40"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-rule bg-linen text-ink transition-colors duration-150 hover:bg-stone disabled:opacity-40"
                     >
-                      <Plus className="h-4 w-4" />
+                      <Plus className="h-4 w-4 stroke-[1.75]" />
                     </button>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-[#F0F1EB] pt-3.5">
-                  <span className="text-sm font-medium text-[#14301E]">
+                <div className="flex items-center justify-between border-t border-rule pt-3.5">
+                  <span className="text-sm font-medium text-ink">
                     Show kid-friendly dinners
                   </span>
                   <button
@@ -512,15 +503,13 @@ export function OnboardingFlow({
                     aria-checked={kidFriendly}
                     aria-label="Show kid-friendly dinners"
                     onClick={() => setKidFriendly((v) => !v)}
-                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                      kidFriendly ? 'bg-[#14301E]' : 'bg-[#D9DCD2]'
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-150 ${
+                      kidFriendly ? 'bg-copper' : 'bg-rule'
                     }`}
                   >
                     <span
-                      className={`inline-block h-5 w-5 transform rounded-full shadow-sm transition-transform ${
-                        kidFriendly
-                          ? 'translate-x-6 bg-[#D8F94A]'
-                          : 'translate-x-1 bg-white'
+                      className={`inline-block h-5 w-5 transform rounded-full bg-ivory shadow-[var(--shadow-card)] transition-transform duration-150 ${
+                        kidFriendly ? 'translate-x-5' : 'translate-x-0'
                       }`}
                     />
                   </button>
@@ -533,21 +522,21 @@ export function OnboardingFlow({
           {step === 3 && (
             <div className="space-y-5">
               <div className="space-y-1.5">
-                <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#14301E]">
+                <h1 className="font-display text-3xl font-medium leading-tight tracking-tight text-ink">
                   Nutrition targets
                 </h1>
-                <p className="text-sm leading-relaxed text-[#5C675E]">
+                <p className="text-sm leading-relaxed text-umber">
                   Optionally guide your meal plan toward calorie and macro goals, or keep it flexible.
                 </p>
               </div>
 
               {/* Flexible toggle */}
-              <div className="flex items-center justify-between rounded-3xl bg-white px-4 py-3.5 shadow-[0_2px_10px_rgba(20,48,30,0.05)]">
+              <div className="flex items-center justify-between rounded-2xl border border-rule bg-ivory px-4 py-3.5 shadow-[var(--shadow-card)]">
                 <div>
-                  <div className="text-sm font-semibold text-[#14301E]">
+                  <div className="text-sm font-semibold text-ink">
                     Track nutrition &amp; macros
                   </div>
-                  <div className="text-xs text-[#5C675E]">
+                  <div className="text-xs text-umber">
                     {useNutritionTargets
                       ? 'Planner ranks dinners closer to your targets'
                       : 'Flexible — no calorie or macro targets applied'}
@@ -559,15 +548,13 @@ export function OnboardingFlow({
                   aria-checked={useNutritionTargets}
                   aria-label="Track nutrition and macros"
                   onClick={() => setUseNutritionTargets((v) => !v)}
-                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                    useNutritionTargets ? 'bg-[#14301E]' : 'bg-[#D9DCD2]'
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-150 ${
+                    useNutritionTargets ? 'bg-copper' : 'bg-rule'
                   }`}
                 >
                   <span
-                    className={`inline-block h-5 w-5 transform rounded-full shadow-sm transition-transform ${
-                      useNutritionTargets
-                        ? 'translate-x-6 bg-[#D8F94A]'
-                        : 'translate-x-1 bg-white'
+                    className={`inline-block h-5 w-5 transform rounded-full bg-ivory shadow-[var(--shadow-card)] transition-transform duration-150 ${
+                      useNutritionTargets ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
                 </button>
@@ -584,23 +571,23 @@ export function OnboardingFlow({
                           key={preset.id}
                           type="button"
                           onClick={() => handleSelectPreset(preset.id)}
-                          className={`rounded-2xl px-3.5 py-3 text-left transition ${
+                          className={`rounded-xl border px-3.5 py-3 text-left transition-colors duration-150 ${
                             active
-                              ? 'bg-[#14301E] text-white shadow-sm'
-                              : 'bg-white text-[#14301E] shadow-[0_2px_8px_rgba(20,48,30,0.05)] hover:bg-[#FCFBF8]'
+                              ? 'border-ink bg-ink text-ivory'
+                              : 'border-rule bg-ivory text-ink shadow-[var(--shadow-card)] hover:border-ink/30'
                           }`}
                         >
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-semibold">{preset.label}</span>
                             {active && (
-                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#D8F94A] text-[#14301E]">
-                                <Check className="h-3 w-3 stroke-[3]" />
+                              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-copper text-ivory">
+                                <Check className="h-2.5 w-2.5 stroke-[2.75]" />
                               </span>
                             )}
                           </div>
                           <div
-                            className={`mt-0.5 text-[11px] ${
-                              active ? 'text-[#C8D6C9]' : 'text-[#5C675E]'
+                            className={`mt-0.5 text-xs ${
+                              active ? 'text-ivory/75' : 'text-umber'
                             }`}
                           >
                             {preset.subtitle}
@@ -612,23 +599,23 @@ export function OnboardingFlow({
                     <button
                       type="button"
                       onClick={() => handleSelectPreset('custom')}
-                      className={`rounded-2xl px-3.5 py-3 text-left transition ${
+                      className={`rounded-xl border px-3.5 py-3 text-left transition-colors duration-150 ${
                         nutritionPreset === 'custom'
-                          ? 'bg-[#14301E] text-white shadow-sm'
-                          : 'bg-white text-[#14301E] shadow-[0_2px_8px_rgba(20,48,30,0.05)] hover:bg-[#FCFBF8]'
+                          ? 'border-ink bg-ink text-ivory'
+                          : 'border-rule bg-ivory text-ink shadow-[var(--shadow-card)] hover:border-ink/30'
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-semibold">Custom</span>
                         {nutritionPreset === 'custom' && (
-                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#D8F94A] text-[#14301E]">
-                            <Check className="h-3 w-3 stroke-[3]" />
+                          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-copper text-ivory">
+                            <Check className="h-2.5 w-2.5 stroke-[2.75]" />
                           </span>
                         )}
                       </div>
                       <div
-                        className={`mt-0.5 text-[11px] ${
-                          nutritionPreset === 'custom' ? 'text-[#C8D6C9]' : 'text-[#5C675E]'
+                        className={`mt-0.5 text-xs ${
+                          nutritionPreset === 'custom' ? 'text-ivory/75' : 'text-umber'
                         }`}
                       >
                         Your exact numbers
@@ -637,10 +624,10 @@ export function OnboardingFlow({
                   </div>
 
                   {/* Target Inputs */}
-                  <div className="rounded-3xl bg-white p-4 shadow-[0_2px_10px_rgba(20,48,30,0.05)] space-y-3">
+                  <div className="space-y-3 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]">
                     <div className="grid grid-cols-2 gap-3">
                       <label className="space-y-1 text-xs">
-                        <span className="font-medium text-[#5C675E]">Per-meal kcal</span>
+                        <span className="font-medium text-umber">Per-meal kcal</span>
                         <input
                           type="number"
                           min={150}
@@ -649,11 +636,11 @@ export function OnboardingFlow({
                           value={nutritionTargets.perMealKcal ?? ''}
                           onChange={(e) => handleNutritionField('perMealKcal', e.target.value)}
                           placeholder="600"
-                          className="w-full rounded-xl border border-[#E2E4DC] bg-[#F6F6F1] px-3 py-2 text-sm font-semibold text-[#14301E] focus:border-[#14301E] focus:outline-none"
+                          className="w-full rounded-lg border border-rule bg-linen px-3 py-2 text-sm font-semibold tabular-nums text-ink focus:border-ink focus:outline-none"
                         />
                       </label>
                       <label className="space-y-1 text-xs">
-                        <span className="font-medium text-[#5C675E]">Daily kcal</span>
+                        <span className="font-medium text-umber">Daily kcal</span>
                         <input
                           type="number"
                           min={800}
@@ -662,14 +649,14 @@ export function OnboardingFlow({
                           value={nutritionTargets.dailyKcal ?? ''}
                           onChange={(e) => handleNutritionField('dailyKcal', e.target.value)}
                           placeholder="2000"
-                          className="w-full rounded-xl border border-[#E2E4DC] bg-[#F6F6F1] px-3 py-2 text-sm font-semibold text-[#14301E] focus:border-[#14301E] focus:outline-none"
+                          className="w-full rounded-lg border border-rule bg-linen px-3 py-2 text-sm font-semibold tabular-nums text-ink focus:border-ink focus:outline-none"
                         />
                       </label>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2.5 pt-1">
                       <label className="space-y-1 text-xs">
-                        <span className="font-medium text-[#5C675E]">Protein (g)</span>
+                        <span className="font-medium text-umber">Protein (g)</span>
                         <input
                           type="number"
                           min={0}
@@ -677,11 +664,11 @@ export function OnboardingFlow({
                           value={nutritionTargets.proteinG ?? ''}
                           onChange={(e) => handleNutritionField('proteinG', e.target.value)}
                           placeholder="35"
-                          className="w-full rounded-xl border border-[#E2E4DC] bg-[#F6F6F1] px-3 py-2 text-sm font-semibold text-[#14301E] focus:border-[#14301E] focus:outline-none"
+                          className="w-full rounded-lg border border-rule bg-linen px-3 py-2 text-sm font-semibold tabular-nums text-ink focus:border-ink focus:outline-none"
                         />
                       </label>
                       <label className="space-y-1 text-xs">
-                        <span className="font-medium text-[#5C675E]">Carbs (g)</span>
+                        <span className="font-medium text-umber">Carbs (g)</span>
                         <input
                           type="number"
                           min={0}
@@ -689,11 +676,11 @@ export function OnboardingFlow({
                           value={nutritionTargets.carbsG ?? ''}
                           onChange={(e) => handleNutritionField('carbsG', e.target.value)}
                           placeholder="60"
-                          className="w-full rounded-xl border border-[#E2E4DC] bg-[#F6F6F1] px-3 py-2 text-sm font-semibold text-[#14301E] focus:border-[#14301E] focus:outline-none"
+                          className="w-full rounded-lg border border-rule bg-linen px-3 py-2 text-sm font-semibold tabular-nums text-ink focus:border-ink focus:outline-none"
                         />
                       </label>
                       <label className="space-y-1 text-xs">
-                        <span className="font-medium text-[#5C675E]">Fat (g)</span>
+                        <span className="font-medium text-umber">Fat (g)</span>
                         <input
                           type="number"
                           min={0}
@@ -701,11 +688,11 @@ export function OnboardingFlow({
                           value={nutritionTargets.fatG ?? ''}
                           onChange={(e) => handleNutritionField('fatG', e.target.value)}
                           placeholder="20"
-                          className="w-full rounded-xl border border-[#E2E4DC] bg-[#F6F6F1] px-3 py-2 text-sm font-semibold text-[#14301E] focus:border-[#14301E] focus:outline-none"
+                          className="w-full rounded-lg border border-rule bg-linen px-3 py-2 text-sm font-semibold tabular-nums text-ink focus:border-ink focus:outline-none"
                         />
                       </label>
                     </div>
-                    <p className="text-[11px] text-[#5C675E]">
+                    <p className="text-xs text-ash">
                       Per-serving dinner macro targets. Never overrides your weekly budget cap or allergy rules.
                     </p>
                   </div>
@@ -714,19 +701,19 @@ export function OnboardingFlow({
             </div>
           )}
 
-          {/* STEP 4: What are you into? (matching Whipp priorities.png) */}
+          {/* STEP 4: What are you into? */}
           {step === 4 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
-                <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#14301E]">
+                <h1 className="font-display text-3xl font-medium leading-tight tracking-tight text-ink">
                   What are you into?
                 </h1>
-                <p className="text-sm leading-relaxed text-[#5C675E]">
+                <p className="text-sm leading-relaxed text-umber">
                   Select the preferences that shape your meal plans.
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-2.5">
+              <div className="flex flex-wrap gap-2">
                 {FOOD_PRIORITY_OPTIONS.map((opt) => {
                   const selected = foodPriorities.includes(opt.id);
                   return (
@@ -735,19 +722,15 @@ export function OnboardingFlow({
                       type="button"
                       aria-pressed={selected}
                       onClick={() => togglePriority(opt.id)}
-                      className={`inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium transition active:scale-[0.98] ${
+                      className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors duration-150 active:scale-[0.98] ${
                         selected
-                          ? 'bg-[#14301E] text-white shadow-[0_4px_14px_rgba(20,48,30,0.18)]'
-                          : 'bg-white text-[#14301E] shadow-[0_2px_8px_rgba(20,48,30,0.05)] hover:bg-[#FCFBF8]'
+                          ? 'border-ink bg-ink text-ivory'
+                          : 'border-rule bg-ivory text-ink shadow-[var(--shadow-card)] hover:border-ink/30'
                       }`}
                     >
-                      {selected ? (
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#D8F94A] text-[#14301E]">
-                          <Check className="h-3 w-3 stroke-[3]" />
-                        </span>
-                      ) : (
-                        <span className="text-base leading-none" aria-hidden="true">
-                          {opt.emoji}
+                      {selected && (
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-copper-light text-ink">
+                          <Check className="h-2.5 w-2.5 stroke-[2.75]" />
                         </span>
                       )}
                       <span>{opt.label}</span>
@@ -762,43 +745,38 @@ export function OnboardingFlow({
           {step === 5 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
-                <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#14301E]">
+                <h1 className="font-display text-3xl font-medium leading-tight tracking-tight text-ink">
                   Diets &amp; allergies
                 </h1>
-                <p className="text-sm leading-relaxed text-[#5C675E]">
+                <p className="text-sm leading-relaxed text-umber">
                   Set any dietary requirements or allergens that must never appear in your plan.
                 </p>
               </div>
 
               {/* Dietary preferences */}
               <div className="space-y-2.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-[#5C675E]">
-                  Dietary preferences
-                </h2>
+                <h2 className="text-xs font-medium text-umber">Dietary preferences</h2>
                 <div className="flex flex-wrap gap-2">
                   {ALL_DIETARY_TAGS.map((tag) => {
                     const selected = dietaryPreferences.includes(tag);
-                    const meta = DIET_LABELS[tag];
                     return (
                       <button
                         key={tag}
                         type="button"
                         aria-pressed={selected}
                         onClick={() => toggleDiet(tag)}
-                        className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium transition ${
+                        className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
                           selected
-                            ? 'bg-[#14301E] text-white shadow-sm'
-                            : 'bg-white text-[#14301E] shadow-[0_2px_8px_rgba(20,48,30,0.05)] hover:bg-[#FCFBF8]'
+                            ? 'border-ink bg-ink text-ivory'
+                            : 'border-rule bg-ivory text-ink shadow-[var(--shadow-card)] hover:border-ink/30'
                         }`}
                       >
-                        {selected ? (
-                          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#D8F94A] text-[#14301E]">
-                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        {selected && (
+                          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-copper-light text-ink">
+                            <Check className="h-2.5 w-2.5 stroke-[2.75]" />
                           </span>
-                        ) : (
-                          <span aria-hidden="true">{meta.emoji}</span>
                         )}
-                        {meta.label}
+                        {DIET_LABELS[tag]}
                       </button>
                     );
                   })}
@@ -806,14 +784,14 @@ export function OnboardingFlow({
               </div>
 
               {/* Blocked allergens */}
-              <div className="space-y-3 rounded-3xl bg-white p-4 shadow-[0_2px_12px_rgba(20,48,30,0.06)]">
+              <div className="space-y-3 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]">
                 <div className="flex items-start gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-700">
-                    <ShieldAlert className="h-4 w-4" />
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger">
+                    <ShieldAlert className="h-4 w-4 stroke-[1.75]" />
                   </div>
                   <div>
-                    <h2 className="text-sm font-semibold text-[#14301E]">Blocked allergens</h2>
-                    <p className="text-xs text-[#5C675E]">
+                    <h2 className="text-sm font-semibold text-ink">Blocked allergens</h2>
+                    <p className="text-xs text-umber">
                       Strictly excluded from every generated meal plan and swap — never silently included.
                     </p>
                   </div>
@@ -828,13 +806,13 @@ export function OnboardingFlow({
                         type="button"
                         aria-pressed={blocked}
                         onClick={() => toggleAllergen(al)}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors duration-150 ${
                           blocked
-                            ? 'bg-red-700 text-white shadow-sm'
-                            : 'bg-[#F4F5EF] text-[#14301E] hover:bg-[#EAECE3]'
+                            ? 'border-danger bg-danger text-ivory'
+                            : 'border-rule bg-linen text-ink hover:bg-stone'
                         }`}
                       >
-                        {blocked && <Check className="h-3 w-3 stroke-[3]" />}
+                        {blocked && <Check className="h-3 w-3 stroke-[2.75]" />}
                         {blocked ? `No ${ALLERGEN_LABELS[al]}` : ALLERGEN_LABELS[al]}
                       </button>
                     );
@@ -844,15 +822,15 @@ export function OnboardingFlow({
             </div>
           )}
 
-          {/* STEP 6: What's in your kitchen? (inspired by Whipp kitchen.png) */}
+          {/* STEP 6: What's in your kitchen? */}
           {step === 6 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
-                <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#14301E]">
+                <h1 className="font-display text-3xl font-medium leading-tight tracking-tight text-ink">
                   What&apos;s in your kitchen?
                 </h1>
-                <p className="text-sm leading-relaxed text-[#5C675E]">
-                  Tap what you have, or what you&apos;d like to cook with.
+                <p className="text-sm leading-relaxed text-umber">
+                  Select what you have, or what you&apos;d like to cook with.
                 </p>
               </div>
 
@@ -866,41 +844,41 @@ export function OnboardingFlow({
                       type="button"
                       aria-pressed={active}
                       onClick={() => toggleAppliance(app)}
-                      className={`relative flex flex-col items-center justify-center rounded-3xl px-4 py-5 text-center transition active:scale-[0.98] ${
+                      className={`relative flex flex-col items-center justify-center rounded-2xl border px-4 py-5 text-center transition-[border-color,background-color,box-shadow] duration-150 active:scale-[0.98] ${
                         active
-                          ? 'bg-white ring-2 ring-[#14301E] shadow-[0_0_26px_rgba(216,249,74,0.65)]'
-                          : 'bg-white/80 text-[#5C675E] shadow-[0_2px_10px_rgba(20,48,30,0.04)] hover:bg-white'
+                          ? 'border-copper bg-ivory shadow-[var(--shadow-raised)]'
+                          : 'border-rule bg-ivory/75 text-umber hover:border-ink/25 hover:bg-ivory'
                       }`}
                     >
                       <div
-                        className={`flex h-14 w-14 items-center justify-center rounded-2xl transition ${
+                        className={`flex h-12 w-12 items-center justify-center rounded-xl transition-colors duration-150 ${
                           active
-                            ? 'bg-[#D8F94A] text-[#14301E]'
-                            : 'bg-[#F0F1EB] text-[#7A847C]'
+                            ? 'bg-copper-soft text-copper'
+                            : 'bg-stone text-ash'
                         }`}
                       >
-                        <Icon className="h-7 w-7 stroke-[1.9]" />
+                        <Icon className="h-6 w-6 stroke-[1.5]" />
                       </div>
 
                       <span
-                        className={`mt-3 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                        className={`mt-3 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
                           active
-                            ? 'bg-[#14301E] text-white'
-                            : 'bg-[#F0F1EB] text-[#5C675E]'
+                            ? 'bg-ink text-ivory'
+                            : 'bg-stone text-umber'
                         }`}
                       >
-                        {active && <Check className="h-3 w-3 stroke-[3] text-[#D8F94A]" />}
+                        {active && <Check className="h-3 w-3 stroke-[2.5] text-copper-light" />}
                         {label}
                       </span>
 
-                      <span className="mt-1.5 text-[11px] text-[#5C675E]">{hint}</span>
+                      <span className="mt-1.5 text-xs text-ash">{hint}</span>
                     </button>
                   );
                 })}
               </div>
 
               {availableAppliances.length === 0 && (
-                <p className="text-center text-xs text-[#5C675E]">
+                <p className="text-center text-xs text-umber">
                   No appliances selected — all appliances will be enabled by default.
                 </p>
               )}
@@ -911,33 +889,29 @@ export function OnboardingFlow({
           {step === 7 && (
             <div className="space-y-5">
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#D8F94A] px-3 py-1 text-xs font-semibold text-[#14301E]">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  All set
-                </div>
-                <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#14301E]">
-                  Ready to cook!
+                <h1 className="font-display text-3xl font-medium leading-tight tracking-tight text-ink">
+                  Ready to cook
                 </h1>
-                <p className="text-sm leading-relaxed text-[#5C675E]">
-                  Review your household profile below. Tap any row to adjust before we build your first 7-day plan.
+                <p className="text-sm leading-relaxed text-umber">
+                  Review your household profile below. Tap any row to adjust before building your first 7-day plan.
                 </p>
               </div>
 
               {submitError && (
-                <div className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-800">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <div className="flex items-start gap-2.5 rounded-xl border border-danger/25 bg-danger-soft p-3.5 text-xs text-danger">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.75] text-danger" />
                   <span>{submitError}</span>
                 </div>
               )}
 
-              <div className="divide-y divide-[#F0F1EB] rounded-3xl bg-white shadow-[0_2px_14px_rgba(20,48,30,0.06)]">
+              <div className="divide-y divide-rule rounded-2xl border border-rule bg-ivory shadow-[var(--shadow-card)]">
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-[#FAFBF7] first:rounded-t-3xl"
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-150 first:rounded-t-2xl hover:bg-linen/70"
                 >
-                  <span className="text-xs font-medium text-[#5C675E]">Supermarket</span>
-                  <span className="text-sm font-semibold text-[#14301E]">
+                  <span className="text-xs font-medium text-umber">Supermarket</span>
+                  <span className="text-sm font-semibold text-ink">
                     {selectedStore?.name ?? selectedStoreId}
                   </span>
                 </button>
@@ -945,10 +919,10 @@ export function OnboardingFlow({
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-[#FAFBF7]"
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-linen/70"
                 >
-                  <span className="text-xs font-medium text-[#5C675E]">Budget &amp; household</span>
-                  <span className="text-right text-sm font-semibold text-[#14301E]">
+                  <span className="text-xs font-medium text-umber">Budget &amp; household</span>
+                  <span className="text-right text-sm font-semibold tabular-nums text-ink">
                     {formatEur(weeklyBudgetEur)}/wk · {servings}{' '}
                     {servings === 1 ? 'person' : 'people'}
                     {kidFriendly ? ' · Kid-friendly' : ''}
@@ -958,10 +932,10 @@ export function OnboardingFlow({
                 <button
                   type="button"
                   onClick={() => setStep(3)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-[#FAFBF7]"
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-linen/70"
                 >
-                  <span className="text-xs font-medium text-[#5C675E]">Nutrition targets</span>
-                  <span className="text-right text-sm font-semibold text-[#14301E]">
+                  <span className="text-xs font-medium text-umber">Nutrition targets</span>
+                  <span className="text-right text-sm font-semibold tabular-nums text-ink">
                     {useNutritionTargets
                       ? [
                           nutritionTargets.perMealKcal
@@ -980,10 +954,10 @@ export function OnboardingFlow({
                 <button
                   type="button"
                   onClick={() => setStep(4)}
-                  className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-[#FAFBF7]"
+                  className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-linen/70"
                 >
-                  <span className="shrink-0 text-xs font-medium text-[#5C675E]">Priorities</span>
-                  <span className="text-right text-xs font-semibold text-[#14301E]">
+                  <span className="shrink-0 text-xs font-medium text-umber">Priorities</span>
+                  <span className="text-right text-xs font-medium text-ink">
                     {foodPriorities.length > 0
                       ? foodPriorities.map((id) => priorityLabelById.get(id) ?? id).join(', ')
                       : 'Open to anything'}
@@ -993,16 +967,16 @@ export function OnboardingFlow({
                 <button
                   type="button"
                   onClick={() => setStep(5)}
-                  className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-[#FAFBF7]"
+                  className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-linen/70"
                 >
-                  <span className="shrink-0 text-xs font-medium text-[#5C675E]">
+                  <span className="shrink-0 text-xs font-medium text-umber">
                     Diets &amp; allergies
                   </span>
-                  <span className="text-right text-xs font-semibold text-[#14301E]">
+                  <span className="text-right text-xs font-medium text-ink">
                     {dietaryPreferences.length === 0 && blockedAllergens.length === 0
                       ? 'None'
                       : [
-                          ...dietaryPreferences.map((d) => DIET_LABELS[d].label),
+                          ...dietaryPreferences.map((d) => DIET_LABELS[d]),
                           ...blockedAllergens.map((a) => `No ${ALLERGEN_LABELS[a]}`),
                         ].join(' · ')}
                   </span>
@@ -1011,10 +985,10 @@ export function OnboardingFlow({
                 <button
                   type="button"
                   onClick={() => setStep(6)}
-                  className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-[#FAFBF7] last:rounded-b-3xl"
+                  className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors duration-150 last:rounded-b-2xl hover:bg-linen/70"
                 >
-                  <span className="shrink-0 text-xs font-medium text-[#5C675E]">Kitchen</span>
-                  <span className="text-right text-xs font-semibold text-[#14301E]">
+                  <span className="shrink-0 text-xs font-medium text-umber">Kitchen</span>
+                  <span className="text-right text-xs font-medium text-ink">
                     {(availableAppliances.length > 0 ? availableAppliances : ALL_APPLIANCES)
                       .map((a) => APPLIANCE_META[a].label)
                       .join(', ')}
@@ -1025,23 +999,20 @@ export function OnboardingFlow({
           )}
         </div>
 
-        {/* Bottom Floating Electric-Lime CTA */}
+        {/* Bottom Primary CTA */}
         <div className="mt-8 pt-2">
-          <button
-            type="button"
+          <PrimaryButton
+            size="lg"
             disabled={submitting}
             onClick={handlePrimaryAction}
-            className="flex w-full items-center justify-center gap-2 rounded-full bg-[#D8F94A] px-6 py-4 text-base font-semibold text-[#14301E] shadow-[0_8px_24px_rgba(216,249,74,0.5)] transition hover:bg-[#cef234] active:scale-[0.99] disabled:opacity-60"
+            className="w-full"
           >
-            {step === TOTAL_STEPS ? (
-              <>
-                <Zap className="h-4 w-4 fill-[#14301E]" />
-                {submitting ? 'Building your 7-day plan…' : 'Build my 7-day plan'}
-              </>
-            ) : (
-              'Continue'
-            )}
-          </button>
+            {step === TOTAL_STEPS
+              ? submitting
+                ? 'Building your 7-day plan…'
+                : 'Build my 7-day plan'
+              : 'Continue'}
+          </PrimaryButton>
         </div>
       </div>
     </div>
