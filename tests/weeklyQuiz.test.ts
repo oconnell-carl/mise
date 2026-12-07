@@ -3,9 +3,11 @@ import {
   autoAssignDays,
   autoFillRemainingDays,
   buildQuizDeck,
+  canPickFromDeckWithinBudget,
   canPickWithinBudget,
 } from '../src/shared/weeklyQuiz.js';
 import { calculateRecipeMetrics, priceKey } from '../src/shared/calculations.js';
+import { round2 } from '../src/shared/units.js';
 import {
   buildSeedRecipes,
   buildSeedStorePrices,
@@ -112,6 +114,61 @@ describe('weeklyQuiz domain logic', () => {
     expect(lastSlot.maxAllowedCandidateCost).toBe(8);
   });
 
+  it('reserves distinct available recipes instead of reusing a picked cheapest dish', () => {
+    const settings: HouseholdSettings = { ...DEFAULT_SETTINGS, weeklyBudgetEur: 60 };
+    const metricsMap = computeMetricsMap(settings);
+    const deck = buildQuizDeck(SEED_RECIPES, settings, [], metricsMap);
+    const byId = (id: string) => deck.find((item) => item.recipe.id === id)!;
+
+    const picked = [
+      byId('weissman-garlic-butter-steak-bites'),
+      byId('weissman-birria-beef-tacos'),
+      byId('ba-crispy-salmon-coconut-rice'),
+      byId('babish-cacio-e-pepe'),
+    ];
+    const candidate = byId('babish-aglio-e-olio');
+    const runningCost = round2(
+      picked.reduce((sum, item) => sum + item.metrics.totalCostEur, 0)
+    );
+    const availableAfterPick = deck.filter(
+      (item) => ![...picked, candidate].some((used) => used.recipe.id === item.recipe.id)
+    );
+
+    // This is the old under-reservation: it reuses aglio e olio for both open slots.
+    const repeatedCheapest = Math.min(...deck.map((item) => item.metrics.totalCostEur));
+    expect(
+      canPickWithinBudget(
+        runningCost,
+        candidate.metrics.totalCostEur,
+        2,
+        repeatedCheapest,
+        60
+      ).allowed
+    ).toBe(true);
+
+    const distinctCheck = canPickFromDeckWithinBudget(
+      runningCost,
+      candidate.metrics.totalCostEur,
+      availableAfterPick,
+      2,
+      60
+    );
+    expect(distinctCheck.allowed).toBe(false);
+    expect(distinctCheck.projectedMinTotal).toBeGreaterThan(60);
+
+    const impossible = autoFillRemainingDays(
+      [...picked, candidate].map((item) => item.recipe),
+      deck,
+      2,
+      round2(runningCost + candidate.metrics.totalCostEur),
+      60
+    );
+    expect(impossible.ok).toBe(false);
+    if (impossible.ok) {
+      expect(new Set(impossible.filledRecipes.map((r) => r.id)).size).toBe(7);
+    }
+  });
+
   it('assigns quicker dishes to Mon–Thu and longer/project dishes to Fri–Sun while preserving locked days', () => {
     const selected = [
       SEED_RECIPES.find((r) => r.id === 'black-bean-sweet-potato-chilli')!, // 250m slow cooker
@@ -168,6 +225,7 @@ describe('weeklyQuiz domain logic', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.filledRecipes).toHaveLength(7);
+      expect(new Set(result.filledRecipes.map((r) => r.id)).size).toBe(7);
       expect(result.totalCostEur).toBeLessThanOrEqual(settings.weeklyBudgetEur + 0.001);
     }
 

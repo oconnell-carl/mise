@@ -262,6 +262,47 @@ export function canPickWithinBudget(
   };
 }
 
+/** Minimum cost of filling every slot with a different recipe from the supplied deck. */
+export function minimumCostForSlots(
+  eligibleDeck: QuizDeckItem[],
+  slots: number
+): number | null {
+  const count = Math.max(0, Math.floor(slots));
+  if (count === 0) return 0;
+  if (eligibleDeck.length < count) return null;
+  const cheapest = eligibleDeck
+    .map((item) => item.metrics.totalCostEur)
+    .sort((a, b) => a - b)
+    .slice(0, count);
+  return round2(cheapest.reduce((sum, cost) => sum + cost, 0));
+}
+
+/** Check a pick against the distinct recipes that remain selectable after that pick. */
+export function canPickFromDeckWithinBudget(
+  currentSelectedCost: number,
+  candidateCost: number,
+  availableAfterPick: QuizDeckItem[],
+  remainingSlotsAfterPick: number,
+  budgetCap: number
+): BudgetFeasibilityResult {
+  const slots = Math.max(0, Math.floor(remainingSlotsAfterPick));
+  const reserve = minimumCostForSlots(availableAfterPick, slots);
+  if (reserve === null) {
+    return {
+      allowed: false,
+      maxAllowedCandidateCost: 0,
+      projectedMinTotal: round2(currentSelectedCost + candidateCost),
+    };
+  }
+  return canPickWithinBudget(
+    currentSelectedCost,
+    candidateCost,
+    slots,
+    slots > 0 ? reserve / slots : 0,
+    budgetCap
+  );
+}
+
 /**
  * Compute how suitable a recipe is for a weekend (Fri–Sun) slot vs a quick weeknight (Mon–Thu).
  * Higher score = more of a weekend/project dish.
@@ -370,60 +411,57 @@ export function autoFillRemainingDays(
     };
   }
 
-  const cheapestCost = Math.min(...eligibleDeck.map((item) => item.metrics.totalCostEur));
-  const minPossible = round2(currentSelectedCost + slots * cheapestCost);
-  if (minPossible > budgetCap + 0.001) {
-    return {
-      ok: false,
-      reason: `Remaining budget cannot cover ${slots} more dinner${slots === 1 ? '' : 's'} (minimum €${minPossible.toFixed(2)} vs €${budgetCap.toFixed(2)} cap).`,
-    };
-  }
-
   const usedIds = new Set<string>([
     ...alreadySelected.map((r) => r.id),
     ...lockedRecipeIds,
   ]);
+  const available = eligibleDeck.filter((item) => !usedIds.has(item.recipe.id));
+  const cheapestRemaining = minimumCostForSlots(available, slots);
+  if (cheapestRemaining === null) {
+    return {
+      ok: false,
+      reason: `Only ${available.length} unused eligible recipe${available.length === 1 ? '' : 's'} remain for ${slots} open dinner${slots === 1 ? '' : 's'}.`,
+    };
+  }
+
+  const minPossible = round2(currentSelectedCost + cheapestRemaining);
+  if (minPossible > budgetCap + 0.001) {
+    return {
+      ok: false,
+      reason: `Remaining budget cannot cover ${slots} more dinner${slots === 1 ? '' : 's'} with distinct recipes (minimum €${minPossible.toFixed(2)} vs €${budgetCap.toFixed(2)} cap).`,
+    };
+  }
+
   const chosen: Recipe[] = [...alreadySelected];
   let runningCost = round2(currentSelectedCost);
 
-  // Deck is already ranked by craving + household preference score.
-  // Also keep a cheapest-first fallback for tight budgets.
-  const cheapestFirst = [...eligibleDeck].sort(
-    (a, b) => a.metrics.totalCostEur - b.metrics.totalCostEur
-  );
-
+  // Each greedy pick must leave a real, distinct-recipe completion for every later slot.
   for (let i = 0; i < slots; i++) {
     const slotsLeftAfter = slots - i - 1;
+    const pick = eligibleDeck.find((item) => {
+      if (usedIds.has(item.recipe.id)) return false;
+      const availableAfterPick = eligibleDeck.filter(
+        (other) => !usedIds.has(other.recipe.id) && other.recipe.id !== item.recipe.id
+      );
+      return canPickFromDeckWithinBudget(
+        runningCost,
+        item.metrics.totalCostEur,
+        availableAfterPick,
+        slotsLeftAfter,
+        budgetCap
+      ).allowed;
+    });
 
-    const pickUnusedBest = eligibleDeck.find(
-      (item) =>
-        !usedIds.has(item.recipe.id) &&
-        canPickWithinBudget(
-          runningCost,
-          item.metrics.totalCostEur,
-          slotsLeftAfter,
-          cheapestCost,
-          budgetCap
-        ).allowed
-    );
+    if (!pick) {
+      return {
+        ok: false,
+        reason: `Could not fit ${slots} more distinct dinner${slots === 1 ? '' : 's'} within €${budgetCap.toFixed(2)}. Adjust earlier picks or raise the budget.`,
+      };
+    }
 
-    const pickAnyBest =
-      pickUnusedBest ??
-      eligibleDeck.find(
-        (item) =>
-          canPickWithinBudget(
-            runningCost,
-            item.metrics.totalCostEur,
-            slotsLeftAfter,
-            cheapestCost,
-            budgetCap
-          ).allowed
-      ) ??
-      cheapestFirst[0]!;
-
-    chosen.push(pickAnyBest.recipe);
-    usedIds.add(pickAnyBest.recipe.id);
-    runningCost = round2(runningCost + pickAnyBest.metrics.totalCostEur);
+    chosen.push(pick.recipe);
+    usedIds.add(pick.recipe.id);
+    runningCost = round2(runningCost + pick.metrics.totalCostEur);
   }
 
   if (runningCost > budgetCap + 0.001) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -29,12 +29,14 @@ import {
   autoAssignDays,
   autoFillRemainingDays,
   buildQuizDeck,
-  canPickWithinBudget,
+  canPickFromDeckWithinBudget,
+  minimumCostForSlots,
   type QuizCravingId,
 } from '../../shared/weeklyQuiz.js';
 import { formatEur, round2, scaleQuantity } from '../../shared/units.js';
 import { getRecipeFallbackEmoji, safeExternalUrl } from '../recipeDisplay.js';
 import { RecipeThumbnail } from './RecipeThumbnail.js';
+import { PrimaryButton, SecondaryButton } from './ui/index.js';
 import { buildWeekDays, deriveRecipePills } from './WeeklyPlanView.js';
 
 interface WeeklyQuizFlowProps {
@@ -114,6 +116,12 @@ export function WeeklyQuizFlow({
   const [arrangedDays, setArrangedDays] = useState<MealPlanDay[]>([]);
   const [swapSourceDay, setSwapSourceDay] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  const busyRef = useRef(false);
+  onCloseRef.current = onClose;
+  busyRef.current = saving || applyingSetup;
 
   const activeLockedDays = useMemo(
     () => (keepLockedDays ? preLockedDays : []),
@@ -152,16 +160,12 @@ export function WeeklyQuizFlow({
     [activeLockedDays]
   );
 
-  // Full eligible deck (without excluding skipped or picked, used for cheapest cost & auto-fill)
+  // Full eligibility is separate from current availability: budget checks must use distinct,
+  // unpicked, unskipped and unlocked recipes rather than reusing the cheapest dish here.
   const fullEligibleDeck = useMemo(
     () => buildQuizDeck(recipes, effectiveSettings, selectedCravings, metricsByRecipeId),
     [recipes, effectiveSettings, selectedCravings, metricsByRecipeId]
   );
-
-  const cheapestEligibleCost = useMemo(() => {
-    if (fullEligibleDeck.length === 0) return 0;
-    return Math.min(...fullEligibleDeck.map((item) => item.metrics.totalCostEur));
-  }, [fullEligibleDeck]);
 
   // Active deck for browsing in Stage 2 (excludes locked and already picked/skipped)
   const pickedSet = useMemo(() => new Set(pickedIds), [pickedIds]);
@@ -203,26 +207,31 @@ export function WeeklyQuizFlow({
 
   const currentCardBudgetCheck = useMemo(() => {
     if (!currentCard) return null;
-    return canPickWithinBudget(
+    return canPickFromDeckWithinBudget(
       runningTotalCost,
       currentCard.metrics.totalCostEur,
+      availableDeck.slice(1),
       Math.max(0, remainingSlots - 1),
-      cheapestEligibleCost,
       effectiveBudget
     );
-  }, [currentCard, runningTotalCost, remainingSlots, cheapestEligibleCost, effectiveBudget]);
+  }, [currentCard, runningTotalCost, remainingSlots, availableDeck, effectiveBudget]);
 
-  // Minimum cost needed to finish Stage 1 setup (scaled if servings changed inline)
-  const draftServingsScale =
-    stage === 1 && settings.servings > 0 ? draftServings / settings.servings : 1;
-  const minFeasibleWeekCost = useMemo(
-    () => round2(lockedCostEur + targetPickCount * cheapestEligibleCost * draftServingsScale),
-    [lockedCostEur, targetPickCount, cheapestEligibleCost, draftServingsScale]
+  const openEligibleDeck = useMemo(
+    () => fullEligibleDeck.filter((item) => !lockedRecipeIds.has(item.recipe.id)),
+    [fullEligibleDeck, lockedRecipeIds]
   );
+  const minimumOpenSlotsCost = useMemo(
+    () => minimumCostForSlots(openEligibleDeck, targetPickCount),
+    [openEligibleDeck, targetPickCount]
+  );
+  const hasEnoughEligibleRecipes = minimumOpenSlotsCost !== null;
+  const minFeasibleWeekCost = round2(lockedCostEur + (minimumOpenSlotsCost ?? 0));
+  // Pack-size costs are non-linear. After a servings edit, Stage 2 uses refreshed metrics
+  // instead of rejecting here with an invalid linear scaling of the old serving costs.
   const setupFeasible =
-    fullEligibleDeck.length > 0 &&
+    hasEnoughEligibleRecipes &&
     targetPickCount > 0 &&
-    minFeasibleWeekCost <= effectiveBudget + 0.001;
+    (draftServings !== settings.servings || minFeasibleWeekCost <= effectiveBudget + 0.001);
 
   const toggleCraving = (id: QuizCravingId) => {
     setSelectedCravings((prev) => {
@@ -327,10 +336,57 @@ export function WeeklyQuizFlow({
     setStageError(null);
   };
 
+  // Keep keyboard and assistive-technology focus inside the dialog for its full lifecycle.
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const frame = requestAnimationFrame(() => closeButtonRef.current?.focus());
+
+    const onDialogKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!busyRef.current) onCloseRef.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !dialogRef.current) return;
+
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((element) => element.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', onDialogKeyDown);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', onDialogKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, []);
+
   // Keyboard shortcuts for Stage 2
   useEffect(() => {
     if (stage !== 2) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
         return;
@@ -449,17 +505,28 @@ export function WeeklyQuizFlow({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-[#F7F6F2] text-[#14301E]"
+      ref={dialogRef}
+      className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-linen text-ink"
       role="dialog"
       aria-modal="true"
       aria-label="What's for Dinner weekly quiz"
+      tabIndex={-1}
     >
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {stage === 2
+          ? currentCard
+            ? `${pickedIds.length} of ${targetPickCount} dinners picked. ${formatEur(runningTotalCost)} of ${formatEur(effectiveBudget)} used. Showing ${currentCard.recipe.title}.`
+            : `${pickedIds.length} of ${targetPickCount} dinners picked. End of recipe deck.`
+          : stageLabel}
+      </div>
       {/* Top Sticky Header */}
-      <header className="sticky top-0 z-20 border-b border-[#E5E6DC] bg-[#14301E] px-4 py-3.5 text-white shadow-sm">
+      <header className="sticky top-0 z-20 border-b border-rule bg-ink px-4 py-3.5 text-ivory shadow-sm">
         <div className="mx-auto max-w-xl space-y-2.5">
           <div className="flex items-center justify-between gap-3">
             <button
+              ref={closeButtonRef}
               type="button"
+              disabled={saving || applyingSetup}
               onClick={() => {
                 if (stage === 1) {
                   onClose();
@@ -470,26 +537,31 @@ export function WeeklyQuizFlow({
                 }
               }}
               aria-label={stage === 1 ? 'Close quiz' : 'Back'}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-ivory/10 text-ivory transition-colors duration-150 hover:bg-ivory/20 disabled:opacity-45"
             >
               {stage === 1 ? <X className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
             </button>
 
             <div className="text-center">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[#D8F94A]">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-copper-light">
                 {stageLabel}
               </div>
-              <div className="text-xs font-medium text-white/75">{weekRangeLabel}</div>
+              <div className="text-xs font-medium text-ivory/75">{weekRangeLabel}</div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close weekly dinner quiz"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            {stage === 1 ? (
+              <span className="h-9 w-9" aria-hidden="true" />
+            ) : (
+              <button
+                type="button"
+                disabled={saving || applyingSetup}
+                onClick={onClose}
+                aria-label="Close weekly dinner quiz"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-ivory/10 text-ivory transition-colors duration-150 hover:bg-ivory/20 disabled:opacity-45"
+              >
+                <X className="h-4 w-4 stroke-[1.75]" />
+              </button>
+            )}
           </div>
 
           {/* 3-stage progress bar */}
@@ -498,7 +570,7 @@ export function WeeklyQuizFlow({
               <div
                 key={stepNum}
                 className={`h-1.5 rounded-full transition-colors ${
-                  stepNum <= stage ? 'bg-[#D8F94A]' : 'bg-white/15'
+                  stepNum <= stage ? 'bg-copper' : 'bg-ivory/15'
                 }`}
               />
             ))}
@@ -506,31 +578,39 @@ export function WeeklyQuizFlow({
 
           {/* Stage 2 Live Progress & Budget Meter */}
           {stage === 2 && (
-            <div className="rounded-2xl bg-white/10 px-3.5 py-2.5">
+            <div
+              className="rounded-2xl bg-ivory/10 px-3.5 py-2.5"
+              role="progressbar"
+              aria-label="Weekly budget used"
+              aria-valuemin={0}
+              aria-valuemax={effectiveBudget}
+              aria-valuenow={Math.min(effectiveBudget, runningTotalCost)}
+              aria-valuetext={`${formatEur(runningTotalCost)} of ${formatEur(effectiveBudget)} used; ${pickedIds.length} of ${targetPickCount} dinners picked`}
+            >
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-white tabular-nums">
+                <span className="font-semibold text-ivory tabular-nums">
                   {pickedIds.length} / {targetPickCount} dinners picked
                 </span>
-                <span className="font-bold text-[#D8F94A] tabular-nums">
+                <span className="font-semibold text-copper-light tabular-nums">
                   {formatEur(runningTotalCost)} / {formatEur(effectiveBudget)}
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-ivory/15">
                 <div
-                  className="h-full rounded-full bg-[#D8F94A] transition-all duration-300"
+                  className="h-full rounded-full bg-copper transition-all duration-300"
                   style={{
                     width: `${Math.min(100, Math.round((runningTotalCost / Math.max(1, effectiveBudget)) * 100))}%`,
                   }}
                 />
               </div>
-              <div className="mt-1.5 flex items-center justify-between text-[11px] text-white/75">
+              <div className="mt-1.5 flex items-center justify-between text-[11px] text-ivory/75">
                 <span>
                   {activeLockedDays.length > 0
                     ? `Includes ${activeLockedDays.length} locked (${formatEur(lockedCostEur)})`
                     : `${formatEur(remainingBudgetEur)} left in weekly cap`}
                 </span>
                 {remainingSlots > 0 && (
-                  <span className="font-semibold text-white/95 tabular-nums">
+                  <span className="font-semibold text-ivory/95 tabular-nums">
                     ~{formatEur(remainingPerMeal)}/dinner left
                   </span>
                 )}
@@ -545,9 +625,9 @@ export function WeeklyQuizFlow({
         {stageError && (
           <div
             role="alert"
-            className="mb-4 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800"
+            className="mb-4 flex items-start gap-2.5 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-xs font-medium text-danger"
           >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
             <span>{stageError}</span>
           </div>
         )}
@@ -557,26 +637,26 @@ export function WeeklyQuizFlow({
           <div className="flex flex-1 flex-col justify-between space-y-6">
             <div className="space-y-6">
               <div>
-                <h1 className="text-2xl font-extrabold tracking-tight text-[#14301E]">
+                <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">
                   What are you craving this week?
                 </h1>
-                <p className="mt-1 text-sm text-[#6B7268]">
+                <p className="mt-1 text-sm text-umber">
                   Tap up to 3 vibes and we&apos;ll curate an allergen-safe deck under your budget.
                 </p>
               </div>
 
               {/* Locked days notice */}
               {preLockedDays.length > 0 && (
-                <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E6DC] bg-white px-4 py-3 shadow-[0_2px_10px_rgba(20,48,30,0.04)]">
+                <div className="flex items-center justify-between gap-3 rounded-2xl border border-rule bg-ivory px-4 py-3 shadow-[var(--shadow-card)]">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#ECF9B8] text-[#14301E]">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-copper-soft text-ink">
                       <Lock className="h-4 w-4" />
                     </span>
                     <div>
-                      <div className="text-xs font-bold text-[#14301E]">
+                      <div className="text-xs font-semibold text-ink">
                         {preLockedDays.length} {preLockedDays.length === 1 ? 'day is' : 'days are'} locked on this week
                       </div>
-                      <div className="text-[11px] text-[#6B7268]">
+                      <div className="text-[11px] text-umber">
                         {keepLockedDays
                           ? `Keeping locked meals — pick ${targetPickCount} more ${targetPickCount === 1 ? 'dinner' : 'dinners'}`
                           : 'Picking all 7 dinners fresh'}
@@ -586,10 +666,10 @@ export function WeeklyQuizFlow({
                   <button
                     type="button"
                     onClick={() => setKeepLockedDays((v) => !v)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                       keepLockedDays
-                        ? 'bg-[#14301E] text-white'
-                        : 'bg-[#ECEAE2] text-[#14301E] hover:bg-[#e1ded3]'
+                        ? 'bg-ink text-ivory'
+                        : 'bg-stone text-ink hover:bg-rule/60'
                     }`}
                   >
                     {keepLockedDays ? 'Keep locked' : 'Pick all 7'}
@@ -600,10 +680,10 @@ export function WeeklyQuizFlow({
               {/* Craving chips */}
               <section className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#6B7268]">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-umber">
                     This week&apos;s vibes
                   </span>
-                  <span className="text-xs font-semibold text-[#6B7268] tabular-nums">
+                  <span className="text-xs font-semibold text-umber tabular-nums">
                     {selectedCravings.length} / 3 selected
                   </span>
                 </div>
@@ -619,25 +699,25 @@ export function WeeklyQuizFlow({
                         onClick={() => toggleCraving(craving.id)}
                         className={`flex items-start gap-3 rounded-2xl border p-3.5 text-left transition ${
                           active
-                            ? 'border-[#14301E] bg-[#14301E] text-white shadow-sm'
-                            : 'border-[#E5E6DC] bg-white text-[#14301E] hover:border-[#14301E]/35'
+                            ? 'border-copper bg-ink text-ivory shadow-sm'
+                            : 'border-rule bg-ivory text-ink hover:border-copper/35'
                         }`}
                       >
                         <span className="text-xl leading-none" aria-hidden="true">
                           {craving.emoji}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm font-bold leading-snug">{craving.label}</div>
+                          <div className="text-sm font-semibold leading-snug">{craving.label}</div>
                           <div
                             className={`mt-0.5 text-[11px] ${
-                              active ? 'text-white/75' : 'text-[#6B7268]'
+                              active ? 'text-ivory/75' : 'text-umber'
                             }`}
                           >
                             {craving.hint}
                           </div>
                         </div>
                         {active && (
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#D8F94A] text-[#14301E]">
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-copper text-ivory">
                             <Check className="h-3 w-3 stroke-[3]" />
                           </span>
                         )}
@@ -648,17 +728,17 @@ export function WeeklyQuizFlow({
               </section>
 
               {/* Inline Budget & Servings Tweak */}
-              <section className="space-y-4 rounded-3xl border border-[#E5E6DC] bg-white p-4 shadow-[0_2px_10px_rgba(20,48,30,0.04)]">
+              <section className="space-y-4 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-bold uppercase tracking-wider text-[#6B7268]">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-umber">
                       Weekly budget cap
                     </div>
                     <div className="mt-0.5 flex items-baseline gap-2">
-                      <span className="text-2xl font-extrabold text-[#14301E] tabular-nums">
+                      <span className="text-2xl font-semibold text-ink tabular-nums">
                         {formatEur(draftBudget)}
                       </span>
-                      <span className="text-xs text-[#6B7268] tabular-nums">
+                      <span className="text-xs text-umber tabular-nums">
                         ~{formatEur(draftBudget / 7)}/dinner
                       </span>
                     </div>
@@ -668,7 +748,7 @@ export function WeeklyQuizFlow({
                       type="button"
                       aria-label="Decrease weekly budget"
                       onClick={() => setDraftBudget((b) => Math.max(MIN_BUDGET, b - 5))}
-                      className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E5E6DC] bg-[#F7F6F2] text-[#14301E] transition hover:bg-[#ECEAE2]"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-rule bg-linen text-ink transition hover:bg-stone"
                     >
                       <Minus className="h-4 w-4" />
                     </button>
@@ -676,7 +756,7 @@ export function WeeklyQuizFlow({
                       type="button"
                       aria-label="Increase weekly budget"
                       onClick={() => setDraftBudget((b) => Math.min(MAX_BUDGET, b + 5))}
-                      className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E5E6DC] bg-[#F7F6F2] text-[#14301E] transition hover:bg-[#ECEAE2]"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-rule bg-linen text-ink transition hover:bg-stone"
                     >
                       <Plus className="h-4 w-4" />
                     </button>
@@ -693,14 +773,14 @@ export function WeeklyQuizFlow({
                   onChange={(e) => setDraftBudget(Number(e.target.value))}
                   className="mise-budget-slider w-full cursor-pointer"
                   style={{
-                    background: `linear-gradient(to right, #14301E 0%, #14301E ${budgetSliderPct}%, #E5E6DC ${budgetSliderPct}%, #E5E6DC 100%)`,
+                    background: `linear-gradient(to right, var(--color-ink) 0%, var(--color-ink) ${budgetSliderPct}%, var(--color-rule) ${budgetSliderPct}%, var(--color-rule) 100%)`,
                   }}
                 />
 
-                <div className="flex items-center justify-between border-t border-[#ECEAE2] pt-3">
+                <div className="flex items-center justify-between border-t border-rule pt-3">
                   <div>
-                    <div className="text-sm font-bold text-[#14301E]">Servings per dinner</div>
-                    <div className="text-[11px] text-[#6B7268]">
+                    <div className="text-sm font-semibold text-ink">Servings per dinner</div>
+                    <div className="text-[11px] text-umber">
                       {fullEligibleDeck.length} eligible allergen-safe recipes ready
                     </div>
                   </div>
@@ -709,18 +789,18 @@ export function WeeklyQuizFlow({
                       type="button"
                       aria-label="Decrease servings"
                       onClick={() => setDraftServings((s) => Math.max(1, s - 1))}
-                      className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E5E6DC] bg-[#F7F6F2] text-[#14301E] transition hover:bg-[#ECEAE2]"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-rule bg-linen text-ink transition hover:bg-stone"
                     >
                       <Minus className="h-4 w-4" />
                     </button>
-                    <span className="w-7 text-center text-base font-extrabold text-[#14301E] tabular-nums">
+                    <span className="w-7 text-center text-base font-semibold text-ink tabular-nums">
                       {draftServings}
                     </span>
                     <button
                       type="button"
                       aria-label="Increase servings"
                       onClick={() => setDraftServings((s) => Math.min(12, s + 1))}
-                      className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E5E6DC] bg-[#F7F6F2] text-[#14301E] transition hover:bg-[#ECEAE2]"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-rule bg-linen text-ink transition hover:bg-stone"
                     >
                       <Plus className="h-4 w-4" />
                     </button>
@@ -728,28 +808,30 @@ export function WeeklyQuizFlow({
                 </div>
 
                 {!setupFeasible && (
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+                  <div className="rounded-2xl border border-saffron/30 bg-saffron-soft px-3.5 py-2.5 text-xs font-medium text-ink">
                     {targetPickCount === 0
                       ? 'All 7 days are currently locked. Switch to "Pick all 7" above to choose a fresh week.'
                       : fullEligibleDeck.length === 0
                         ? 'No recipes match your current allergen, dietary, and appliance filters.'
-                        : `Your budget cap (${formatEur(effectiveBudget)}) is below the minimum possible week cost (${formatEur(minFeasibleWeekCost)}). Raise the budget cap or lower servings to continue.`}
+                        : !hasEnoughEligibleRecipes
+                          ? `Only ${openEligibleDeck.length} unused eligible recipes remain for ${targetPickCount} open dinners. Pick all 7 or change your filters.`
+                          : `Your budget cap (${formatEur(effectiveBudget)}) is below the minimum possible week cost (${formatEur(minFeasibleWeekCost)}). Raise the budget cap or lower servings to continue.`}
                   </div>
                 )}
               </section>
             </div>
 
-            <button
-              type="button"
+            <PrimaryButton
+              size="lg"
               disabled={!setupFeasible || applyingSetup}
               onClick={handleStartPicking}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-[#D8F94A] px-6 py-4 text-base font-bold text-[#14301E] shadow-[0_8px_24px_rgba(216,249,74,0.45)] transition hover:bg-[#cef238] active:scale-[0.99] disabled:opacity-50"
+              className="w-full"
             >
-              <Sparkles className="h-4 w-4" />
+              <Sparkles className="h-4 w-4 stroke-[1.75]" />
               {applyingSetup
                 ? 'Updating budget & servings…'
                 : `Pick ${targetPickCount} ${targetPickCount === 1 ? 'dinner' : 'dinners'}`}
-            </button>
+            </PrimaryButton>
           </div>
         )}
 
@@ -758,9 +840,9 @@ export function WeeklyQuizFlow({
           <div className="flex flex-1 flex-col justify-between space-y-4">
             {currentCard ? (
               <>
-                <article className="overflow-hidden rounded-3xl border border-[#E5E6DC] bg-white shadow-[0_10px_30px_rgba(20,48,30,0.08)]">
+                <article className="overflow-hidden rounded-2xl border border-rule bg-ivory shadow-[var(--shadow-raised)]">
                   {/* Large appetizing hero photo */}
-                  <div className="relative h-56 w-full overflow-hidden bg-gradient-to-br from-[#EAF3D8] via-[#E1ECD1] to-[#D4E4C3] sm:h-64">
+                  <div className="relative h-56 w-full overflow-hidden bg-gradient-to-br from-herb-soft via-herb-soft to-stone sm:h-64">
                     {safeExternalUrl(currentCard.recipe.imageUrl) ? (
                       <img
                         src={safeExternalUrl(currentCard.recipe.imageUrl)!}
@@ -783,7 +865,7 @@ export function WeeklyQuizFlow({
                         return (
                           <span
                             key={cid}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#14301E]/90 px-2.5 py-1 text-[11px] font-bold text-[#D8F94A] backdrop-blur-sm"
+                            className="inline-flex items-center gap-1 rounded-full bg-ink/90 px-2.5 py-1 text-[11px] font-semibold text-copper-light backdrop-blur-sm"
                           >
                             <span aria-hidden="true">{meta.emoji}</span>
                             {meta.shortLabel}
@@ -793,24 +875,24 @@ export function WeeklyQuizFlow({
                     </div>
 
                     {/* Top-right cook time pill */}
-                    <span className="absolute right-3.5 top-3.5 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold text-[#14301E] shadow-xs">
-                      <Clock className="h-3.5 w-3.5 text-[#2D6A3E]" />
+                    <span className="absolute right-3.5 top-3.5 inline-flex items-center gap-1 rounded-full bg-ivory/95 px-2.5 py-1 text-xs font-semibold text-ink shadow-xs">
+                      <Clock className="h-3.5 w-3.5 text-herb" />
                       {currentCard.recipe.prepMin + currentCard.recipe.cookMin} min
                     </span>
 
                     {/* Bottom-left household cost callout */}
-                    <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between gap-2 text-white">
+                    <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between gap-2 text-ivory">
                       <div className="flex flex-wrap gap-1.5">
                         {deriveRecipePills(currentCard.recipe, currentCard.metrics).map((pill) => (
                           <span
                             key={pill}
-                            className="rounded-full bg-[#ECF9B8]/95 px-2.5 py-0.5 text-[11px] font-bold text-[#14301E]"
+                            className="rounded-full bg-copper-soft/95 px-2.5 py-0.5 text-[11px] font-semibold text-ink"
                           >
                             {pill}
                           </span>
                         ))}
                       </div>
-                      <span className="rounded-full bg-[#D8F94A] px-3 py-1 text-sm font-extrabold text-[#14301E] shadow-sm tabular-nums">
+                      <span className="rounded-full bg-copper px-3 py-1 text-sm font-semibold text-ivory shadow-sm tabular-nums">
                         {formatEur(currentCard.metrics.totalCostEur)}
                       </span>
                     </div>
@@ -819,34 +901,34 @@ export function WeeklyQuizFlow({
                   {/* Card Body */}
                   <div className="space-y-3.5 p-5">
                     <div>
-                      <h2 className="text-xl font-extrabold leading-snug text-[#14301E]">
+                      <h2 className="font-display text-xl font-semibold leading-snug text-ink">
                         {currentCard.recipe.title}
                       </h2>
                       {currentCard.recipe.description && (
-                        <p className="mt-1 text-sm leading-relaxed text-[#6B7268]">
+                        <p className="mt-1 text-sm leading-relaxed text-umber">
                           {currentCard.recipe.description}
                         </p>
                       )}
                     </div>
 
                     {/* Nutrition & Cost Grid */}
-                    <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F7F6F2] p-3 text-center">
+                    <div className="grid grid-cols-3 gap-2 rounded-2xl bg-linen p-3 text-center">
                       <div>
-                        <div className="text-[11px] font-medium text-[#6B7268]">Calories</div>
-                        <div className="mt-0.5 flex items-center justify-center gap-1 text-sm font-extrabold text-[#14301E] tabular-nums">
-                          <Flame className="h-3.5 w-3.5 text-amber-500" />
+                        <div className="text-[11px] font-medium text-umber">Calories</div>
+                        <div className="mt-0.5 flex items-center justify-center gap-1 text-sm font-semibold text-ink tabular-nums">
+                          <Flame className="h-3.5 w-3.5 text-saffron" />
                           {currentCard.metrics.nutritionPerServing.kcal}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] font-medium text-[#6B7268]">Protein</div>
-                        <div className="mt-0.5 text-sm font-extrabold text-[#14301E] tabular-nums">
+                        <div className="text-[11px] font-medium text-umber">Protein</div>
+                        <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">
                           {currentCard.metrics.nutritionPerServing.proteinG}g
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] font-medium text-[#6B7268]">Per serving</div>
-                        <div className="mt-0.5 text-sm font-extrabold text-[#14301E] tabular-nums">
+                        <div className="text-[11px] font-medium text-umber">Per serving</div>
+                        <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">
                           {formatEur(currentCard.metrics.costPerServingEur)}
                         </div>
                       </div>
@@ -856,9 +938,9 @@ export function WeeklyQuizFlow({
                     {currentCardBudgetCheck && !currentCardBudgetCheck.allowed && (
                       <div
                         role="status"
-                        className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950"
+                        className="flex items-start gap-2.5 rounded-2xl border border-saffron/35 bg-saffron-soft px-3.5 py-2.5 text-xs font-medium text-ink"
                       >
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-saffron" />
                         <span>
                           Exceeds remaining safe budget (max{' '}
                           <strong className="tabular-nums">
@@ -872,12 +954,12 @@ export function WeeklyQuizFlow({
                     )}
 
                     {/* Expandable Ingredient Preview */}
-                    <div className="border-t border-[#ECEAE2] pt-3">
+                    <div className="border-t border-rule pt-3">
                       <button
                         type="button"
                         aria-expanded={showIngredients}
                         onClick={() => setShowIngredients((v) => !v)}
-                        className="flex w-full items-center justify-between text-xs font-bold text-[#14301E] transition hover:text-[#2D6A3E]"
+                        className="flex w-full items-center justify-between text-xs font-semibold text-ink transition hover:text-herb"
                       >
                         <span>
                           Ingredients preview ({currentCard.recipe.ingredients.length} items · serves{' '}
@@ -891,7 +973,7 @@ export function WeeklyQuizFlow({
                       </button>
 
                       {showIngredients && (
-                        <ul className="mt-2.5 grid grid-cols-1 gap-1.5 text-xs text-[#475348] sm:grid-cols-2">
+                        <ul className="mt-2.5 grid grid-cols-1 gap-1.5 text-xs text-umber sm:grid-cols-2">
                           {currentCard.recipe.ingredients.map((ing) => {
                             const scaled = scaleQuantity(
                               ing.quantity,
@@ -904,12 +986,12 @@ export function WeeklyQuizFlow({
                             return (
                               <li
                                 key={ing.id}
-                                className="flex items-baseline justify-between gap-2 rounded-xl bg-[#F7F6F2] px-2.5 py-1.5"
+                                className="flex items-baseline justify-between gap-2 rounded-xl bg-linen px-2.5 py-1.5"
                               >
-                                <span className="truncate font-medium text-[#14301E]">
+                                <span className="truncate font-medium text-ink">
                                   {ing.name}
                                 </span>
-                                <span className="shrink-0 text-[11px] text-[#6B7268] tabular-nums">
+                                <span className="shrink-0 text-[11px] text-umber tabular-nums">
                                   {qtyLabel} {ing.unit}
                                 </span>
                               </li>
@@ -924,14 +1006,10 @@ export function WeeklyQuizFlow({
                 {/* Tactile Action Bar: Skip · Undo · Cook this */}
                 <div className="space-y-3 pt-1">
                   <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleSkipCurrent}
-                      className="flex h-13 flex-1 items-center justify-center gap-2 rounded-full border border-[#D8D6CC] bg-white px-4 text-sm font-bold text-[#14301E] shadow-xs transition hover:bg-[#F1EFE8] active:scale-[0.98]"
-                    >
-                      <X className="h-4 w-4" />
+                    <SecondaryButton size="lg" onClick={handleSkipCurrent} className="flex-1">
+                      <X className="h-4 w-4 stroke-[1.75]" />
                       Skip
-                    </button>
+                    </SecondaryButton>
 
                     <button
                       type="button"
@@ -939,68 +1017,56 @@ export function WeeklyQuizFlow({
                       onClick={handleUndo}
                       aria-label="Undo last choice"
                       title="Undo (Z)"
-                      className="flex h-13 w-13 shrink-0 items-center justify-center rounded-full border border-[#D8D6CC] bg-white text-[#14301E] shadow-xs transition hover:bg-[#F1EFE8] active:scale-95 disabled:opacity-40"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-rule bg-ivory text-ink shadow-xs transition-colors duration-150 hover:bg-stone active:scale-95 disabled:opacity-40"
                     >
                       <Undo2 className="h-4 w-4" />
                     </button>
 
-                    <button
-                      type="button"
+                    <PrimaryButton
+                      size="lg"
                       disabled={!currentCardBudgetCheck?.allowed}
                       onClick={handlePickCurrent}
-                      className="flex h-13 flex-[1.4] items-center justify-center gap-2 rounded-full bg-[#D8F94A] px-5 text-sm font-extrabold text-[#14301E] shadow-[0_6px_18px_rgba(216,249,74,0.45)] transition hover:bg-[#cef238] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+                      className="flex-[1.4]"
                     >
-                      <Check className="h-4 w-4 stroke-[2.75]" />
+                      <Check className="h-4 w-4 stroke-[2.25]" />
                       Cook this
-                    </button>
+                    </PrimaryButton>
                   </div>
 
                   {/* Fill the rest for me shortcut */}
                   {pickedIds.length >= 1 && remainingSlots > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleAutoFillRest}
-                      className="flex w-full items-center justify-center gap-2 rounded-full border border-[#14301E]/20 bg-[#ECF9B8]/70 px-4 py-2.5 text-xs font-bold text-[#14301E] transition hover:bg-[#ECF9B8]"
-                    >
-                      <Wand2 className="h-3.5 w-3.5" />
+                    <SecondaryButton size="md" onClick={handleAutoFillRest} className="w-full">
+                      <Wand2 className="h-3.5 w-3.5 stroke-[1.75] text-copper" />
                       Fill the remaining {remainingSlots}{' '}
                       {remainingSlots === 1 ? 'dinner' : 'dinners'} for me under budget
-                    </button>
+                    </SecondaryButton>
                   )}
                 </div>
               </>
             ) : (
               /* Deck exhausted state */
-              <div className="my-auto rounded-3xl border border-[#E5E6DC] bg-white p-6 text-center shadow-sm">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#ECF9B8] text-[#14301E]">
+              <div className="my-auto rounded-2xl border border-rule bg-ivory p-6 text-center shadow-sm">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-copper-soft text-ink">
                   <RotateCcw className="h-5 w-5" />
                 </div>
-                <h2 className="mt-3 text-lg font-extrabold text-[#14301E]">
+                <h2 className="mt-3 font-display text-lg font-semibold text-ink">
                   You&apos;ve seen all matching dishes
                 </h2>
-                <p className="mt-1 text-xs text-[#6B7268]">
+                <p className="mt-1 text-xs text-umber">
                   You have {pickedIds.length} of {targetPickCount} dinners picked. Review skipped
                   dishes or let mise smart-fill the remaining {remainingSlots} under budget.
                 </p>
                 <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
                   {skippedIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleReviewSkipped}
-                      className="flex flex-1 items-center justify-center gap-2 rounded-full border border-[#D8D6CC] bg-white px-4 py-3 text-xs font-bold text-[#14301E] transition hover:bg-[#F1EFE8]"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
+                    <SecondaryButton size="lg" onClick={handleReviewSkipped} className="flex-1">
+                      <RotateCcw className="h-3.5 w-3.5 stroke-[1.75]" />
                       Review skipped ({skippedIds.length})
-                    </button>
+                    </SecondaryButton>
                   )}
-                  <button
-                    type="button"
-                    onClick={handleAutoFillRest}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#D8F94A] px-4 py-3 text-xs font-extrabold text-[#14301E] shadow-sm transition hover:bg-[#cef238]"
-                  >
-                    <Wand2 className="h-3.5 w-3.5" />
+                  <PrimaryButton size="lg" onClick={handleAutoFillRest} className="flex-1">
+                    <Wand2 className="h-3.5 w-3.5 stroke-[1.75]" />
                     Fill the rest for me
-                  </button>
+                  </PrimaryButton>
                 </div>
               </div>
             )}
@@ -1012,46 +1078,46 @@ export function WeeklyQuizFlow({
           <div className="flex flex-1 flex-col justify-between space-y-5">
             <div className="space-y-4">
               <div>
-                <h1 className="text-2xl font-extrabold tracking-tight text-[#14301E]">
+                <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">
                   Your Mon–Sun lineup
                 </h1>
-                <p className="mt-1 text-xs text-[#6B7268]">
+                <p className="mt-1 text-xs text-umber">
                   Quick weeknights are placed Mon–Thu and longer dishes on Fri–Sun. Tap any two
                   unlocked days to swap them.
                 </p>
               </div>
 
               {/* Weekly Recap Card */}
-              <div className="grid grid-cols-3 gap-2 rounded-3xl bg-[#14301E] p-4 text-white shadow-sm">
+              <div className="grid grid-cols-3 gap-2 rounded-2xl bg-ink p-4 text-ivory shadow-sm">
                 <div>
-                  <div className="text-[11px] font-medium text-white/70">Weekly total</div>
-                  <div className="mt-0.5 text-lg font-extrabold text-[#D8F94A] tabular-nums">
+                  <div className="text-[11px] font-medium text-ivory/70">Weekly total</div>
+                  <div className="mt-0.5 text-lg font-semibold text-copper-light tabular-nums">
                     {formatEur(arrangedStats.totalCostEur)}
                   </div>
-                  <div className="text-[10px] text-white/70 tabular-nums">
+                  <div className="text-[10px] text-ivory/70 tabular-nums">
                     {arrangedStats.headroomEur >= 0
                       ? `${formatEur(arrangedStats.headroomEur)} under cap`
                       : `${formatEur(Math.abs(arrangedStats.headroomEur))} over cap`}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium text-white/70">Avg kcal</div>
-                  <div className="mt-0.5 text-lg font-extrabold tabular-nums">
+                  <div className="text-[11px] font-medium text-ivory/70">Avg kcal</div>
+                  <div className="mt-0.5 text-lg font-semibold tabular-nums">
                     {arrangedStats.avgKcal}
                   </div>
-                  <div className="text-[10px] text-white/70">per serving</div>
+                  <div className="text-[10px] text-ivory/70">per serving</div>
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium text-white/70">Avg protein</div>
-                  <div className="mt-0.5 text-lg font-extrabold tabular-nums">
+                  <div className="text-[11px] font-medium text-ivory/70">Avg protein</div>
+                  <div className="mt-0.5 text-lg font-semibold tabular-nums">
                     {arrangedStats.avgProteinG}g
                   </div>
-                  <div className="text-[10px] text-white/70">per serving</div>
+                  <div className="text-[10px] text-ivory/70">per serving</div>
                 </div>
               </div>
 
               {swapSourceDay !== null && (
-                <div className="flex items-center justify-between rounded-2xl bg-[#ECF9B8] px-3.5 py-2 text-xs font-bold text-[#14301E]">
+                <div className="flex items-center justify-between rounded-2xl bg-copper-soft px-3.5 py-2 text-xs font-semibold text-ink">
                   <span>
                     Tap another unlocked day to swap with {weekDays[swapSourceDay]?.fullName}
                   </span>
@@ -1083,19 +1149,19 @@ export function WeeklyQuizFlow({
                       type="button"
                       disabled={day.locked}
                       onClick={() => handleTapDayForSwap(day.dayIndex)}
-                      className={`flex w-full items-center gap-3 rounded-2xl border bg-white p-3 text-left transition ${
+                      className={`flex w-full items-center gap-3 rounded-2xl border bg-ivory p-3 text-left transition ${
                         isSwapSource
-                          ? 'border-[#14301E] ring-2 ring-[#D8F94A]'
+                          ? 'border-copper ring-2 ring-copper'
                           : day.locked
-                            ? 'cursor-default border-[#ECEAE2] opacity-85'
-                            : 'border-[#ECEAE2] hover:border-[#14301E]/35'
+                            ? 'cursor-default border-rule opacity-85'
+                            : 'border-rule hover:border-copper/35'
                       }`}
                     >
                       <div className="w-11 shrink-0 text-center">
-                        <div className="text-[11px] font-extrabold uppercase tracking-wide text-[#14301E]">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-ink">
                           {meta.fullName.slice(0, 3)}
                         </div>
-                        <div className="text-[10px] font-medium text-[#6B7268]">
+                        <div className="text-[10px] font-medium text-umber">
                           {meta.shortDate}
                         </div>
                       </div>
@@ -1106,22 +1172,22 @@ export function WeeklyQuizFlow({
                       />
 
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-bold text-[#14301E]">
+                        <div className="truncate text-sm font-semibold text-ink">
                           {recipe.title}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#6B7268]">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-umber">
                           <span className="tabular-nums">{totalMin} min</span>
                           <span>·</span>
-                          <span className="font-semibold text-[#14301E] tabular-nums">
+                          <span className="font-semibold text-ink tabular-nums">
                             {formatEur(metrics.totalCostEur)}
                           </span>
                           {day.locked ? (
-                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#ECF9B8] px-1.5 py-0.5 text-[10px] font-bold text-[#14301E]">
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-copper-soft px-1.5 py-0.5 text-[10px] font-semibold text-ink">
                               <Lock className="h-2.5 w-2.5" />
                               Locked
                             </span>
                           ) : (
-                            <span className="rounded-full bg-[#F1EFE8] px-1.5 py-0.5 text-[10px] font-semibold text-[#475348]">
+                            <span className="rounded-full bg-stone px-1.5 py-0.5 text-[10px] font-semibold text-umber">
                               {isWeekend ? 'Weekend' : totalMin <= 30 ? 'Quick weeknight' : 'Weeknight'}
                             </span>
                           )}
@@ -1132,8 +1198,8 @@ export function WeeklyQuizFlow({
                         <span
                           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
                             isSwapSource
-                              ? 'bg-[#D8F94A] text-[#14301E]'
-                              : 'bg-[#F7F6F2] text-[#6B7268]'
+                              ? 'bg-copper text-ivory'
+                              : 'bg-linen text-umber'
                           }`}
                           aria-hidden="true"
                         >
@@ -1147,20 +1213,20 @@ export function WeeklyQuizFlow({
             </div>
 
             <div className="space-y-2.5 pt-2">
-              <button
-                type="button"
+              <PrimaryButton
+                size="lg"
                 disabled={saving || arrangedDays.length !== 7}
                 onClick={handleLockInWeek}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#D8F94A] px-6 py-4 text-base font-extrabold text-[#14301E] shadow-[0_8px_24px_rgba(216,249,74,0.5)] transition hover:bg-[#cef238] active:scale-[0.99] disabled:opacity-50"
+                className="w-full"
               >
-                <Check className="h-5 w-5 stroke-[2.5]" />
+                <Check className="h-5 w-5 stroke-[2.25]" />
                 {saving ? 'Saving your week…' : 'Lock in my week'}
-              </button>
+              </PrimaryButton>
               <button
                 type="button"
                 disabled={saving}
                 onClick={handleBackToPicker}
-                className="w-full rounded-full py-2 text-center text-xs font-semibold text-[#6B7268] transition hover:text-[#14301E]"
+                className="w-full rounded-full py-2 text-center text-xs font-semibold text-umber transition hover:text-ink"
               >
                 Back to dinner picker
               </button>
