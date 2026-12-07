@@ -83,19 +83,23 @@ describe('urlImporter SSRF & parsing', () => {
     expect(matchCatalogIngredient('ripe bananas', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('raw prawns', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('caster sugar', SEED_INGREDIENTS)).toBeNull();
-    expect(matchCatalogIngredient('beef stock', SEED_INGREDIENTS)).toBeNull();
-    expect(matchCatalogIngredient('plain flour', SEED_INGREDIENTS)).toBeNull();
-    expect(matchCatalogIngredient('black pepper', SEED_INGREDIENTS)).toBeNull();
-    expect(matchCatalogIngredient('tomato ketchup', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('lamb stock', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('buckwheat flour', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('cayenne pepper', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('tomato chutney', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('cream cheese', SEED_INGREDIENTS)).toBeNull();
 
-    // Legitimate phrasings must still match accurately
+    // Legitimate phrasings must still match accurately (including newly seeded staples)
     expect(matchCatalogIngredient('chicken breast', SEED_INGREDIENTS)?.id).toBe('chicken-breast');
     expect(matchCatalogIngredient('garlic cloves', SEED_INGREDIENTS)?.id).toBe('garlic');
     expect(matchCatalogIngredient('olive oil', SEED_INGREDIENTS)?.id).toBe('olive-oil');
     expect(matchCatalogIngredient('spaghetti', SEED_INGREDIENTS)?.id).toBe('spaghetti');
     expect(matchCatalogIngredient('baby spinach', SEED_INGREDIENTS)?.id).toBe('baby-spinach');
     expect(matchCatalogIngredient('halloumi', SEED_INGREDIENTS)?.id).toBe('halloumi');
+    expect(matchCatalogIngredient('beef stock', SEED_INGREDIENTS)?.id).toBe('beef-stock');
+    expect(matchCatalogIngredient('plain flour', SEED_INGREDIENTS)?.id).toBe('plain-flour');
+    expect(matchCatalogIngredient('black pepper', SEED_INGREDIENTS)?.id).toBe('black-pepper');
+    expect(matchCatalogIngredient('tomato ketchup', SEED_INGREDIENTS)?.id).toBe('ketchup');
   });
 
   it('infers common allergens for novel imported ingredients (F3 regression)', () => {

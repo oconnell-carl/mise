@@ -1,0 +1,325 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { describe, expect, it } from 'vitest';
+import { calculateRecipeMetrics, priceKey } from '../src/shared/calculations.js';
+import { buildCfeTable } from '../src/shared/cfe.js';
+import { IRISH_STORES, type Recipe } from '../src/shared/types.js';
+import { MiseDb } from '../src/server/db.js';
+import {
+  buildSeedRecipes,
+  buildSeedStorePrices,
+  SEED_INGREDIENTS,
+  SEED_RECIPE_IMAGES,
+} from '../src/server/seedData.js';
+
+const ASSETS_DIR = path.resolve(import.meta.dirname, '../src/server/assets/recipes');
+
+describe('expanded recipe catalog', () => {
+  const nowIso = '2026-12-07T00:00:00.000Z';
+  const recipes = buildSeedRecipes(nowIso);
+  const prices = buildSeedStorePrices(nowIso);
+  const catalogMap = new Map(SEED_INGREDIENTS.map((i) => [i.id, i]));
+  const priceMap = new Map(prices.map((p) => [priceKey(p.storeId, p.ingredientId), p]));
+
+  it('contains at least 40 unique seeded recipes spanning Babish, Joshua Weissman, Bon Appétit, and Mise Classics', () => {
+    expect(recipes.length).toBeGreaterThanOrEqual(40);
+
+    const uniqueIds = new Set(recipes.map((r) => r.id));
+    expect(uniqueIds.size).toBe(recipes.length);
+
+    const bySource = new Map<string, number>();
+    for (const r of recipes) {
+      expect(r.cuisine, `recipe ${r.id} missing cuisine`).toBeTruthy();
+      expect(r.inspiredBy, `recipe ${r.id} missing inspiredBy`).toBeTruthy();
+      bySource.set(r.inspiredBy!, (bySource.get(r.inspiredBy!) ?? 0) + 1);
+    }
+
+    expect(bySource.get('Binging with Babish') ?? 0).toBeGreaterThanOrEqual(9);
+    expect(bySource.get('Joshua Weissman') ?? 0).toBeGreaterThanOrEqual(9);
+    expect(bySource.get('Bon Appétit') ?? 0).toBeGreaterThanOrEqual(10);
+    expect(bySource.get('Mise Classics') ?? 0).toBeGreaterThanOrEqual(14);
+  });
+
+  it('has every ingredient in SEED_INGREDIENTS and zero missing prices across all 5 Irish supermarkets', () => {
+    for (const ing of SEED_INGREDIENTS) {
+      for (const store of IRISH_STORES) {
+        const price = priceMap.get(priceKey(store.id, ing.id));
+        expect(price, `missing store price for ${store.id}:${ing.id}`).toBeDefined();
+        expect(price!.priceEur).toBeGreaterThan(0);
+        expect(price!.packSize).toBeGreaterThan(0);
+      }
+    }
+
+    for (const recipe of recipes) {
+      expect(recipe.ingredients.length, `recipe ${recipe.id} has no ingredients`).toBeGreaterThan(0);
+      for (const ri of recipe.ingredients) {
+        expect(
+          catalogMap.has(ri.ingredientId),
+          `recipe ${recipe.id} references unknown ingredientId ${ri.ingredientId}`
+        ).toBe(true);
+      }
+
+      for (const store of IRISH_STORES) {
+        const metrics = calculateRecipeMetrics(recipe, recipe.servings, store.id, catalogMap, priceMap);
+        expect(
+          metrics.missingPriceIngredientIds,
+          `recipe ${recipe.id} missing prices at ${store.id}`
+        ).toEqual([]);
+        expect(metrics.costPerServingEur).toBeGreaterThan(0.3);
+        expect(metrics.nutritionPerServing.kcal).toBeGreaterThan(100);
+      }
+    }
+  });
+
+  it('maintains dietaryTag and allergen consistency on every seeded recipe', () => {
+    for (const recipe of recipes) {
+      const metrics = calculateRecipeMetrics(recipe, recipe.servings, 'tesco-ie', catalogMap, priceMap);
+      if (recipe.dietaryTags.includes('gluten-free')) {
+        expect(metrics.allergens, `${recipe.id} tagged gluten-free but has gluten`).not.toContain('gluten');
+      }
+      if (recipe.dietaryTags.includes('dairy-free')) {
+        expect(metrics.allergens, `${recipe.id} tagged dairy-free but has dairy`).not.toContain('dairy');
+      }
+      if (recipe.dietaryTags.includes('vegan')) {
+        expect(metrics.allergens, `${recipe.id} tagged vegan but has dairy`).not.toContain('dairy');
+        expect(metrics.allergens, `${recipe.id} tagged vegan but has eggs`).not.toContain('eggs');
+      }
+    }
+  });
+
+  it('builds a valid Cooking for Engineers table with zero dropped ingredients or unlinked steps for every recipe', () => {
+    for (const recipe of recipes) {
+      const table = buildCfeTable(recipe);
+      expect(table.rows.length, `${recipe.id} CFE row count mismatch`).toBe(recipe.ingredients.length);
+      expect(table.unlinkedSteps, `${recipe.id} has unlinked CFE steps`).toEqual([]);
+      expect(table.stages.length, `${recipe.id} has no CFE stages`).toBeGreaterThan(0);
+
+      const usedInSteps = new Set(recipe.steps.flatMap((s) => s.ingredientIds));
+      for (const ing of recipe.ingredients) {
+        expect(usedInSteps.has(ing.id), `${recipe.id} ingredient ${ing.id} (${ing.ingredientId}) never referenced in steps`).toBe(true);
+      }
+    }
+  });
+
+  it('bundles a local JPEG photo on disk for every seeded recipe', () => {
+    for (const recipe of recipes) {
+      expect(recipe.imageUrl, `${recipe.id} missing imageUrl`).toBe(`/api/recipe-images/${recipe.id}.jpg`);
+      expect(SEED_RECIPE_IMAGES[recipe.id]).toBe(recipe.imageUrl);
+
+      const filePath = path.join(ASSETS_DIR, `${recipe.id}.jpg`);
+      expect(fs.existsSync(filePath), `missing bundled image file ${filePath}`).toBe(true);
+
+      const buf = fs.readFileSync(filePath);
+      expect(buf.length, `bundled image too small: ${filePath}`).toBeGreaterThan(5000);
+      // JPEG SOI magic bytes: FF D8 FF
+      expect(buf[0]).toBe(0xff);
+      expect(buf[1]).toBe(0xd8);
+      expect(buf[2]).toBe(0xff);
+    }
+  });
+});
+
+describe('MiseDb idempotent v2 catalog migration', () => {
+  it('upgrades an existing v1 database without overwriting live prices or user edits', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-migration-'));
+    const dbPath = path.join(tmpDir, 'mise.db');
+
+    try {
+      // Seed a simulated pre-v2 database (user_version = 1) with legacy schema,
+      // live-synced Dunnes price, user-edited Aldi price, user-edited seeded recipe,
+      // and a custom imported recipe.
+      const raw = new DatabaseSync(dbPath);
+      raw.exec(`
+        CREATE TABLE ingredients (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          aisle TEXT NOT NULL,
+          base_unit TEXT NOT NULL,
+          grams_per_piece REAL NOT NULL,
+          nutrition_json TEXT NOT NULL,
+          allergens_json TEXT NOT NULL
+        );
+        CREATE TABLE store_prices (
+          store_id TEXT NOT NULL,
+          ingredient_id TEXT NOT NULL,
+          pack_size REAL NOT NULL,
+          pack_unit TEXT NOT NULL,
+          price_eur REAL NOT NULL,
+          product_name TEXT NOT NULL,
+          brand TEXT,
+          sku TEXT,
+          image_url TEXT,
+          price_per_unit TEXT,
+          nutrition_json TEXT,
+          product_url TEXT,
+          source TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (store_id, ingredient_id)
+        );
+        CREATE TABLE recipes (
+          id TEXT PRIMARY KEY,
+          data_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE settings (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          data_json TEXT NOT NULL
+        );
+        CREATE TABLE meal_plans (
+          week_start TEXT PRIMARY KEY,
+          data_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE shopping_checks (
+          week_start TEXT NOT NULL,
+          item_key TEXT NOT NULL,
+          checked INTEGER NOT NULL,
+          PRIMARY KEY (week_start, item_key)
+        );
+      `);
+
+      const chicken = SEED_INGREDIENTS.find((i) => i.id === 'chicken-breast')!;
+      raw
+        .prepare(
+          'INSERT INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )
+        .run(
+          chicken.id,
+          'Custom Organic Chicken Breast',
+          chicken.aisle,
+          chicken.baseUnit,
+          chicken.gramsPerPiece,
+          JSON.stringify(chicken.nutritionPer100),
+          JSON.stringify(chicken.allergens)
+        );
+
+      // Live-synced Dunnes price (must NEVER be overwritten)
+      raw
+        .prepare(
+          `INSERT INTO store_prices (store_id, ingredient_id, pack_size, pack_unit, price_eur, product_name, brand, sku, source, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          'dunnes',
+          'chicken-breast',
+          500,
+          'g',
+          6.25,
+          'Dunnes Stores Irish Chicken Fillets 500g',
+          'Dunnes Stores',
+          'DS-12345',
+          'live',
+          '2026-12-01T10:00:00.000Z'
+        );
+
+      // User-edited Aldi price (must NEVER be overwritten)
+      raw
+        .prepare(
+          `INSERT INTO store_prices (store_id, ingredient_id, pack_size, pack_unit, price_eur, product_name, source, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          'aldi-ie',
+          'chicken-breast',
+          500,
+          'g',
+          4.15,
+          'Aldi Butcher Selection Chicken 500g',
+          'local',
+          '2026-12-01T10:00:00.000Z'
+        );
+
+      // User-edited existing seeded recipe (without cuisine/inspiredBy)
+      const editedClassic: Recipe = {
+        id: 'tuscan-chicken-pasta',
+        title: 'Carl’s Extra-Garlic Tuscan Chicken Pasta',
+        description: 'Edited by Carl',
+        servings: 4,
+        prepMin: 10,
+        cookMin: 20,
+        imageUrl: '/api/recipe-images/tuscan-chicken-pasta.jpg',
+        isFavorite: true,
+        dietaryTags: ['high-protein'],
+        appliances: ['hob'],
+        ingredients: [],
+        steps: [],
+        createdAt: '2026-11-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      };
+      raw
+        .prepare('INSERT INTO recipes (id, data_json, updated_at) VALUES (?, ?, ?)')
+        .run(editedClassic.id, JSON.stringify(editedClassic), editedClassic.updatedAt);
+
+      // Custom imported recipe
+      const customRecipe: Recipe = {
+        id: 'custom-family-stew',
+        title: 'Grandma’s Irish Stew',
+        description: 'Family heirloom recipe',
+        servings: 6,
+        prepMin: 20,
+        cookMin: 120,
+        isFavorite: true,
+        dietaryTags: [],
+        appliances: ['hob'],
+        ingredients: [],
+        steps: [],
+        createdAt: '2026-11-15T00:00:00.000Z',
+        updatedAt: '2026-11-15T00:00:00.000Z',
+      };
+      raw
+        .prepare('INSERT INTO recipes (id, data_json, updated_at) VALUES (?, ?, ?)')
+        .run(customRecipe.id, JSON.stringify(customRecipe), customRecipe.updatedAt);
+
+      raw.exec('PRAGMA user_version = 1');
+      raw.close();
+
+      // Open with MiseDb -> triggers v2 migration
+      const migrated = new MiseDb(dbPath);
+      const ver = migrated.db.prepare('PRAGMA user_version').get() as { user_version: number };
+      expect(ver.user_version).toBe(2);
+
+      // All expanded ingredients inserted, existing custom name preserved
+      const ingredients = migrated.getIngredients();
+      expect(ingredients.length).toBe(SEED_INGREDIENTS.length);
+      expect(ingredients.find((i) => i.id === 'chicken-breast')?.name).toBe('Custom Organic Chicken Breast');
+      expect(ingredients.find((i) => i.id === 'gochujang')).toBeDefined();
+
+      // Live Dunnes price & user-edited Aldi price preserved; new store prices inserted
+      const dunnesPrices = migrated.getStorePrices('dunnes');
+      const dunnesChicken = dunnesPrices.find((p) => p.ingredientId === 'chicken-breast')!;
+      expect(dunnesChicken.priceEur).toBe(6.25);
+      expect(dunnesChicken.source).toBe('live');
+      expect(dunnesChicken.sku).toBe('DS-12345');
+      expect(dunnesPrices.find((p) => p.ingredientId === 'gochujang')).toBeDefined();
+
+      const aldiChicken = migrated.getStorePrices('aldi-ie').find((p) => p.ingredientId === 'chicken-breast')!;
+      expect(aldiChicken.priceEur).toBe(4.15);
+
+      // User-edited seeded recipe preserved, with cuisine & inspiredBy backfilled
+      const tuscan = migrated.getRecipe('tuscan-chicken-pasta')!;
+      expect(tuscan.title).toBe('Carl’s Extra-Garlic Tuscan Chicken Pasta');
+      expect(tuscan.description).toBe('Edited by Carl');
+      expect(tuscan.cuisine).toBe('Italian');
+      expect(tuscan.inspiredBy).toBe('Mise Classics');
+
+      // Custom recipe preserved and all new seeded recipes added (44 seeded + 1 custom = 45)
+      expect(migrated.getRecipe('custom-family-stew')?.title).toBe('Grandma’s Irish Stew');
+      expect(migrated.getRecipe('babish-spaghetti-carbonara')).toBeDefined();
+      expect(migrated.getRecipe('weissman-crispy-orange-chicken')).toBeDefined();
+      expect(migrated.getRecipe('ba-miso-butter-mushroom-pasta')).toBeDefined();
+      expect(migrated.getRecipes().length).toBe(buildSeedRecipes('2026-12-07T00:00:00.000Z').length + 1);
+
+      // Deleting a seeded recipe after v2 migration should NOT be re-inserted on next startup
+      expect(migrated.deleteRecipe('babish-cacio-e-pepe')).toBe(true);
+      migrated.close();
+
+      const reopened = new MiseDb(dbPath);
+      expect(reopened.getRecipe('babish-cacio-e-pepe')).toBeNull();
+      reopened.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
