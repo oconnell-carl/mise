@@ -4,7 +4,6 @@ import {
   BookOpen,
   ShoppingBag,
   User,
-  Check,
   Store,
 } from 'lucide-react';
 import {
@@ -24,9 +23,9 @@ import { ProfileTab } from './components/ProfileTab.js';
 import { WeeklyPlanView } from './components/WeeklyPlanView.js';
 import { RecipesView } from './components/RecipesView.js';
 import { ImportRecipeSheet } from './components/ImportRecipeSheet.js';
+import { GroceryListView } from './components/GroceryListView.js';
 import {
   BottomSheet,
-  CurvedHeader,
   LimeButton,
   NoticeBanner,
 } from './components/ui/index.js';
@@ -450,102 +449,19 @@ export function App() {
 
             {/* SHOP TAB */}
             {tab === 'shop' && shopList && (
-              <div className="space-y-5">
-                <CurvedHeader>
-                  <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-white">
-                        <Store className="h-3 w-3 text-lime" />
-                        {selectedStore?.name}
-                      </div>
-                      <h1 className="text-2xl font-bold text-white sm:text-3xl">Grocery list</h1>
-                      <p className="text-xs text-white/75 tabular-nums">
-                        Week of {shopList.weekStart} · {shopList.checkedCount} / {shopList.totalCount} items in trolley
-                      </p>
-                    </div>
-
-                    <div className="text-right">
-                      <div className="text-[11px] font-semibold text-lime tabular-nums">
-                        {shopList.totalCount} items
-                      </div>
-                      <div className="text-3xl font-extrabold tabular-nums text-white">
-                        {formatEur(shopList.totalBasketCostEur)}
-                      </div>
-                      <div className="text-[11px] text-white/70 tabular-nums">
-                        Est. basket ({formatEur(shopList.mealProportionalCostEur)} used in meals)
-                      </div>
-                    </div>
-                  </div>
-                </CurvedHeader>
-
-                <div className="space-y-4">
-                  {AISLE_ORDER.map((aisle) => {
-                    const items = shopList.byAisle[aisle] ?? [];
-                    if (items.length === 0) return null;
-                    const checkedInAisle = items.filter((i) => i.checked).length;
-                    return (
-                      <section key={aisle} className="space-y-2">
-                        <div className="flex items-center justify-between px-1">
-                          <h2 className="text-sm font-bold text-forest">{aisle}</h2>
-                          <span className="text-xs font-semibold tabular-nums text-sage">
-                            {checkedInAisle}/{items.length}
-                          </span>
-                        </div>
-                        <ul className="overflow-hidden rounded-3xl border border-border-warm bg-surface shadow-[var(--shadow-card)] divide-y divide-border-warm/80">
-                          {items.map((item) => (
-                            <li key={item.key}>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleCheck(item.key, !item.checked)}
-                                className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-cream/70 ${
-                                  item.checked ? 'opacity-55' : ''
-                                }`}
-                              >
-                                <span
-                                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition ${
-                                    item.checked
-                                      ? 'border-forest bg-forest text-lime'
-                                      : 'border-border-warm bg-surface text-transparent'
-                                  }`}
-                                >
-                                  <Check className="h-3.5 w-3.5 stroke-[3]" />
-                                </span>
-                                {item.imageUrl && (
-                                  <img
-                                    src={item.imageUrl}
-                                    alt=""
-                                    className="h-10 w-10 shrink-0 rounded-xl border border-border-warm bg-white object-contain p-0.5"
-                                    loading="lazy"
-                                  />
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <div
-                                    className={`text-sm font-semibold ${
-                                      item.checked ? 'line-through text-sage' : 'text-forest'
-                                    }`}
-                                  >
-                                    {item.productName && item.priceSource === 'live'
-                                      ? item.productName
-                                      : item.name}
-                                  </div>
-                                  <div className="truncate text-[11px] text-sage">
-                                    {item.brand ? `${item.brand} · ` : ''}Need {item.displayQty} ·{' '}
-                                    {item.packsNeeded} pack{item.packsNeeded > 1 ? 's' : ''} ·{' '}
-                                    {item.sourceRecipes.join(', ')}
-                                  </div>
-                                </div>
-                                <div className="shrink-0 text-right text-sm font-bold tabular-nums text-forest">
-                                  {formatEur(item.estimatedCostEur)}
-                                </div>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </section>
-                    );
-                  })}
-                </div>
-              </div>
+              <GroceryListView
+                shopList={shopList}
+                stores={data.stores}
+                selectedStore={selectedStore}
+                selectedWeek={selectedWeek}
+                currentWeek={data.currentWeek}
+                plans={data.plans}
+                onBackToPlan={() => setTab('plan')}
+                onOpenStores={() => setTab('profile')}
+                onSelectStore={(storeId) => handleUpdateSettings({ selectedStoreId: storeId })}
+                onSelectWeek={(weekStart) => setSelectedWeek(weekStart)}
+                onToggleCheck={handleToggleCheck}
+              />
             )}
 
             {/* PROFILE & SETTINGS TAB */}
