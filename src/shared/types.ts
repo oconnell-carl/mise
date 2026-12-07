@@ -190,6 +190,7 @@ export interface Recipe {
   servings: number;
   prepMin: number;
   cookMin: number;
+  imageUrl?: string;
   sourceUrl?: string;
   isFavorite: boolean;
   dietaryTags: DietaryTag[];

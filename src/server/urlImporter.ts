@@ -112,6 +112,44 @@ export function isHttpUrl(raw?: string): boolean {
   }
 }
 
+const LOCAL_RECIPE_IMAGE_RE = /^\/api\/recipe-images\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/;
+
+/**
+ * Validates a recipe imageUrl: allows either bundled local `/api/recipe-images/<slug>.<ext>`
+ * paths or public http(s) URLs that do not target localhost, private/LAN/tailnet hosts, or blocked IPs.
+ */
+export function isSafeRecipeImageUrl(raw?: string, allowLocalAsset = true): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (allowLocalAsset && LOCAL_RECIPE_IMAGE_RE.test(trimmed)) {
+    return true;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.ts.net')
+  ) {
+    return false;
+  }
+  const ipVer = net.isIP(host);
+  if ((ipVer === 4 || ipVer === 6) && isBlockedIp(host)) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Fetch a validated public URL with:
  * - pinned DNS lookup (prevents DNS rebinding / TOCTOU)
@@ -523,6 +561,35 @@ function stripHtml(s: string): string {
     .replace(/\s+/g, ' ');
 }
 
+export function extractRecipeImageUrl(raw: unknown, baseUrl: string): string | undefined {
+  const resolveCandidate = (candidate: unknown): string | undefined => {
+    if (typeof candidate === 'string') {
+      const trimmed = candidate.trim();
+      if (!trimmed) return undefined;
+      try {
+        const resolved = new URL(trimmed, baseUrl).toString();
+        return isSafeRecipeImageUrl(resolved, false) ? resolved : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      const obj = candidate as Record<string, unknown>;
+      return resolveCandidate(obj.url) ?? resolveCandidate(obj.contentUrl);
+    }
+    return undefined;
+  };
+
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const url = resolveCandidate(item);
+      if (url) return url;
+    }
+    return undefined;
+  }
+  return resolveCandidate(raw);
+}
+
 export function parseRecipeFromHtml(
   html: string,
   sourceUrl: string,
@@ -601,6 +668,7 @@ export function parseRecipeFromHtml(
     prepMin,
     cookMin,
     sourceUrl,
+    imageUrl: extractRecipeImageUrl(ld.image, sourceUrl),
     isFavorite: false,
     dietaryTags: [],
     appliances: ['hob'],
