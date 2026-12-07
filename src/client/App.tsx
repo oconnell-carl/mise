@@ -4,10 +4,6 @@ import {
   BookOpen,
   ShoppingBag,
   User,
-  Heart,
-  Link2,
-  Plus,
-  Search,
   Check,
   Store,
 } from 'lucide-react';
@@ -26,12 +22,13 @@ import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
 import { ProfileTab } from './components/ProfileTab.js';
 import { WeeklyPlanView } from './components/WeeklyPlanView.js';
+import { RecipesView } from './components/RecipesView.js';
+import { ImportRecipeSheet } from './components/ImportRecipeSheet.js';
 import {
   BottomSheet,
   CurvedHeader,
   LimeButton,
   NoticeBanner,
-  TagPill,
 } from './components/ui/index.js';
 
 type Tab = 'plan' | 'recipes' | 'shop' | 'profile';
@@ -50,11 +47,10 @@ export function App() {
   // Shopping list state
   const [shopList, setShopList] = useState<ShoppingListSummary | null>(null);
 
-  // Recipes tab filters & modals
-  const [recipeSearch, setRecipeSearch] = useState('');
-  const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [importUrl, setImportUrl] = useState('');
+  // Recipes tab modals
   const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [showImportSheet, setShowImportSheet] = useState(false);
   const [showNewRecipe, setShowNewRecipe] = useState(false);
 
   // Swap modal state
@@ -176,20 +172,20 @@ export function App() {
     await loadAll(selectedWeek);
   };
 
-  const handleImportUrl = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!importUrl.trim()) return;
+  const handleImportUrl = async (url: string) => {
+    if (!url.trim()) return;
     setImporting(true);
+    setImportError(null);
     setError(null);
     setNotice(null);
     try {
-      const res = await api.importRecipeUrl(importUrl.trim());
-      setImportUrl('');
+      const res = await api.importRecipeUrl(url.trim());
+      setShowImportSheet(false);
       setNotice(`Imported "${res.recipe.title}" with Cooking for Engineers table ready.`);
       await loadAll(selectedWeek);
       setSelectedRecipeId(res.recipe.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Import failed.');
+      setImportError(err instanceof Error ? err.message : 'Import failed.');
     } finally {
       setImporting(false);
     }
@@ -318,15 +314,6 @@ export function App() {
 
   const selectedRecipe = selectedRecipeId ? recipesById.get(selectedRecipeId) ?? null : null;
 
-  const filteredRecipes = data.recipes.filter((r) => {
-    if (onlyFavorites && !r.isFavorite) return false;
-    if (recipeSearch.trim()) {
-      const q = recipeSearch.toLowerCase();
-      return r.title.toLowerCase().includes(q) || r.description.toLowerCase().includes(q);
-    }
-    return true;
-  });
-
   const navItems: ReadonlyArray<{
     key: Tab;
     label: string;
@@ -446,128 +433,19 @@ export function App() {
 
             {/* RECIPES TAB */}
             {tab === 'recipes' && (
-              <div className="space-y-5">
-                <CurvedHeader className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-lime">
-                        Recipe Library
-                      </div>
-                      <h1 className="text-2xl font-bold text-white sm:text-3xl">
-                        {data.recipes.length} Recipes
-                      </h1>
-                    </div>
-                    <LimeButton size="sm" onClick={() => setShowNewRecipe(true)}>
-                      <Plus className="h-4 w-4" />
-                      New Recipe
-                    </LimeButton>
-                  </div>
-
-                  {/* Import URL Bar */}
-                  <form onSubmit={handleImportUrl} className="flex flex-col gap-2 sm:flex-row">
-                    <div className="relative flex-1">
-                      <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
-                      <input
-                        type="url"
-                        value={importUrl}
-                        onChange={(e) => setImportUrl(e.target.value)}
-                        placeholder="Paste any public recipe URL to import & build Engineers Table…"
-                        className="w-full rounded-full border border-white/15 bg-white/10 py-2.5 pl-10 pr-4 text-xs text-white placeholder:text-white/60 focus:border-lime focus:bg-white/15 focus:outline-none"
-                      />
-                    </div>
-                    <LimeButton type="submit" size="sm" disabled={importing} className="shrink-0">
-                      {importing ? 'Importing…' : 'Import URL'}
-                    </LimeButton>
-                  </form>
-                </CurvedHeader>
-
-                {/* Search & Favourite Filter */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative min-w-[200px] flex-1">
-                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sage-light" />
-                    <input
-                      value={recipeSearch}
-                      onChange={(e) => setRecipeSearch(e.target.value)}
-                      placeholder="Search recipes…"
-                      className="w-full rounded-full border border-border-warm bg-surface py-2.5 pl-10 pr-4 text-xs text-forest shadow-xs placeholder:text-sage-light focus:border-forest focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOnlyFavorites((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-xs font-semibold transition ${
-                      onlyFavorites
-                        ? 'border-forest bg-forest text-white shadow-xs'
-                        : 'border-border-warm bg-surface text-forest hover:bg-mist'
-                    }`}
-                  >
-                    <Heart className={`h-3.5 w-3.5 ${onlyFavorites ? 'fill-lime text-lime' : ''}`} />
-                    Favourites
-                  </button>
-                </div>
-
-                {/* Recipe Cards */}
-                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredRecipes.map((r) => {
-                    const m = data.metricsByRecipeId[r.id];
-                    return (
-                      <article
-                        key={r.id}
-                        className="flex flex-col justify-between rounded-3xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-card)] transition hover:border-forest/25"
-                      >
-                        <div className="space-y-2.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex flex-wrap gap-1.5">
-                              {r.dietaryTags.slice(0, 2).map((tag) => (
-                                <TagPill key={tag} variant="lime">
-                                  {tag}
-                                </TagPill>
-                              ))}
-                            </div>
-                            <button
-                              type="button"
-                              aria-label={r.isFavorite ? 'Remove from favourites' : 'Save to favourites'}
-                              onClick={async () => {
-                                await api.toggleFavorite(r.id);
-                                await loadAll(selectedWeek);
-                              }}
-                              className="shrink-0 rounded-full p-1.5 text-sage transition hover:bg-danger-soft hover:text-danger"
-                            >
-                              <Heart
-                                className={`h-4 w-4 ${r.isFavorite ? 'fill-danger text-danger' : ''}`}
-                              />
-                            </button>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setSelectedRecipeId(r.id)}
-                            className="block text-left text-base font-bold leading-snug text-forest hover:text-forest-soft"
-                          >
-                            {r.title}
-                          </button>
-
-                          <p className="line-clamp-2 text-xs text-sage">{r.description}</p>
-                        </div>
-
-                        {m && (
-                          <div className="mt-4 flex items-center justify-between border-t border-border-warm pt-3 text-xs tabular-nums">
-                            <span className="font-bold text-forest">
-                              {formatEur(m.totalCostEur)}{' '}
-                              <span className="font-medium text-sage">
-                                ({formatEur(m.costPerServingEur)} pp)
-                              </span>
-                            </span>
-                            <span className="font-medium text-sage">
-                              {m.nutritionPerServing.kcal} kcal · {m.nutritionPerServing.proteinG}g P
-                            </span>
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              </div>
+              <RecipesView
+                recipes={data.recipes}
+                metricsByRecipeId={data.metricsByRecipeId}
+                onSelectRecipe={(id) => setSelectedRecipeId(id)}
+                onToggleFavorite={async (id) => {
+                  await api.toggleFavorite(id);
+                  await loadAll(selectedWeek);
+                }}
+                onOpenImportSheet={() => {
+                  setImportError(null);
+                  setShowImportSheet(true);
+                }}
+              />
             )}
 
             {/* SHOP TAB */}
@@ -823,6 +701,19 @@ export function App() {
             )}
           </div>
         </BottomSheet>
+      )}
+
+      {showImportSheet && (
+        <ImportRecipeSheet
+          importing={importing}
+          error={importError}
+          onImport={handleImportUrl}
+          onOpenManual={() => {
+            setShowImportSheet(false);
+            setShowNewRecipe(true);
+          }}
+          onClose={() => setShowImportSheet(false)}
+        />
       )}
 
       {showNewRecipe && (
