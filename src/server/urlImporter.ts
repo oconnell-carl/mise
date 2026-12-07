@@ -112,6 +112,44 @@ export function isHttpUrl(raw?: string): boolean {
   }
 }
 
+const LOCAL_RECIPE_IMAGE_RE = /^\/api\/recipe-images\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/;
+
+/**
+ * Validates a recipe imageUrl: allows either bundled local `/api/recipe-images/<slug>.<ext>`
+ * paths or public http(s) URLs that do not target localhost, private/LAN/tailnet hosts, or blocked IPs.
+ */
+export function isSafeRecipeImageUrl(raw?: string, allowLocalAsset = true): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (allowLocalAsset && LOCAL_RECIPE_IMAGE_RE.test(trimmed)) {
+    return true;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.ts.net')
+  ) {
+    return false;
+  }
+  const ipVer = net.isIP(host);
+  if ((ipVer === 4 || ipVer === 6) && isBlockedIp(host)) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Fetch a validated public URL with:
  * - pinned DNS lookup (prevents DNS rebinding / TOCTOU)
@@ -530,7 +568,7 @@ export function extractRecipeImageUrl(raw: unknown, baseUrl: string): string | u
       if (!trimmed) return undefined;
       try {
         const resolved = new URL(trimmed, baseUrl).toString();
-        return isHttpUrl(resolved) ? resolved : undefined;
+        return isSafeRecipeImageUrl(resolved, false) ? resolved : undefined;
       } catch {
         return undefined;
       }

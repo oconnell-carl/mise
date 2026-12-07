@@ -178,20 +178,20 @@ export function buildSeedStorePrices(nowIso: string): StorePrice[] {
 }
 
 export const SEED_RECIPE_IMAGES: Record<string, string> = {
-  'tuscan-chicken-pasta': 'https://images.unsplash.com/photo-1608219992759-8d74ed8d76eb?auto=format&fit=crop&w=400&h=400&q=80',
-  'red-lentil-dahl': 'https://images.unsplash.com/photo-1789991894901-440c1f00edb3?auto=format&fit=crop&w=400&h=400&q=80',
-  'honey-soy-salmon-bowls': 'https://images.unsplash.com/photo-1638502182261-7be714a565ce?auto=format&fit=crop&w=400&h=400&q=80',
-  'crispy-halloumi-fajitas': 'https://images.unsplash.com/photo-1625166913168-9135c6ffddcb?auto=format&fit=crop&w=400&h=400&q=80',
-  'beef-bolognese': 'https://images.unsplash.com/photo-1622973536968-3ead9e780960?auto=format&fit=crop&w=400&h=400&q=80',
-  'smoky-chickpea-chorizo-stew': 'https://images.unsplash.com/photo-1516714435131-44d6b64dc6a2?auto=format&fit=crop&w=400&h=400&q=80',
-  'black-bean-sweet-potato-chilli': 'https://images.unsplash.com/photo-1591266798549-32fa7cd32f45?auto=format&fit=crop&w=400&h=400&q=80',
-  'crispy-tofu-peanut-noodles': 'https://images.unsplash.com/photo-1637806930600-37fa8892069d?auto=format&fit=crop&w=400&h=400&q=80',
-  'lemon-herb-cod-potatoes': 'https://images.unsplash.com/photo-1764150673466-da28d5d5ad5d?auto=format&fit=crop&w=400&h=400&q=80',
-  'turkey-burrito-bowls': 'https://images.unsplash.com/photo-1668665771757-4d42737d295a?auto=format&fit=crop&w=400&h=400&q=80',
-  'chicken-thigh-traybake': 'https://images.unsplash.com/photo-1772693471187-6e7d364f99ee?auto=format&fit=crop&w=400&h=400&q=80',
-  'mushroom-egg-fried-rice': 'https://images.unsplash.com/photo-1602881916963-5daf2d97c06e?auto=format&fit=crop&w=400&h=400&q=80',
-  'shakshuka-pitta': 'https://images.unsplash.com/photo-1590412200988-a436970781fa?auto=format&fit=crop&w=400&h=400&q=80',
-  'chickpea-spinach-curry': 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?auto=format&fit=crop&w=400&h=400&q=80',
+  'tuscan-chicken-pasta': '/api/recipe-images/tuscan-chicken-pasta.jpg',
+  'red-lentil-dahl': '/api/recipe-images/red-lentil-dahl.jpg',
+  'honey-soy-salmon-bowls': '/api/recipe-images/honey-soy-salmon-bowls.jpg',
+  'crispy-halloumi-fajitas': '/api/recipe-images/crispy-halloumi-fajitas.jpg',
+  'beef-bolognese': '/api/recipe-images/beef-bolognese.jpg',
+  'smoky-chickpea-chorizo-stew': '/api/recipe-images/smoky-chickpea-chorizo-stew.jpg',
+  'black-bean-sweet-potato-chilli': '/api/recipe-images/black-bean-sweet-potato-chilli.jpg',
+  'crispy-tofu-peanut-noodles': '/api/recipe-images/crispy-tofu-peanut-noodles.jpg',
+  'lemon-herb-cod-potatoes': '/api/recipe-images/lemon-herb-cod-potatoes.jpg',
+  'turkey-burrito-bowls': '/api/recipe-images/turkey-burrito-bowls.jpg',
+  'chicken-thigh-traybake': '/api/recipe-images/chicken-thigh-traybake.jpg',
+  'mushroom-egg-fried-rice': '/api/recipe-images/mushroom-egg-fried-rice.jpg',
+  'shakshuka-pitta': '/api/recipe-images/shakshuka-pitta.jpg',
+  'chickpea-spinach-curry': '/api/recipe-images/chickpea-spinach-curry.jpg',
 };
 
 export function buildSeedRecipes(nowIso: string): Recipe[] {

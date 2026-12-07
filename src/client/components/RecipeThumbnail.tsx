@@ -44,6 +44,7 @@ export function RecipeThumbnail({ recipe, className = 'h-[88px] w-[88px] rounded
           src={recipe.imageUrl}
           alt={recipe.title}
           loading="lazy"
+          referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
           className="h-full w-full object-cover"
         />

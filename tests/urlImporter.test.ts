@@ -120,6 +120,18 @@ describe('urlImporter SSRF & parsing', () => {
     expect(
       extractRecipeImageUrl('javascript:alert(1)', 'https://example.com/r')
     ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('http://127.0.0.1:8123/secret.png', 'https://example.com/r')
+    ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('http://192.168.1.1/action', 'https://example.com/r')
+    ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('https://home-server.tailf370b4.ts.net/img.jpg', 'https://example.com/r')
+    ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('http://localhost:3847/api/health', 'https://example.com/r')
+    ).toBeUndefined();
 
     const html = `
       <html><head>

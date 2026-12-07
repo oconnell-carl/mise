@@ -111,20 +111,29 @@ export class MiseDb {
   private seedIfEmpty() {
     const countRow = this.db.prepare('SELECT COUNT(*) as c FROM ingredients').get() as { c: number };
     if (countRow.c > 0) {
-      // Idempotently backfill imageUrl on previously seeded recipes that lack one
-      const updateStmt = this.db.prepare('UPDATE recipes SET data_json = ? WHERE id = ?');
-      const existingRows = this.db.prepare('SELECT id, data_json FROM recipes').all() as Array<{
-        id: string;
-        data_json: string;
-      }>;
-      for (const row of existingRows) {
-        const seedImg = SEED_RECIPE_IMAGES[row.id];
-        if (!seedImg) continue;
-        const parsed = JSON.parse(row.data_json) as Recipe;
-        if (!parsed.imageUrl) {
-          parsed.imageUrl = seedImg;
-          updateStmt.run(JSON.stringify(parsed), row.id);
+      // One-time migration (PRAGMA user_version < 1): backfill bundled local imageUrl on
+      // previously seeded recipes without overwriting user edits or future intentional clears.
+      const verRow = this.db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined;
+      if ((verRow?.user_version ?? 0) < 1) {
+        const updateStmt = this.db.prepare('UPDATE recipes SET data_json = ? WHERE id = ?');
+        const existingRows = this.db.prepare('SELECT id, data_json FROM recipes').all() as Array<{
+          id: string;
+          data_json: string;
+        }>;
+        for (const row of existingRows) {
+          if (!Object.hasOwn(SEED_RECIPE_IMAGES, row.id)) continue;
+          const seedImg = SEED_RECIPE_IMAGES[row.id]!;
+          try {
+            const parsed = JSON.parse(row.data_json) as Recipe;
+            if (!parsed.imageUrl) {
+              parsed.imageUrl = seedImg;
+              updateStmt.run(JSON.stringify(parsed), row.id);
+            }
+          } catch {
+            // Skip malformed row rather than aborting startup
+          }
         }
+        this.db.exec('PRAGMA user_version = 1');
       }
       return;
     }
@@ -174,6 +183,7 @@ export class MiseDb {
     this.db
       .prepare('INSERT OR IGNORE INTO settings (id, data_json) VALUES (1, ?)')
       .run(JSON.stringify(DEFAULT_SETTINGS));
+    this.db.exec('PRAGMA user_version = 1');
   }
 
   getIngredients(): IngredientCatalogItem[] {

@@ -405,7 +405,7 @@ export function App() {
           <div
             className={
               isLightPlanView
-                ? 'mx-auto mt-3 flex max-w-2xl items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 mx-4 sm:mx-auto'
+                ? 'mx-4 mt-3 flex max-w-2xl items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 sm:mx-auto'
                 : 'flex items-start gap-2.5 rounded-xl border border-red-800/70 bg-red-950/50 p-3.5 text-xs text-red-200'
             }
           >
