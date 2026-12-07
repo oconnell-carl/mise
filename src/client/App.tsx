@@ -10,6 +10,7 @@ import {
   AISLE_ORDER,
   type HouseholdSettings,
   type IngredientCatalogItem,
+  type Recipe,
   type RecipeStep,
   type ShoppingListSummary,
   type StoreId,
@@ -23,6 +24,7 @@ import { NewRecipeModal } from './components/NewRecipeModal.js';
 import { ProfileTab } from './components/ProfileTab.js';
 import { WeeklyPlanView } from './components/WeeklyPlanView.js';
 import { RecipesView } from './components/RecipesView.js';
+import { AddToWeekSheet } from './components/AddToWeekSheet.js';
 import { ImportRecipeSheet } from './components/ImportRecipeSheet.js';
 import { GroceryListView } from './components/GroceryListView.js';
 import { OnboardingFlow } from './components/OnboardingFlow.js';
@@ -59,6 +61,11 @@ export function App() {
   const [swapDayIndex, setSwapDayIndex] = useState<number | null>(null);
   const [swapCandidates, setSwapCandidates] = useState<EligibleRecipe[]>([]);
   const [regeneratingPlan, setRegeneratingPlan] = useState(false);
+
+  // Add-to-week day-picker sheet state (from RecipesView / RecipeDetail)
+  const [addToWeekRecipe, setAddToWeekRecipe] = useState<Recipe | null>(null);
+  const [addingToWeekDay, setAddingToWeekDay] = useState<number | null>(null);
+  const [addToWeekError, setAddToWeekError] = useState<string | null>(null);
 
   // Store refresh & product picker state
   const [refreshingStore, setRefreshingStore] = useState(false);
@@ -165,6 +172,33 @@ export function App() {
       await loadAll(selectedWeek);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Swap failed.');
+    }
+  };
+
+  const handleOpenAddToWeek = (recipe: Recipe) => {
+    setAddToWeekError(null);
+    setAddingToWeekDay(null);
+    setAddToWeekRecipe(recipe);
+  };
+
+  const handleConfirmAddToWeek = async (dayIndex: number) => {
+    if (!addToWeekRecipe || !selectedWeek) return;
+    setAddingToWeekDay(dayIndex);
+    setAddToWeekError(null);
+    try {
+      await api.swapDay(selectedWeek, dayIndex, addToWeekRecipe.id);
+      const addedTitle = addToWeekRecipe.title;
+      setAddToWeekRecipe(null);
+      setNotice(`Added "${addedTitle}" to ${DAY_NAMES[dayIndex]}'s dinner.`);
+      await loadAll(selectedWeek);
+    } catch (err) {
+      setAddToWeekError(
+        err instanceof Error
+          ? err.message
+          : 'Could not add recipe to that day. Check your budget cap and dietary filters.'
+      );
+    } finally {
+      setAddingToWeekDay(null);
     }
   };
 
@@ -440,6 +474,7 @@ export function App() {
               await api.updateRecipe(id, { steps });
               await loadAll(selectedWeek);
             }}
+            onAddToWeek={handleOpenAddToWeek}
           />
         ) : (
           <>
@@ -478,6 +513,7 @@ export function App() {
                   await api.toggleFavorite(id);
                   await loadAll(selectedWeek);
                 }}
+                onAddToWeek={handleOpenAddToWeek}
                 onOpenImportSheet={() => {
                   setImportError(null);
                   setShowImportSheet(true);
@@ -556,6 +592,25 @@ export function App() {
           );
         })}
       </nav>
+
+      {/* Add-to-Week Day-Picker Bottom Sheet */}
+      {addToWeekRecipe && (
+        <AddToWeekSheet
+          recipe={addToWeekRecipe}
+          recipeMetrics={data.metricsByRecipeId[addToWeekRecipe.id]}
+          plan={currentPlan}
+          recipesById={recipesById}
+          submittingDay={addingToWeekDay}
+          generatingPlan={regeneratingPlan}
+          error={addToWeekError}
+          onPickDay={handleConfirmAddToWeek}
+          onGeneratePlan={handleGeneratePlan}
+          onClose={() => {
+            setAddToWeekRecipe(null);
+            setAddToWeekError(null);
+          }}
+        />
+      )}
 
       {/* Swap Meal Bottom Sheet */}
       {swapDayIndex !== null && (

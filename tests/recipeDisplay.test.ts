@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeMacroSegments,
+  extractCuisines,
   filterRecipes,
+  formatChefAttribution,
   getIngredientEmoji,
+  queryRecipes,
   safeExternalUrl,
 } from '../src/client/recipeDisplay.js';
+import type { Recipe, RecipeMetrics } from '../src/shared/types.js';
 import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS } from '../src/server/seedData.js';
 import { calculateRecipeMetrics, priceKey } from '../src/shared/calculations.js';
 import { buildCfeTable } from '../src/shared/cfe.js';
@@ -96,5 +100,195 @@ describe('recipeDisplay helpers', () => {
       );
       expect(cfeById.get(ing.id)?.scaledQtyDisplay).toBe(expectedDisplay);
     }
+  });
+});
+
+describe('recipe discovery filtering & sorting', () => {
+  const baseSeed = buildSeedRecipes('2026-01-01T00:00:00.000Z');
+  const template = baseSeed[0]!;
+
+  function makeRecipe(overrides: Partial<Recipe> & { id: string; title: string }): Recipe {
+    return {
+      ...template,
+      description: 'Test recipe',
+      prepMin: 10,
+      cookMin: 20,
+      isFavorite: false,
+      sourceUrl: undefined,
+      cuisine: undefined,
+      inspiredBy: undefined,
+      dietaryTags: [],
+      ...overrides,
+    };
+  }
+
+  function makeMetrics(
+    costPerServingEur: number,
+    kcal: number,
+    proteinG: number
+  ): RecipeMetrics {
+    return {
+      servings: 2,
+      totalCostEur: costPerServingEur * 2,
+      costPerServingEur,
+      nutritionTotal: { kcal: kcal * 2, proteinG: proteinG * 2, carbsG: 80, fatG: 30, fiberG: 12 },
+      nutritionPerServing: { kcal, proteinG, carbsG: 40, fatG: 15, fiberG: 6 },
+      allergens: [],
+      missingPriceIngredientIds: [],
+    };
+  }
+
+  const catalog: Recipe[] = [
+    makeRecipe({
+      id: 'r-babish',
+      title: 'Aglio e Olio',
+      cuisine: 'Italian',
+      inspiredBy: 'Binging with Babish',
+      prepMin: 5,
+      cookMin: 15,
+      dietaryTags: ['vegetarian', 'budget'],
+    }),
+    makeRecipe({
+      id: 'r-weissman',
+      title: 'But Better Chicken Katsu Curry',
+      cuisine: 'Japanese',
+      inspiredBy: 'Joshua Weissman',
+      prepMin: 20,
+      cookMin: 25,
+      isFavorite: true,
+      dietaryTags: ['high-protein'],
+    }),
+    makeRecipe({
+      id: 'r-ba',
+      title: 'Crispy Chickpea Shawarma Bowls',
+      cuisine: 'Middle Eastern',
+      inspiredBy: 'Bon Appetit',
+      prepMin: 10,
+      cookMin: 20,
+      dietaryTags: ['vegan'],
+    }),
+    makeRecipe({
+      id: 'r-imported',
+      title: 'Imported Weeknight Tacos',
+      cuisine: 'Mexican',
+      sourceUrl: 'https://example.com/tacos',
+      prepMin: 0,
+      cookMin: 0,
+      dietaryTags: [],
+    }),
+    makeRecipe({
+      id: 'r-plain',
+      title: 'Simple Roast Salmon',
+      prepMin: 10,
+      cookMin: 18,
+      dietaryTags: ['pescatarian'],
+    }),
+  ];
+
+  const metrics: Record<string, RecipeMetrics> = {
+    'r-babish': makeMetrics(1.8, 520, 16),
+    'r-weissman': makeMetrics(3.4, 780, 48),
+    'r-ba': makeMetrics(2.2, 460, 19),
+    'r-plain': makeMetrics(4.1, 610, 38),
+    // r-imported intentionally omits metrics to test missing-metrics fallback
+  };
+
+  it('filters by Chef Collections including accent-insensitive Bon Appétit and missing metadata', () => {
+    expect(queryRecipes(catalog, { collection: 'all' }).map((r) => r.id)).toHaveLength(5);
+    expect(queryRecipes(catalog, { collection: 'babish' }).map((r) => r.id)).toEqual(['r-babish']);
+    expect(queryRecipes(catalog, { collection: 'weissman' }).map((r) => r.id)).toEqual(['r-weissman']);
+    expect(queryRecipes(catalog, { collection: 'bon-appetit' }).map((r) => r.id)).toEqual(['r-ba']);
+    expect(queryRecipes(catalog, { collection: 'favorites' }).map((r) => r.id)).toEqual(['r-weissman']);
+    expect(queryRecipes(catalog, { collection: 'imported' }).map((r) => r.id)).toEqual(['r-imported']);
+  });
+
+  it('applies quick filters individually and in combination (AND)', () => {
+    expect(queryRecipes(catalog, { quickFilters: ['quick-30'] }, metrics).map((r) => r.id)).toEqual([
+      'r-babish',
+      'r-ba',
+      'r-plain',
+    ]);
+
+    // High protein matches both explicit tag (r-weissman) and >= 30g metric (r-plain)
+    expect(
+      queryRecipes(catalog, { quickFilters: ['high-protein'] }, metrics).map((r) => r.id)
+    ).toEqual(['r-weissman', 'r-plain']);
+
+    // Veg matches both vegetarian and vegan
+    expect(queryRecipes(catalog, { quickFilters: ['veg'] }, metrics).map((r) => r.id)).toEqual([
+      'r-babish',
+      'r-ba',
+    ]);
+
+    // Budget matches explicit tag (r-babish) and <= €2.50 pp metric (r-ba)
+    expect(queryRecipes(catalog, { quickFilters: ['budget'] }, metrics).map((r) => r.id)).toEqual([
+      'r-babish',
+      'r-ba',
+    ]);
+
+    // Combined: quick-30 + high-protein -> only r-plain (28 min, 38g P)
+    expect(
+      queryRecipes(catalog, { quickFilters: ['quick-30', 'high-protein'] }, metrics).map((r) => r.id)
+    ).toEqual(['r-plain']);
+  });
+
+  it('extracts sorted unique cuisines and filters by cuisine and chef search terms', () => {
+    expect(extractCuisines(catalog)).toEqual(['Italian', 'Japanese', 'Mexican', 'Middle Eastern']);
+    expect(extractCuisines([catalog[4]!])).toEqual([]);
+
+    expect(queryRecipes(catalog, { cuisine: 'Japanese' }).map((r) => r.id)).toEqual(['r-weissman']);
+    expect(queryRecipes(catalog, { searchQuery: 'babish' }).map((r) => r.id)).toEqual(['r-babish']);
+    expect(queryRecipes(catalog, { searchQuery: 'middle eastern' }).map((r) => r.id)).toEqual(['r-ba']);
+  });
+
+  it('sorts recipes by Featured, Cheapest pp, Fastest, Highest Protein, and Lowest kcal', () => {
+    expect(queryRecipes(catalog, { sortBy: 'featured' }, metrics).map((r) => r.id)).toEqual([
+      'r-babish',
+      'r-weissman',
+      'r-ba',
+      'r-imported',
+      'r-plain',
+    ]);
+
+    // Missing metrics (r-imported) sort last
+    expect(queryRecipes(catalog, { sortBy: 'cheapest' }, metrics).map((r) => r.id)).toEqual([
+      'r-babish',
+      'r-ba',
+      'r-weissman',
+      'r-plain',
+      'r-imported',
+    ]);
+
+    // 0-min unknown time (r-imported) sorts last for Fastest
+    expect(queryRecipes(catalog, { sortBy: 'fastest' }, metrics).map((r) => r.id)).toEqual([
+      'r-babish',
+      'r-plain',
+      'r-ba',
+      'r-weissman',
+      'r-imported',
+    ]);
+
+    expect(queryRecipes(catalog, { sortBy: 'highest-protein' }, metrics).map((r) => r.id)).toEqual([
+      'r-weissman',
+      'r-plain',
+      'r-ba',
+      'r-babish',
+      'r-imported',
+    ]);
+
+    expect(queryRecipes(catalog, { sortBy: 'lowest-kcal' }, metrics).map((r) => r.id)).toEqual([
+      'r-ba',
+      'r-babish',
+      'r-plain',
+      'r-weissman',
+      'r-imported',
+    ]);
+  });
+
+  it('formats chef attribution badges cleanly without double prefixing', () => {
+    expect(formatChefAttribution('Joshua Weissman')).toBe('Inspired by Joshua Weissman');
+    expect(formatChefAttribution('Inspired by Bon Appétit')).toBe('Inspired by Bon Appétit');
+    expect(formatChefAttribution('  ')).toBeNull();
+    expect(formatChefAttribution(undefined)).toBeNull();
   });
 });
