@@ -114,10 +114,12 @@ export class MiseDb {
   private seedIfEmpty() {
     const countRow = this.db.prepare('SELECT COUNT(*) as c FROM ingredients').get() as { c: number };
     if (countRow.c > 0) {
+      const verRow = this.db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined;
+      let userVersion = verRow?.user_version ?? 0;
+
       // One-time migration (PRAGMA user_version < 1): backfill bundled local imageUrl on
       // previously seeded recipes without overwriting user edits or future intentional clears.
-      const verRow = this.db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined;
-      if ((verRow?.user_version ?? 0) < 1) {
+      if (userVersion < 1) {
         const updateStmt = this.db.prepare('UPDATE recipes SET data_json = ? WHERE id = ?');
         const existingRows = this.db.prepare('SELECT id, data_json FROM recipes').all() as Array<{
           id: string;
@@ -137,6 +139,92 @@ export class MiseDb {
           }
         }
         this.db.exec('PRAGMA user_version = 1');
+        userVersion = 1;
+      }
+
+      // One-time migration (PRAGMA user_version < 2): insert missing expanded seed ingredients,
+      // missing store prices (never overwriting live-synced or user-edited prices), and missing
+      // seeded recipes (never overwriting user edits or custom/imported recipes), plus backfill
+      // cuisine/inspiredBy metadata on existing seeded recipes.
+      if (userVersion < 2) {
+        const nowIso = new Date().toISOString();
+        this.db.exec('BEGIN');
+        try {
+          const insertIng = this.db.prepare(`
+            INSERT OR IGNORE INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const ing of SEED_INGREDIENTS) {
+            insertIng.run(
+              ing.id,
+              ing.name,
+              ing.aisle,
+              ing.baseUnit,
+              ing.gramsPerPiece,
+              JSON.stringify(ing.nutritionPer100),
+              JSON.stringify(ing.allergens)
+            );
+          }
+
+          const insertPrice = this.db.prepare(`
+            INSERT OR IGNORE INTO store_prices (store_id, ingredient_id, pack_size, pack_unit, price_eur, product_name, product_url, source, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const p of buildSeedStorePrices(nowIso)) {
+            insertPrice.run(
+              p.storeId,
+              p.ingredientId,
+              p.packSize,
+              p.packUnit,
+              p.priceEur,
+              p.productName,
+              p.productUrl ?? null,
+              p.source,
+              p.updatedAt
+            );
+          }
+
+          const selectRecipe = this.db.prepare('SELECT data_json FROM recipes WHERE id = ?');
+          const insertRecipe = this.db.prepare(`
+            INSERT OR IGNORE INTO recipes (id, data_json, updated_at) VALUES (?, ?, ?)
+          `);
+          const updateRecipeJson = this.db.prepare('UPDATE recipes SET data_json = ? WHERE id = ?');
+
+          for (const seedRecipe of buildSeedRecipes(nowIso)) {
+            const existing = selectRecipe.get(seedRecipe.id) as { data_json: string } | undefined;
+            if (!existing) {
+              insertRecipe.run(seedRecipe.id, JSON.stringify(seedRecipe), seedRecipe.updatedAt);
+              continue;
+            }
+            try {
+              const parsed = JSON.parse(existing.data_json) as Recipe;
+              let changed = false;
+              if (!parsed.cuisine && seedRecipe.cuisine) {
+                parsed.cuisine = seedRecipe.cuisine;
+                changed = true;
+              }
+              if (!parsed.inspiredBy && seedRecipe.inspiredBy) {
+                parsed.inspiredBy = seedRecipe.inspiredBy;
+                changed = true;
+              }
+              if (!parsed.imageUrl && seedRecipe.imageUrl) {
+                parsed.imageUrl = seedRecipe.imageUrl;
+                changed = true;
+              }
+              if (changed) {
+                updateRecipeJson.run(JSON.stringify(parsed), seedRecipe.id);
+              }
+            } catch {
+              // Skip malformed row rather than aborting startup
+            }
+          }
+
+          this.db.exec('PRAGMA user_version = 2');
+          this.db.exec('COMMIT');
+        } catch (err) {
+          this.db.exec('ROLLBACK');
+          throw err;
+        }
       }
       return;
     }
@@ -186,7 +274,7 @@ export class MiseDb {
     this.db
       .prepare('INSERT OR IGNORE INTO settings (id, data_json) VALUES (1, ?)')
       .run(JSON.stringify(DEFAULT_SETTINGS));
-    this.db.exec('PRAGMA user_version = 1');
+    this.db.exec('PRAGMA user_version = 2');
   }
 
   getIngredients(): IngredientCatalogItem[] {
