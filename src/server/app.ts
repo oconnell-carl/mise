@@ -12,6 +12,7 @@ import {
   type DietaryTag,
   type HouseholdSettings,
   type MealPlan,
+  type MealPlanDay,
   type NutritionTargets,
   type Recipe,
   type StoreId,
@@ -23,6 +24,7 @@ import {
   priceKey,
 } from '../shared/calculations.js';
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
+import { round2 } from '../shared/units.js';
 import { MiseDb } from './db.js';
 import { importRecipeFromUrl, isHttpUrl, isSafeRecipeImageUrl } from './urlImporter.js';
 import {
@@ -375,6 +377,146 @@ export function createApp(db: MiseDb) {
     };
     db.saveMealPlan(plan);
     res.json({ plan, totalCostEur: result.totalCostEur, remainingBudgetEur: result.remainingBudgetEur });
+  });
+
+  app.put('/api/plans/:weekStart', (req, res) => {
+    const weekStart = req.params.weekStart;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
+      res.status(400).json({ error: 'Invalid weekStart format. Expected YYYY-MM-DD.' });
+      return;
+    }
+
+    const rawDays = req.body?.days;
+    if (!Array.isArray(rawDays) || rawDays.length !== 7) {
+      res.status(400).json({ error: 'A weekly meal plan must contain exactly 7 days (dayIndex 0–6).' });
+      return;
+    }
+
+    const settings = db.getSettings();
+    const { catalogMap, priceMap } = buildMaps();
+    const recipesById = new Map(db.getRecipes().map((r) => [r.id, r]));
+    const blockedAllergens = new Set(settings.blockedAllergens);
+    const availableAppliances = new Set(settings.availableAppliances);
+    const requiredDiets = settings.dietaryPreferences;
+
+    const seenDayIndices = new Set<number>();
+    const validatedDays: MealPlanDay[] = [];
+    let totalCostEur = 0;
+
+    for (const entry of rawDays) {
+      if (!entry || typeof entry !== 'object') {
+        res.status(400).json({ error: 'Each day entry must be an object.' });
+        return;
+      }
+
+      const dayIndex = Number((entry as { dayIndex?: unknown }).dayIndex);
+      if (!Number.isInteger(dayIndex) || dayIndex < 0 || dayIndex > 6 || seenDayIndices.has(dayIndex)) {
+        res.status(400).json({ error: 'Days must cover unique integer dayIndex values 0 through 6.' });
+        return;
+      }
+      seenDayIndices.add(dayIndex);
+
+      const recipeId = typeof (entry as { recipeId?: unknown }).recipeId === 'string'
+        ? (entry as { recipeId: string }).recipeId.trim()
+        : '';
+      if (!recipeId) {
+        res.status(400).json({ error: `Day ${dayIndex + 1} is missing a recipeId.` });
+        return;
+      }
+
+      const rawServings = (entry as { servings?: unknown }).servings;
+      const servings =
+        rawServings === undefined
+          ? settings.servings
+          : Number(rawServings);
+      if (!Number.isFinite(servings) || servings < 1 || servings > 12) {
+        res.status(400).json({ error: `Day ${dayIndex + 1} has invalid servings (expected 1–12).` });
+        return;
+      }
+      const roundedServings = Math.round(servings);
+
+      const recipe = recipesById.get(recipeId);
+      if (!recipe) {
+        res.status(422).json({ error: `Recipe "${recipeId}" does not exist.` });
+        return;
+      }
+
+      const metrics = calculateRecipeMetrics(
+        recipe,
+        roundedServings,
+        settings.selectedStoreId,
+        catalogMap,
+        priceMap
+      );
+
+      const offendingAllergens = metrics.allergens.filter((a) => blockedAllergens.has(a));
+      if (offendingAllergens.length > 0) {
+        res.status(422).json({
+          error: `"${recipe.title}" contains blocked allergen(s): ${offendingAllergens.join(', ')}.`,
+          recipeId: recipe.id,
+          offendingAllergens,
+        });
+        return;
+      }
+
+      if (requiredDiets.length > 0) {
+        const recipeTags = new Set(recipe.dietaryTags);
+        const missingDiets = requiredDiets.filter((d) => !recipeTags.has(d));
+        if (missingDiets.length > 0) {
+          res.status(422).json({
+            error: `"${recipe.title}" does not match your dietary preference(s): ${missingDiets.join(', ')}.`,
+            recipeId: recipe.id,
+          });
+          return;
+        }
+      }
+
+      if (availableAppliances.size > 0 && recipe.appliances.length > 0) {
+        const missingAppliances = recipe.appliances.filter((a) => !availableAppliances.has(a));
+        if (missingAppliances.length > 0) {
+          res.status(422).json({
+            error: `"${recipe.title}" requires unavailable appliance(s): ${missingAppliances.join(', ')}.`,
+            recipeId: recipe.id,
+          });
+          return;
+        }
+      }
+
+      totalCostEur += metrics.totalCostEur;
+      validatedDays.push({
+        dayIndex,
+        recipeId: recipe.id,
+        servings: roundedServings,
+        locked: Boolean((entry as { locked?: unknown }).locked),
+      });
+    }
+
+    const roundedTotalCost = round2(totalCostEur);
+    if (roundedTotalCost > settings.weeklyBudgetEur + 0.001) {
+      res.status(422).json({
+        error: `Selected week (€${roundedTotalCost.toFixed(2)}) exceeds your weekly budget cap of €${settings.weeklyBudgetEur.toFixed(2)}.`,
+        totalCostEur: roundedTotalCost,
+        budgetCapEur: settings.weeklyBudgetEur,
+      });
+      return;
+    }
+
+    validatedDays.sort((a, b) => a.dayIndex - b.dayIndex);
+    const existing = db.getMealPlan(weekStart);
+    const plan: MealPlan = {
+      id: `plan-${weekStart}`,
+      weekStart,
+      storeId: settings.selectedStoreId,
+      budgetCapEur: settings.weeklyBudgetEur,
+      days: validatedDays,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+    };
+    db.saveMealPlan(plan);
+    res.json({
+      plan,
+      totalCostEur: roundedTotalCost,
+      remainingBudgetEur: round2(settings.weeklyBudgetEur - roundedTotalCost),
+    });
   });
 
   app.get('/api/plans/:weekStart/swap-candidates/:dayIndex', (req, res) => {

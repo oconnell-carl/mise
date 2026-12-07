@@ -2,6 +2,7 @@ import type {
   HouseholdSettings,
   IngredientCatalogItem,
   MealPlan,
+  MealPlanDay,
   NutritionTargets,
   Recipe,
   RecipeMetrics,
@@ -68,6 +69,11 @@ export const api = {
     jsonFetch<{ plan: MealPlan; totalCostEur: number; remainingBudgetEur: number }>(
       '/api/plans/generate',
       { method: 'POST', body: JSON.stringify({ weekStart, keepLocked }) }
+    ),
+  savePlan: (weekStart: string, days: MealPlanDay[]) =>
+    jsonFetch<{ plan: MealPlan; totalCostEur: number; remainingBudgetEur: number }>(
+      `/api/plans/${encodeURIComponent(weekStart)}`,
+      { method: 'PUT', body: JSON.stringify({ days }) }
     ),
   getSwapCandidates: (weekStart: string, dayIndex: number) =>
     jsonFetch<{ candidates: EligibleRecipe[] }>(

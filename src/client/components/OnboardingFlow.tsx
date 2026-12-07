@@ -7,6 +7,7 @@ import {
   Minus,
   Plus,
   ShieldAlert,
+  Sparkles,
   Store,
   Users,
   UtensilsCrossed,
@@ -29,13 +30,14 @@ import {
   type StoreInfo,
 } from '../../shared/types.js';
 import { formatEur } from '../../shared/units.js';
-import { PrimaryButton } from './ui/index.js';
+import { PrimaryButton, SecondaryButton } from './ui/index.js';
 
 interface OnboardingFlowProps {
   initialSettings: HouseholdSettings;
   stores: StoreInfo[];
   canCancel?: boolean;
   onComplete: (settings: HouseholdSettings) => Promise<void>;
+  onCompleteWithQuiz?: (settings: HouseholdSettings) => Promise<void>;
   onSkip: () => Promise<void>;
   onCancel?: () => void;
 }
@@ -137,6 +139,7 @@ export function OnboardingFlow({
   stores,
   canCancel = false,
   onComplete,
+  onCompleteWithQuiz,
   onSkip,
   onCancel,
 }: OnboardingFlowProps) {
@@ -254,6 +257,20 @@ export function OnboardingFlow({
     }
   };
 
+  const buildFinalSettings = (): HouseholdSettings => ({
+    selectedStoreId,
+    weeklyBudgetEur,
+    servings,
+    kidFriendly,
+    nutritionTargets: useNutritionTargets ? nutritionTargets : undefined,
+    foodPriorities,
+    dietaryPreferences,
+    blockedAllergens,
+    availableAppliances:
+      availableAppliances.length > 0 ? availableAppliances : [...ALL_APPLIANCES],
+    onboardingCompleted: true,
+  });
+
   const handlePrimaryAction = async () => {
     setSubmitError(null);
     if (step < TOTAL_STEPS) {
@@ -263,25 +280,28 @@ export function OnboardingFlow({
 
     setSubmitting(true);
     try {
-      const finalSettings: HouseholdSettings = {
-        selectedStoreId,
-        weeklyBudgetEur,
-        servings,
-        kidFriendly,
-        nutritionTargets: useNutritionTargets ? nutritionTargets : undefined,
-        foodPriorities,
-        dietaryPreferences,
-        blockedAllergens,
-        availableAppliances:
-          availableAppliances.length > 0 ? availableAppliances : [...ALL_APPLIANCES],
-        onboardingCompleted: true,
-      };
-      await onComplete(finalSettings);
+      await onComplete(buildFinalSettings());
     } catch (err) {
       setSubmitError(
         err instanceof Error
           ? err.message
           : 'Could not generate a 7-day plan with these settings. Try adjusting your budget or filters.'
+      );
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuizAction = async () => {
+    if (!onCompleteWithQuiz || submitting) return;
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      await onCompleteWithQuiz(buildFinalSettings());
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save your settings. Please try again.'
       );
       setSubmitting(false);
     }
@@ -999,8 +1019,7 @@ export function OnboardingFlow({
           )}
         </div>
 
-        {/* Bottom Primary CTA */}
-        <div className="mt-8 pt-2">
+        <div className="mt-8 space-y-2.5 pt-2">
           <PrimaryButton
             size="lg"
             disabled={submitting}
@@ -1013,6 +1032,18 @@ export function OnboardingFlow({
                 : 'Build my 7-day plan'
               : 'Continue'}
           </PrimaryButton>
+
+          {step === TOTAL_STEPS && onCompleteWithQuiz && (
+            <SecondaryButton
+              size="lg"
+              disabled={submitting}
+              onClick={handleQuizAction}
+              className="w-full"
+            >
+              <Sparkles className="h-4 w-4 stroke-[1.75]" />
+              Pick my dinners with the Weekly Quiz
+            </SecondaryButton>
+          )}
         </div>
       </div>
     </div>
