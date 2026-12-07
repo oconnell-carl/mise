@@ -22,7 +22,8 @@ import { api, type BootstrapPayload } from './api.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
 import { ProfileTab } from './components/ProfileTab.js';
-import { WeeklyPlanView } from './components/WeeklyPlanView.js';
+import { WeeklyPlanView, formatWeekRangeLabel } from './components/WeeklyPlanView.js';
+import { WeeklyQuizFlow } from './components/WeeklyQuizFlow.js';
 import { RecipesView } from './components/RecipesView.js';
 import { AddToWeekSheet } from './components/AddToWeekSheet.js';
 import { ImportRecipeSheet } from './components/ImportRecipeSheet.js';
@@ -47,6 +48,7 @@ export function App() {
   const [selectedWeek, setSelectedWeek] = useState<string>('');
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showWeeklyQuiz, setShowWeeklyQuiz] = useState(false);
 
   // Shopping list state
   const [shopList, setShopList] = useState<ShoppingListSummary | null>(null);
@@ -346,6 +348,32 @@ export function App() {
     );
   };
 
+  const handleCompleteOnboardingWithQuiz = async (nextSettings: HouseholdSettings) => {
+    if (!data) return;
+    const week = selectedWeek || data.currentWeek;
+    await api.updateSettings({
+      ...nextSettings,
+      nutritionTargets: nextSettings.nutritionTargets ?? null,
+      onboardingCompleted: true,
+    });
+    await loadAll(week);
+    setShowOnboarding(false);
+    setTab('plan');
+    setShowWeeklyQuiz(true);
+  };
+
+  const handleSaveQuizPlan = async (days: Parameters<typeof api.savePlan>[1]) => {
+    if (!selectedWeek) return;
+    setError(null);
+    const res = await api.savePlan(selectedWeek, days);
+    await loadAll(selectedWeek);
+    setShowWeeklyQuiz(false);
+    setTab('plan');
+    setNotice(
+      `Locked in your week (${formatEur(res.totalCostEur)} — ${formatEur(res.remainingBudgetEur)} under cap). Grocery list updated.`
+    );
+  };
+
   const handleSkipOnboarding = async () => {
     if (data && !data.settings.onboardingCompleted) {
       await api.updateSettings({ onboardingCompleted: true });
@@ -377,6 +405,7 @@ export function App() {
         stores={data.stores}
         canCancel={data.settings.onboardingCompleted}
         onComplete={handleCompleteOnboarding}
+        onCompleteWithQuiz={handleCompleteOnboardingWithQuiz}
         onSkip={handleSkipOnboarding}
         onCancel={() => setShowOnboarding(false)}
       />
@@ -505,6 +534,7 @@ export function App() {
                 onOpenSwap={handleOpenSwap}
                 onToggleLock={handleToggleLock}
                 onGoToShop={() => setTab('shop')}
+                onOpenQuiz={() => setShowWeeklyQuiz(true)}
               />
             )}
 
@@ -740,6 +770,20 @@ export function App() {
             await loadAll(selectedWeek);
           }}
           onClose={() => setShowNewRecipe(false)}
+        />
+      )}
+
+      {showWeeklyQuiz && selectedWeek && (
+        <WeeklyQuizFlow
+          weekStart={selectedWeek}
+          weekRangeLabel={formatWeekRangeLabel(selectedWeek)}
+          settings={data.settings}
+          recipes={data.recipes}
+          metricsByRecipeId={data.metricsByRecipeId}
+          existingPlan={currentPlan}
+          onUpdateSettings={handleUpdateSettings}
+          onSavePlan={handleSaveQuizPlan}
+          onClose={() => setShowWeeklyQuiz(false)}
         />
       )}
     </div>

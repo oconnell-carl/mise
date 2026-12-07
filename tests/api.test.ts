@@ -228,4 +228,111 @@ describe('mise API integration', () => {
     const updated = (await updateRes.json()) as { imageUrl?: string };
     expect(updated.imageUrl).toBe('https://cdn.example.com/dish.jpg');
   });
+
+  it('PUT /api/plans/:weekStart saves valid custom weeks and rejects over-budget or allergen-violating plans with 422', async () => {
+    // Configure known settings with dairy blocked and €60 budget cap for 4 servings
+    const settingsRes = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        selectedStoreId: 'tesco-ie',
+        weeklyBudgetEur: 60,
+        servings: 4,
+        blockedAllergens: ['dairy'],
+        dietaryPreferences: [],
+        availableAppliances: ['hob', 'oven', 'air-fryer', 'slow-cooker', 'microwave', 'blender'],
+      }),
+    });
+    expect(settingsRes.status).toBe(200);
+
+    const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
+    const boot = (await bootRes.json()) as {
+      currentWeek: string;
+      recipes: Array<{ id: string }>;
+      metricsByRecipeId: Record<string, { totalCostEur: number; allergens: string[] }>;
+    };
+
+    const dairyFreeRecipes = boot.recipes
+      .filter((r) => !(boot.metricsByRecipeId[r.id]?.allergens ?? []).includes('dairy'))
+      .sort(
+        (a, b) =>
+          (boot.metricsByRecipeId[a.id]?.totalCostEur ?? 999) -
+          (boot.metricsByRecipeId[b.id]?.totalCostEur ?? 999)
+      );
+    const dairyRecipe = boot.recipes.find((r) =>
+      (boot.metricsByRecipeId[r.id]?.allergens ?? []).includes('dairy')
+    );
+    expect(dairyFreeRecipes.length).toBeGreaterThanOrEqual(7);
+    expect(dairyRecipe).toBeDefined();
+
+    // 1. Valid 7-day plan under €60 and dairy-free succeeds
+    const validDays = dairyFreeRecipes.slice(0, 7).map((r, idx) => ({
+      dayIndex: idx,
+      recipeId: r.id,
+      servings: 4,
+      locked: idx === 0,
+    }));
+    const okRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days: validDays }),
+    });
+    expect(okRes.status).toBe(200);
+    const okData = (await okRes.json()) as {
+      plan: { weekStart: string; days: Array<{ dayIndex: number; recipeId: string; locked: boolean }> };
+      totalCostEur: number;
+      remainingBudgetEur: number;
+    };
+    expect(okData.plan.days).toHaveLength(7);
+    expect(okData.plan.days[0]!.locked).toBe(true);
+    expect(okData.totalCostEur).toBeLessThanOrEqual(60);
+    expect(okData.remainingBudgetEur).toBeGreaterThanOrEqual(0);
+
+    // 2. Plan containing a blocked allergen (dairy) is rejected with 422
+    const allergenDays = validDays.map((d, idx) =>
+      idx === 3 ? { ...d, recipeId: dairyRecipe!.id } : d
+    );
+    const allergenRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days: allergenDays }),
+    });
+    expect(allergenRes.status).toBe(422);
+    const allergenErr = (await allergenRes.json()) as { error: string; offendingAllergens?: string[] };
+    expect(allergenErr.error).toMatch(/blocked allergen/i);
+    expect(allergenErr.offendingAllergens).toContain('dairy');
+
+    // 3. Plan exceeding weeklyBudgetEur is rejected with 422
+    await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ weeklyBudgetEur: 12 }),
+    });
+    const overBudgetRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days: validDays }),
+    });
+    expect(overBudgetRes.status).toBe(422);
+    const overBudgetErr = (await overBudgetRes.json()) as { error: string };
+    expect(overBudgetErr.error).toMatch(/exceeds your weekly budget cap/i);
+
+    // 4. Non-existent recipeId is rejected with 422
+    const missingRecipeRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        days: validDays.map((d, idx) => (idx === 0 ? { ...d, recipeId: 'does-not-exist' } : d)),
+      }),
+    });
+    expect(missingRecipeRes.status).toBe(422);
+
+    // 5. Malformed payload (wrong day count) is rejected with 400
+    const badRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days: validDays.slice(0, 3) }),
+    });
+    expect(badRes.status).toBe(400);
+  });
 });

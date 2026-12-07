@@ -7,6 +7,7 @@ import {
   Lock,
   RefreshCw,
   RotateCw,
+  Sparkles,
   Store,
   Unlock,
 } from 'lucide-react';
@@ -19,7 +20,7 @@ import type {
 } from '../../shared/types.js';
 import { formatEur } from '../../shared/units.js';
 import { RecipeThumbnail } from './RecipeThumbnail.js';
-import { CurvedHeader, PrimaryButton } from './ui/index.js';
+import { CurvedHeader, PrimaryButton, SecondaryButton } from './ui/index.js';
 
 const FULL_DAY_NAMES = [
   'Monday',
@@ -160,6 +161,7 @@ interface WeeklyPlanViewProps {
   onOpenSwap: (dayIndex: number) => void;
   onToggleLock: (dayIndex: number) => void;
   onGoToShop: () => void;
+  onOpenQuiz: () => void;
 }
 
 export function WeeklyPlanView({
@@ -182,6 +184,7 @@ export function WeeklyPlanView({
   onOpenSwap,
   onToggleLock,
   onGoToShop,
+  onOpenQuiz,
 }: WeeklyPlanViewProps) {
   const todayIso = useMemo(() => getTodayDublinIso(), []);
   const weekDays = useMemo(() => buildWeekDays(selectedWeek), [selectedWeek]);
@@ -443,23 +446,45 @@ export function WeeklyPlanView({
 
       {/* Day-by-Day Vertical Meal Feed */}
       <div className="mx-auto max-w-2xl space-y-5">
+        <button
+          type="button"
+          onClick={onOpenQuiz}
+          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-copper/20 bg-copper-soft px-4 py-3 text-left shadow-[var(--shadow-card)] transition-[border-color,background-color] duration-150 hover:border-copper/40 hover:bg-copper-soft/75"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink text-copper-light">
+              <Sparkles className="h-5 w-5 stroke-[1.5]" />
+            </span>
+            <div>
+              <div className="font-display text-base font-medium text-ink">
+                Plan My Week · Dinner Quiz
+              </div>
+              <div className="mt-0.5 text-xs leading-relaxed text-umber">
+                Pick what you&apos;re craving under {formatEur(budgetCap)} in under a minute
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 shrink-0 stroke-[1.75] text-copper" />
+        </button>
+
         {!plan || orderedDays.length === 0 ? (
           <div className="rounded-2xl border border-rule bg-ivory p-6 text-center shadow-[var(--shadow-card)]">
             <h2 className="font-display text-xl font-medium text-ink">
               No meals planned for this week
             </h2>
-            <p className="mt-1.5 text-sm text-umber">
-              Generate a 7-day meal plan for {servings} servings under your {formatEur(budgetCap)} budget cap.
+            <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-umber">
+              Take the Dinner Quiz or auto-generate a 7-day plan for {servings} servings under your {formatEur(budgetCap)} budget cap.
             </p>
-            <PrimaryButton
-              size="md"
-              disabled={regenerating}
-              onClick={onRegeneratePlan}
-              className="mt-5"
-            >
-              <RotateCw className={`h-4 w-4 stroke-[1.75] ${regenerating ? 'animate-spin' : ''}`} />
-              {regenerating ? 'Generating…' : 'Generate 7-day plan'}
-            </PrimaryButton>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <PrimaryButton size="md" onClick={onOpenQuiz}>
+                <Sparkles className="h-4 w-4 stroke-[1.75]" />
+                Start Dinner Quiz
+              </PrimaryButton>
+              <SecondaryButton size="md" disabled={regenerating} onClick={onRegeneratePlan}>
+                <RotateCw className={`h-4 w-4 stroke-[1.75] ${regenerating ? 'animate-spin' : ''}`} />
+                {regenerating ? 'Generating…' : 'Auto-generate week'}
+              </SecondaryButton>
+            </div>
           </div>
         ) : (
           orderedDays.map((day) => {
