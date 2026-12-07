@@ -228,6 +228,14 @@ export function createApp(db: MiseDb) {
       servings: body.servings && body.servings > 0 ? Math.round(body.servings) : 4,
       prepMin: body.prepMin ?? 10,
       cookMin: body.cookMin ?? 20,
+      cuisine:
+        typeof body.cuisine === 'string' && body.cuisine.trim()
+          ? body.cuisine.trim().slice(0, 60)
+          : undefined,
+      inspiredBy:
+        typeof body.inspiredBy === 'string' && body.inspiredBy.trim()
+          ? body.inspiredBy.trim().slice(0, 80)
+          : undefined,
       sourceUrl: isHttpUrl(body.sourceUrl) ? body.sourceUrl!.trim() : undefined,
       imageUrl: isSafeRecipeImageUrl(body.imageUrl) ? body.imageUrl!.trim() : undefined,
       isFavorite: Boolean(body.isFavorite),
@@ -253,6 +261,18 @@ export function createApp(db: MiseDb) {
       ...existing,
       ...body,
       id: existing.id,
+      cuisine:
+        body.cuisine !== undefined
+          ? typeof body.cuisine === 'string' && body.cuisine.trim()
+            ? body.cuisine.trim().slice(0, 60)
+            : undefined
+          : existing.cuisine,
+      inspiredBy:
+        body.inspiredBy !== undefined
+          ? typeof body.inspiredBy === 'string' && body.inspiredBy.trim()
+            ? body.inspiredBy.trim().slice(0, 80)
+            : undefined
+          : existing.inspiredBy,
       sourceUrl:
         body.sourceUrl !== undefined
           ? isHttpUrl(body.sourceUrl)
