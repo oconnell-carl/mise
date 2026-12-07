@@ -22,9 +22,11 @@ import {
   ALL_ALLERGENS,
   ALL_APPLIANCES,
   ALL_DIETARY_TAGS,
+  FOOD_PRIORITY_OPTIONS,
   type Allergen,
   type Appliance,
   type DietaryTag,
+  type HouseholdSettings,
   type IngredientCatalogItem,
   type Recipe,
   type RecipeStep,
@@ -37,6 +39,7 @@ import { formatEur } from '../shared/units.js';
 import { api, type BootstrapPayload } from './api.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
+import { OnboardingFlow } from './components/OnboardingFlow.js';
 
 type Tab = 'plan' | 'recipes' | 'shop' | 'stores';
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -50,6 +53,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>('plan');
   const [selectedWeek, setSelectedWeek] = useState<string>('');
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   // Shopping list state
   const [shopList, setShopList] = useState<ShoppingListSummary | null>(null);
@@ -219,6 +223,34 @@ export function App() {
     await loadAll(selectedWeek);
   };
 
+  const handleCompleteOnboarding = async (nextSettings: HouseholdSettings) => {
+    if (!data) return;
+    const week = selectedWeek || data.currentWeek;
+    await api.updateSettings({
+      ...nextSettings,
+      nutritionTargets: nextSettings.nutritionTargets ?? null,
+      onboardingCompleted: data.settings.onboardingCompleted,
+    });
+    const res = await api.generatePlan(week, false);
+    if (!data.settings.onboardingCompleted) {
+      await api.updateSettings({ onboardingCompleted: true });
+    }
+    await loadAll(week);
+    setShowOnboarding(false);
+    setTab('plan');
+    setNotice(
+      `Your 7-day plan is ready (${formatEur(res.totalCostEur)} — ${formatEur(res.remainingBudgetEur)} under cap).`
+    );
+  };
+
+  const handleSkipOnboarding = async () => {
+    if (data && !data.settings.onboardingCompleted) {
+      await api.updateSettings({ onboardingCompleted: true });
+      await loadAll(selectedWeek);
+    }
+    setShowOnboarding(false);
+  };
+
   const handleRefreshStore = async (storeId: StoreId) => {
     setRefreshingStore(true);
     setError(null);
@@ -302,6 +334,19 @@ export function App() {
       <div className="flex min-h-screen items-center justify-center text-sm text-stone-400">
         Loading mise…
       </div>
+    );
+  }
+
+  if (showOnboarding || !data.settings.onboardingCompleted) {
+    return (
+      <OnboardingFlow
+        initialSettings={data.settings}
+        stores={data.stores}
+        canCancel={data.settings.onboardingCompleted}
+        onComplete={handleCompleteOnboarding}
+        onSkip={handleSkipOnboarding}
+        onCancel={() => setShowOnboarding(false)}
+      />
     );
   }
 
@@ -763,7 +808,17 @@ export function App() {
               <div className="space-y-5">
                 {/* Household Preferences */}
                 <section className="rounded-2xl border border-stone-800 bg-stone-900/70 p-5 space-y-4">
-                  <h2 className="text-sm font-bold text-stone-100">Household Budget, Diet &amp; Kitchen</h2>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="text-sm font-bold text-stone-100">Household Budget, Diet &amp; Kitchen</h2>
+                    <button
+                      type="button"
+                      onClick={() => setShowOnboarding(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-semibold text-stone-950 hover:bg-amber-300"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Re-run Setup Wizard
+                    </button>
+                  </div>
 
                   <div className="grid gap-4 sm:grid-cols-3">
                     <label className="space-y-1 text-xs">
@@ -897,6 +952,70 @@ export function App() {
                       })}
                     </div>
                   </div>
+
+                  <div className="space-y-2 text-xs">
+                    <span className="text-stone-400">Food Priorities</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {FOOD_PRIORITY_OPTIONS.map((opt) => {
+                        const priorities = data.settings.foodPriorities ?? [];
+                        const active = priorities.includes(opt.id);
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              handleUpdateSettings({
+                                foodPriorities: active
+                                  ? priorities.filter((x) => x !== opt.id)
+                                  : [...priorities, opt.id],
+                              })
+                            }
+                            className={`rounded-full px-3 py-1 font-medium ${
+                              active
+                                ? 'bg-lime-400/20 text-lime-300 ring-1 ring-lime-400/50'
+                                : 'bg-stone-800 text-stone-400'
+                            }`}
+                          >
+                            {opt.emoji} {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {(data.settings.nutritionTargets || data.settings.kidFriendly) && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-stone-800/80 pt-3 text-xs text-stone-300">
+                      {data.settings.nutritionTargets && (
+                        <span className="rounded-lg bg-stone-800/90 px-2.5 py-1">
+                          Targets:{' '}
+                          {[
+                            data.settings.nutritionTargets.perMealKcal
+                              ? `${data.settings.nutritionTargets.perMealKcal} kcal/meal`
+                              : null,
+                            data.settings.nutritionTargets.dailyKcal
+                              ? `${data.settings.nutritionTargets.dailyKcal} kcal/day`
+                              : null,
+                            data.settings.nutritionTargets.proteinG !== undefined
+                              ? `${data.settings.nutritionTargets.proteinG}g P`
+                              : null,
+                            data.settings.nutritionTargets.carbsG !== undefined
+                              ? `${data.settings.nutritionTargets.carbsG}g C`
+                              : null,
+                            data.settings.nutritionTargets.fatG !== undefined
+                              ? `${data.settings.nutritionTargets.fatG}g F`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      )}
+                      {data.settings.kidFriendly && (
+                        <span className="rounded-lg bg-emerald-950/70 px-2.5 py-1 text-emerald-300">
+                          Kid-friendly dinners prioritized
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </section>
 
                 {/* Store Catalogue & Live Price Refresh */}

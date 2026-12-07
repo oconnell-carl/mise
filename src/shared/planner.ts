@@ -74,6 +74,134 @@ export function filterEligibleRecipes(
 }
 
 /**
+ * Soft preference score for an already-eligible recipe based on favourites,
+ * food priorities, kid-friendly toggle, and nutritional/macro targets.
+ * Higher score = better match. Never overrides hard allergen/diet/appliance/budget invariants.
+ */
+export function scoreRecipeForSettings(
+  eligible: EligibleRecipe,
+  settings: HouseholdSettings
+): number {
+  const { recipe, metrics } = eligible;
+  const nut = metrics.nutritionPerServing;
+  const totalMin = recipe.prepMin + recipe.cookMin;
+  const tags = new Set(recipe.dietaryTags);
+  const priorities = settings.foodPriorities ?? [];
+  const prioritySet = new Set(priorities);
+
+  let score = 0;
+
+  if (recipe.isFavorite) {
+    score += 0.35;
+  }
+
+  if (settings.kidFriendly) {
+    if (totalMin <= 40) score += 0.25;
+    if (recipe.servings >= 4) score += 0.15;
+    if (nut.kcal >= 350 && nut.kcal <= 700) score += 0.15;
+  }
+
+  for (const priority of prioritySet) {
+    switch (priority) {
+      case 'high-protein':
+        if (nut.proteinG >= 35) score += 1.0;
+        else if (nut.proteinG >= 25) score += 0.65;
+        else if (tags.has('high-protein')) score += 0.5;
+        break;
+      case 'healthy':
+        if (nut.kcal >= 350 && nut.kcal <= 650) score += 0.4;
+        if (nut.fiberG >= 5) score += 0.35;
+        if (nut.proteinG >= 22) score += 0.25;
+        break;
+      case 'low-carb':
+        if (nut.carbsG <= 30) score += 1.0;
+        else if (nut.carbsG <= 45) score += 0.55;
+        break;
+      case 'low-fat':
+        if (nut.fatG <= 15) score += 1.0;
+        else if (nut.fatG <= 22) score += 0.55;
+        break;
+      case 'low-calorie':
+        if (nut.kcal <= 480) score += 1.0;
+        else if (nut.kcal <= 580) score += 0.55;
+        break;
+      case 'lower-sugar':
+        if (nut.carbsG <= 40 && nut.fiberG >= 4) score += 0.85;
+        else if (nut.carbsG <= 50) score += 0.4;
+        break;
+      case 'high-fiber':
+        if (nut.fiberG >= 8) score += 1.0;
+        else if (nut.fiberG >= 5) score += 0.55;
+        break;
+      case 'anti-inflammatory':
+        if (nut.fiberG >= 6) score += 0.45;
+        if (tags.has('pescatarian') || tags.has('vegetarian') || tags.has('vegan')) score += 0.45;
+        break;
+      case 'plant-forward':
+        if (tags.has('vegan')) score += 1.0;
+        else if (tags.has('vegetarian')) score += 0.85;
+        else if (nut.fiberG >= 7) score += 0.35;
+        break;
+      case 'meat-lover':
+        if (!tags.has('vegetarian') && !tags.has('vegan') && nut.proteinG >= 25) score += 0.9;
+        break;
+      case 'quick-prep':
+        if (totalMin <= 25) score += 1.0;
+        else if (totalMin <= 35) score += 0.55;
+        break;
+      case 'family-favorites':
+        if (recipe.servings >= 4 && totalMin <= 45) score += 0.75;
+        break;
+      case 'comfort-food':
+        if (nut.kcal >= 520 || nut.carbsG >= 45) score += 0.75;
+        break;
+      case 'batch-cook':
+        if (
+          recipe.servings >= 4 &&
+          (recipe.appliances.includes('slow-cooker') || recipe.appliances.includes('oven'))
+        ) {
+          score += 0.9;
+        } else if (recipe.servings >= 4) {
+          score += 0.4;
+        }
+        break;
+      case 'budget':
+        if (tags.has('budget')) score += 0.5;
+        if (metrics.costPerServingEur <= 2.5) score += 0.7;
+        else if (metrics.costPerServingEur <= 3.5) score += 0.35;
+        break;
+      default:
+        break;
+    }
+  }
+
+  const targets = settings.nutritionTargets;
+  if (targets) {
+    const macroBoost = prioritySet.has('macro-targets') ? 1.35 : 1.0;
+    const closeness = (actual: number, target: number) =>
+      Math.max(0, 1 - Math.abs(actual - target) / Math.max(1, target));
+
+    const targetMealKcal =
+      targets.perMealKcal ?? (targets.dailyKcal ? Math.round(targets.dailyKcal * 0.35) : undefined);
+
+    if (targetMealKcal !== undefined) {
+      score += closeness(nut.kcal, targetMealKcal) * 1.2 * macroBoost;
+    }
+    if (targets.proteinG !== undefined) {
+      score += closeness(nut.proteinG, targets.proteinG) * 1.2 * macroBoost;
+    }
+    if (targets.carbsG !== undefined) {
+      score += closeness(nut.carbsG, targets.carbsG) * 0.8 * macroBoost;
+    }
+    if (targets.fatG !== undefined) {
+      score += closeness(nut.fatG, targets.fatG) * 0.8 * macroBoost;
+    }
+  }
+
+  return score;
+}
+
+/**
  * Generate a 7-day weekly meal plan that strictly stays <= settings.weeklyBudgetEur
  * and never violates blocked allergens, dietary rules, or available appliances.
  */
@@ -142,13 +270,16 @@ export function generateWeeklyPlan(
     return state / 0xffffffff;
   };
 
-  // Start with a varied shuffled selection, then greedily swap down to cheaper options if over budget
-  const shuffled = [...eligible].sort((a, b) => {
-    // Give favourites a gentle boost while keeping variety
-    const favA = a.recipe.isFavorite ? -0.15 : 0;
-    const favB = b.recipe.isFavorite ? -0.15 : 0;
-    return nextRand() + favA - (nextRand() + favB);
-  });
+  // Precompute soft preference scores (favourites, food priorities, nutrition targets, kid-friendly)
+  const scoreById = new Map(eligible.map((e) => [e.recipe.id, scoreRecipeForSettings(e, settings)]));
+
+  // Start with a preference-ranked selection (with mild deterministic variety), then greedily swap down if over budget
+  const rankedWithJitter = eligible.map((item) => ({
+    item,
+    rank: (scoreById.get(item.recipe.id) ?? 0) + nextRand() * 0.5,
+  }));
+  rankedWithJitter.sort((a, b) => b.rank - a.rank);
+  const shuffled = rankedWithJitter.map((r) => r.item);
 
   const usedIds = new Set(Array.from(lockedByDay.values()).map((d) => d.recipeId));
   const chosen = new Map<number, EligibleRecipe>();
@@ -165,6 +296,13 @@ export function generateWeeklyPlan(
       lockedCost +
         Array.from(chosen.values()).reduce((sum, item) => sum + item.metrics.totalCostEur, 0)
     );
+
+  // Also keep a preference-sorted list for budget-reduction swaps before falling back to cheapest-first
+  const sortedByScoreThenCost = [...eligible].sort((a, b) => {
+    const diff = (scoreById.get(b.recipe.id) ?? 0) - (scoreById.get(a.recipe.id) ?? 0);
+    if (Math.abs(diff) > 0.001) return diff;
+    return a.metrics.totalCostEur - b.metrics.totalCostEur;
+  });
 
   // If over budget, iteratively replace the most expensive open day with a cheaper eligible recipe
   let guard = 0;
@@ -184,11 +322,12 @@ export function generateWeeklyPlan(
     const chosenIdsNow = new Set(Array.from(chosen.values()).map((e) => e.recipe.id));
     for (const d of lockedByDay.values()) chosenIdsNow.add(d.recipeId);
 
-    // Prefer an unused cheaper recipe first; if none, allow cheapest recipe overall
-    const cheaperUnused = sortedByCost.find(
+    // First 30 iterations prefer higher-scoring cheaper options; after that converge directly via cheapest-first
+    const pool = guard <= 30 ? sortedByScoreThenCost : sortedByCost;
+    const cheaperUnused = pool.find(
       (e) => e.metrics.totalCostEur < maxCost - 0.001 && !chosenIdsNow.has(e.recipe.id)
     );
-    const cheaperAny = sortedByCost.find((e) => e.metrics.totalCostEur < maxCost - 0.001);
+    const cheaperAny = pool.find((e) => e.metrics.totalCostEur < maxCost - 0.001);
     const replacement = cheaperUnused ?? cheaperAny;
 
     if (!replacement) break;
@@ -261,5 +400,9 @@ export function findSwapCandidates(
 
   return eligible
     .filter((e) => e.recipe.id !== currentRecipeId && e.metrics.totalCostEur <= maxAllowedForDay + 0.001)
-    .sort((a, b) => a.metrics.totalCostEur - b.metrics.totalCostEur);
+    .sort((a, b) => {
+      const scoreDiff = scoreRecipeForSettings(b, settings) - scoreRecipeForSettings(a, settings);
+      if (Math.abs(scoreDiff) > 0.001) return scoreDiff;
+      return a.metrics.totalCostEur - b.metrics.totalCostEur;
+    });
 }

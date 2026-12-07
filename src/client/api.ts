@@ -2,6 +2,7 @@ import type {
   HouseholdSettings,
   IngredientCatalogItem,
   MealPlan,
+  NutritionTargets,
   Recipe,
   RecipeMetrics,
   ShoppingListSummary,
@@ -39,9 +40,13 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+export type SettingsPatch = Partial<Omit<HouseholdSettings, 'nutritionTargets'>> & {
+  nutritionTargets?: NutritionTargets | null;
+};
+
 export const api = {
   bootstrap: () => jsonFetch<BootstrapPayload>('/api/bootstrap'),
-  updateSettings: (patch: Partial<HouseholdSettings>) =>
+  updateSettings: (patch: SettingsPatch) =>
     jsonFetch<HouseholdSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
   createRecipe: (recipe: Partial<Recipe>) =>
     jsonFetch<Recipe>('/api/recipes', { method: 'POST', body: JSON.stringify(recipe) }),

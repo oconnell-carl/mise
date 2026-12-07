@@ -210,6 +210,57 @@ export interface RecipeMetrics {
   missingPriceIngredientIds: string[];
 }
 
+export interface NutritionTargets {
+  dailyKcal?: number;
+  perMealKcal?: number;
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
+}
+
+export type FoodPriority =
+  | 'high-protein'
+  | 'healthy'
+  | 'low-carb'
+  | 'low-fat'
+  | 'low-calorie'
+  | 'lower-sugar'
+  | 'high-fiber'
+  | 'anti-inflammatory'
+  | 'plant-forward'
+  | 'meat-lover'
+  | 'quick-prep'
+  | 'family-favorites'
+  | 'comfort-food'
+  | 'batch-cook'
+  | 'budget'
+  | 'macro-targets';
+
+export interface FoodPriorityOption {
+  id: FoodPriority;
+  label: string;
+  emoji: string;
+}
+
+export const FOOD_PRIORITY_OPTIONS: FoodPriorityOption[] = [
+  { id: 'high-protein', label: 'High protein', emoji: '💪' },
+  { id: 'healthy', label: 'Healthy', emoji: '🥗' },
+  { id: 'low-carb', label: 'Low carb', emoji: '🥦' },
+  { id: 'low-fat', label: 'Low fat', emoji: '🍋' },
+  { id: 'low-calorie', label: 'Low calorie', emoji: '🪶' },
+  { id: 'lower-sugar', label: 'Lower sugar', emoji: '🫐' },
+  { id: 'high-fiber', label: 'High fiber', emoji: '🫘' },
+  { id: 'anti-inflammatory', label: 'Anti-inflammatory', emoji: '🫒' },
+  { id: 'plant-forward', label: 'Plant-forward', emoji: '🌿' },
+  { id: 'meat-lover', label: 'Meat lover', emoji: '🥩' },
+  { id: 'quick-prep', label: 'Quick prep', emoji: '⚡' },
+  { id: 'family-favorites', label: 'Family favorites', emoji: '🍝' },
+  { id: 'comfort-food', label: 'Comfort food', emoji: '🍲' },
+  { id: 'batch-cook', label: 'Batch cook', emoji: '🍱' },
+  { id: 'budget', label: 'Budget', emoji: '💶' },
+  { id: 'macro-targets', label: 'Macro targets', emoji: '🎯' },
+];
+
 export interface HouseholdSettings {
   servings: number;
   weeklyBudgetEur: number;
@@ -217,6 +268,10 @@ export interface HouseholdSettings {
   dietaryPreferences: DietaryTag[];
   blockedAllergens: Allergen[];
   availableAppliances: Appliance[];
+  onboardingCompleted: boolean;
+  nutritionTargets?: NutritionTargets;
+  foodPriorities?: string[];
+  kidFriendly?: boolean;
 }
 
 export interface MealPlanDay {

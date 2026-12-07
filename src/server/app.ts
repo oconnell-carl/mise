@@ -3,9 +3,16 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {
+  ALL_ALLERGENS,
+  ALL_APPLIANCES,
+  ALL_DIETARY_TAGS,
   IRISH_STORES,
+  type Allergen,
+  type Appliance,
+  type DietaryTag,
   type HouseholdSettings,
   type MealPlan,
+  type NutritionTargets,
   type Recipe,
   type StoreId,
   type StorePrice,
@@ -102,14 +109,65 @@ export function createApp(db: MiseDb) {
     });
   });
 
-  // Update household settings (servings, budget cap, store, dietary, allergens, appliances)
+  // Update household settings (servings, budget cap, store, dietary, allergens, appliances, nutrition, priorities, onboarding)
   app.put('/api/settings', (req, res) => {
     const current = db.getSettings();
-    const body = req.body as Partial<HouseholdSettings>;
+    const body = (req.body ?? {}) as Partial<HouseholdSettings> & {
+      nutritionTargets?: NutritionTargets | null;
+    };
+
+    const validDietSet = new Set<string>(ALL_DIETARY_TAGS);
+    const validAllergenSet = new Set<string>(ALL_ALLERGENS);
+    const validApplianceSet = new Set<string>(ALL_APPLIANCES);
+
+    const parseOptionalBound = (val: unknown, min: number, max: number): number | undefined => {
+      if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+      if (val < min || val > max) return undefined;
+      return Math.round(val);
+    };
+
+    let nutritionTargets: NutritionTargets | undefined = current.nutritionTargets;
+    if ('nutritionTargets' in body) {
+      if (body.nutritionTargets === null || body.nutritionTargets === undefined) {
+        nutritionTargets = undefined;
+      } else if (typeof body.nutritionTargets === 'object') {
+        const raw = body.nutritionTargets;
+        const sanitized: NutritionTargets = {};
+        const dailyKcal = parseOptionalBound(raw.dailyKcal, 800, 6000);
+        const perMealKcal = parseOptionalBound(raw.perMealKcal, 150, 2500);
+        const proteinG = parseOptionalBound(raw.proteinG, 0, 400);
+        const carbsG = parseOptionalBound(raw.carbsG, 0, 600);
+        const fatG = parseOptionalBound(raw.fatG, 0, 300);
+        if (dailyKcal !== undefined) sanitized.dailyKcal = dailyKcal;
+        if (perMealKcal !== undefined) sanitized.perMealKcal = perMealKcal;
+        if (proteinG !== undefined) sanitized.proteinG = proteinG;
+        if (carbsG !== undefined) sanitized.carbsG = carbsG;
+        if (fatG !== undefined) sanitized.fatG = fatG;
+        nutritionTargets = Object.keys(sanitized).length > 0 ? sanitized : undefined;
+      }
+    }
+
+    const foodPriorities = Array.isArray(body.foodPriorities)
+      ? Array.from(
+          new Set(
+            body.foodPriorities
+              .filter((p): p is string => typeof p === 'string')
+              .map((p) => p.trim())
+              .filter((p) => p.length > 0 && p.length <= 40)
+          )
+        ).slice(0, 20)
+      : current.foodPriorities ?? [];
+
     const updated: HouseholdSettings = {
-      servings: typeof body.servings === 'number' && body.servings >= 1 && body.servings <= 12 ? Math.round(body.servings) : current.servings,
+      servings:
+        typeof body.servings === 'number' && Number.isFinite(body.servings) && body.servings >= 1 && body.servings <= 12
+          ? Math.round(body.servings)
+          : current.servings,
       weeklyBudgetEur:
-        typeof body.weeklyBudgetEur === 'number' && body.weeklyBudgetEur >= 10 && body.weeklyBudgetEur <= 1000
+        typeof body.weeklyBudgetEur === 'number' &&
+        Number.isFinite(body.weeklyBudgetEur) &&
+        body.weeklyBudgetEur >= 10 &&
+        body.weeklyBudgetEur <= 1000
           ? Math.round(body.weeklyBudgetEur * 100) / 100
           : current.weeklyBudgetEur,
       selectedStoreId:
@@ -117,14 +175,22 @@ export function createApp(db: MiseDb) {
           ? body.selectedStoreId
           : current.selectedStoreId,
       dietaryPreferences: Array.isArray(body.dietaryPreferences)
-        ? body.dietaryPreferences
+        ? (Array.from(new Set(body.dietaryPreferences.filter((d) => validDietSet.has(d)))) as DietaryTag[])
         : current.dietaryPreferences,
       blockedAllergens: Array.isArray(body.blockedAllergens)
-        ? body.blockedAllergens
+        ? (Array.from(new Set(body.blockedAllergens.filter((a) => validAllergenSet.has(a)))) as Allergen[])
         : current.blockedAllergens,
       availableAppliances: Array.isArray(body.availableAppliances)
-        ? body.availableAppliances
+        ? (Array.from(new Set(body.availableAppliances.filter((a) => validApplianceSet.has(a)))) as Appliance[])
         : current.availableAppliances,
+      onboardingCompleted:
+        typeof body.onboardingCompleted === 'boolean'
+          ? body.onboardingCompleted
+          : current.onboardingCompleted,
+      nutritionTargets,
+      foodPriorities,
+      kidFriendly:
+        typeof body.kidFriendly === 'boolean' ? body.kidFriendly : Boolean(current.kidFriendly),
     };
     db.saveSettings(updated);
     res.json(updated);
