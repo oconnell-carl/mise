@@ -8,13 +8,9 @@ import {
   RefreshCw,
   Lock,
   Unlock,
-  Heart,
-  Link2,
-  Plus,
   CheckSquare,
   Square,
   AlertCircle,
-  Search,
   Check,
 } from 'lucide-react';
 import {
@@ -37,6 +33,8 @@ import { formatEur } from '../shared/units.js';
 import { api, type BootstrapPayload } from './api.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
+import { RecipesView } from './components/RecipesView.js';
+import { ImportRecipeSheet } from './components/ImportRecipeSheet.js';
 
 type Tab = 'plan' | 'recipes' | 'shop' | 'stores';
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -54,10 +52,9 @@ export function App() {
   // Shopping list state
   const [shopList, setShopList] = useState<ShoppingListSummary | null>(null);
 
-  // Recipes tab filters & modals
-  const [recipeSearch, setRecipeSearch] = useState('');
-  const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [importUrl, setImportUrl] = useState('');
+  // Recipes tab modals
+  const [showImportSheet, setShowImportSheet] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [showNewRecipe, setShowNewRecipe] = useState(false);
 
@@ -179,20 +176,20 @@ export function App() {
     await loadAll(selectedWeek);
   };
 
-  const handleImportUrl = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!importUrl.trim()) return;
+  const handleImportUrl = async (url: string) => {
+    if (!url.trim()) return;
     setImporting(true);
+    setImportError(null);
     setError(null);
     setNotice(null);
     try {
-      const res = await api.importRecipeUrl(importUrl.trim());
-      setImportUrl('');
+      const res = await api.importRecipeUrl(url.trim());
+      setShowImportSheet(false);
       setNotice(`Imported "${res.recipe.title}" with Cooking for Engineers table ready.`);
       await loadAll(selectedWeek);
       setSelectedRecipeId(res.recipe.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Import failed.');
+      setImportError(err instanceof Error ? err.message : 'Import failed.');
     } finally {
       setImporting(false);
     }
@@ -310,15 +307,6 @@ export function App() {
   const overBudget = planTotalCost > budgetCap + 0.001;
 
   const selectedRecipe = selectedRecipeId ? recipesById.get(selectedRecipeId) ?? null : null;
-
-  const filteredRecipes = data.recipes.filter((r) => {
-    if (onlyFavorites && !r.isFavorite) return false;
-    if (recipeSearch.trim()) {
-      const q = recipeSearch.toLowerCase();
-      return r.title.toLowerCase().includes(q) || r.description.toLowerCase().includes(q);
-    }
-    return true;
-  });
 
   const storePricesForSelected = data.prices.filter(
     (p) => p.storeId === data.settings.selectedStoreId
@@ -562,118 +550,19 @@ export function App() {
 
             {/* RECIPES TAB */}
             {tab === 'recipes' && (
-              <div className="space-y-5">
-                {/* Import URL + Add */}
-                <form
-                  onSubmit={handleImportUrl}
-                  className="flex flex-col gap-2 rounded-2xl border border-stone-800 bg-stone-900/70 p-4 sm:flex-row"
-                >
-                  <div className="relative flex-1">
-                    <Link2 className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-stone-500" />
-                    <input
-                      type="url"
-                      value={importUrl}
-                      onChange={(e) => setImportUrl(e.target.value)}
-                      placeholder="Paste any public recipe URL to import & auto-build Cooking for Engineers table…"
-                      className="w-full rounded-xl border border-stone-700 bg-stone-950 py-2 pl-9 pr-3 text-xs text-stone-100 placeholder:text-stone-500"
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      disabled={importing}
-                      className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-300 disabled:opacity-50"
-                    >
-                      {importing ? 'Importing…' : 'Import URL'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowNewRecipe(true)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-stone-700 bg-stone-800 px-3.5 py-2 text-xs font-medium text-stone-100 hover:bg-stone-700"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      New
-                    </button>
-                  </div>
-                </form>
-
-                {/* Search & Favourite Filter */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-stone-500" />
-                    <input
-                      value={recipeSearch}
-                      onChange={(e) => setRecipeSearch(e.target.value)}
-                      placeholder="Search recipes…"
-                      className="w-full rounded-xl border border-stone-800 bg-stone-900 py-2 pl-9 pr-3 text-xs text-stone-100"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOnlyFavorites((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium ${
-                      onlyFavorites
-                        ? 'border-rose-500/40 bg-rose-950/40 text-rose-300'
-                        : 'border-stone-800 bg-stone-900 text-stone-300'
-                    }`}
-                  >
-                    <Heart className={`h-3.5 w-3.5 ${onlyFavorites ? 'fill-rose-400' : ''}`} />
-                    Favourites
-                  </button>
-                </div>
-
-                {/* Recipe Cards */}
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredRecipes.map((r) => {
-                    const m = data.metricsByRecipeId[r.id];
-                    return (
-                      <div
-                        key={r.id}
-                        className="flex flex-col justify-between rounded-2xl border border-stone-800 bg-stone-900/60 p-4 hover:border-stone-700"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedRecipeId(r.id)}
-                              className="text-left text-sm font-semibold text-stone-100 hover:text-amber-300"
-                            >
-                              {r.title}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await api.toggleFavorite(r.id);
-                                await loadAll(selectedWeek);
-                              }}
-                              className="shrink-0 text-stone-500 hover:text-rose-400"
-                            >
-                              <Heart
-                                className={`h-4 w-4 ${r.isFavorite ? 'fill-rose-400 text-rose-400' : ''}`}
-                              />
-                            </button>
-                          </div>
-                          <p className="line-clamp-2 text-xs text-stone-400">{r.description}</p>
-                        </div>
-
-                        {m && (
-                          <div className="mt-4 flex items-center justify-between border-t border-stone-800/80 pt-3 text-xs">
-                            <span className="font-mono font-semibold text-emerald-400">
-                              {formatEur(m.totalCostEur)}{' '}
-                              <span className="font-normal text-stone-500">
-                                ({formatEur(m.costPerServingEur)}/srv)
-                              </span>
-                            </span>
-                            <span className="text-stone-400">
-                              {m.nutritionPerServing.kcal} kcal · {m.nutritionPerServing.proteinG}g P
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <RecipesView
+                recipes={data.recipes}
+                metricsByRecipeId={data.metricsByRecipeId}
+                onSelectRecipe={(id) => setSelectedRecipeId(id)}
+                onToggleFavorite={async (id) => {
+                  await api.toggleFavorite(id);
+                  await loadAll(selectedWeek);
+                }}
+                onOpenImportSheet={() => {
+                  setImportError(null);
+                  setShowImportSheet(true);
+                }}
+              />
             )}
 
             {/* SHOP TAB */}
@@ -1227,6 +1116,19 @@ export function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {showImportSheet && (
+        <ImportRecipeSheet
+          importing={importing}
+          error={importError}
+          onImport={handleImportUrl}
+          onOpenManual={() => {
+            setShowImportSheet(false);
+            setShowNewRecipe(true);
+          }}
+          onClose={() => setShowImportSheet(false)}
+        />
       )}
 
       {showNewRecipe && (
