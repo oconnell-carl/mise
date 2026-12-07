@@ -53,6 +53,11 @@ export class MiseDb {
         pack_unit TEXT NOT NULL,
         price_eur REAL NOT NULL,
         product_name TEXT NOT NULL,
+        brand TEXT,
+        sku TEXT,
+        image_url TEXT,
+        price_per_unit TEXT,
+        nutrition_json TEXT,
         product_url TEXT,
         source TEXT NOT NULL,
         updated_at TEXT NOT NULL,
@@ -84,6 +89,23 @@ export class MiseDb {
         PRIMARY KEY (week_start, item_key)
       );
     `);
+
+    // Idempotent column migration for existing databases
+    const cols = new Set(
+      (this.db.prepare('PRAGMA table_info(store_prices)').all() as Array<{ name: string }>).map((c) => c.name)
+    );
+    const additions: Array<[string, string]> = [
+      ['brand', 'TEXT'],
+      ['sku', 'TEXT'],
+      ['image_url', 'TEXT'],
+      ['price_per_unit', 'TEXT'],
+      ['nutrition_json', 'TEXT'],
+    ];
+    for (const [col, sqlType] of additions) {
+      if (!cols.has(col)) {
+        this.db.exec(`ALTER TABLE store_prices ADD COLUMN ${col} ${sqlType}`);
+      }
+    }
   }
 
   private seedIfEmpty() {
@@ -185,6 +207,11 @@ export class MiseDb {
       packUnit: String(r.pack_unit) as StorePrice['packUnit'],
       priceEur: Number(r.price_eur),
       productName: String(r.product_name),
+      brand: r.brand ? String(r.brand) : undefined,
+      sku: r.sku ? String(r.sku) : undefined,
+      imageUrl: r.image_url ? String(r.image_url) : undefined,
+      pricePerUnit: r.price_per_unit ? String(r.price_per_unit) : undefined,
+      nutritionPer100: r.nutrition_json ? JSON.parse(String(r.nutrition_json)) : undefined,
       productUrl: r.product_url ? String(r.product_url) : undefined,
       source: String(r.source) as StorePrice['source'],
       updatedAt: String(r.updated_at),
@@ -194,11 +221,16 @@ export class MiseDb {
   upsertStorePrice(price: StorePrice): void {
     this.db
       .prepare(
-        `INSERT INTO store_prices (store_id, ingredient_id, pack_size, pack_unit, price_eur, product_name, product_url, source, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO store_prices (
+           store_id, ingredient_id, pack_size, pack_unit, price_eur, product_name,
+           brand, sku, image_url, price_per_unit, nutrition_json, product_url, source, updated_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(store_id, ingredient_id) DO UPDATE SET
            pack_size=excluded.pack_size, pack_unit=excluded.pack_unit, price_eur=excluded.price_eur,
-           product_name=excluded.product_name, product_url=excluded.product_url,
+           product_name=excluded.product_name, brand=excluded.brand, sku=excluded.sku,
+           image_url=excluded.image_url, price_per_unit=excluded.price_per_unit,
+           nutrition_json=excluded.nutrition_json, product_url=excluded.product_url,
            source=excluded.source, updated_at=excluded.updated_at`
       )
       .run(
@@ -208,6 +240,11 @@ export class MiseDb {
         price.packUnit,
         price.priceEur,
         price.productName,
+        price.brand ?? null,
+        price.sku ?? null,
+        price.imageUrl ?? null,
+        price.pricePerUnit ?? null,
+        price.nutritionPer100 ? JSON.stringify(price.nutritionPer100) : null,
         price.productUrl ?? null,
         price.source,
         price.updatedAt

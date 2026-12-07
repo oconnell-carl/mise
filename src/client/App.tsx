@@ -25,10 +25,12 @@ import {
   type Allergen,
   type Appliance,
   type DietaryTag,
+  type IngredientCatalogItem,
   type Recipe,
   type RecipeStep,
   type ShoppingListSummary,
   type StoreId,
+  type StoreProductCandidate,
 } from '../shared/types.js';
 import type { EligibleRecipe } from '../shared/planner.js';
 import { formatEur } from '../shared/units.js';
@@ -68,6 +70,11 @@ export function App() {
   const [refreshingStore, setRefreshingStore] = useState(false);
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [priceDraft, setPriceDraft] = useState({ priceEur: '', packSize: '' });
+  const [pickingIngredient, setPickingIngredient] = useState<IngredientCatalogItem | null>(null);
+  const [productQuery, setProductQuery] = useState('');
+  const [productResults, setProductResults] = useState<StoreProductCandidate[]>([]);
+  const [searchingProducts, setSearchingProducts] = useState(false);
+  const [linkingSku, setLinkingSku] = useState<string | null>(null);
 
   const loadAll = useCallback(async (keepWeek?: string) => {
     try {
@@ -224,6 +231,60 @@ export function App() {
       setError(err instanceof Error ? err.message : 'Store refresh failed.');
     } finally {
       setRefreshingStore(false);
+    }
+  };
+
+  const handleOpenProductPicker = async (ing: IngredientCatalogItem) => {
+    if (!data) return;
+    setPickingIngredient(ing);
+    setProductQuery(ing.name);
+    setProductResults([]);
+    setSearchingProducts(true);
+    try {
+      const res = await api.searchStoreProducts(data.settings.selectedStoreId, ing.name, ing.id);
+      setProductResults(res.products);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Product search failed.');
+    } finally {
+      setSearchingProducts(false);
+    }
+  };
+
+  const handleSearchStoreProducts = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!data || !pickingIngredient || !productQuery.trim()) return;
+    setSearchingProducts(true);
+    try {
+      const res = await api.searchStoreProducts(
+        data.settings.selectedStoreId,
+        productQuery.trim(),
+        pickingIngredient.id
+      );
+      setProductResults(res.products);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Product search failed.');
+    } finally {
+      setSearchingProducts(false);
+    }
+  };
+
+  const handleLinkStoreProduct = async (sku: string) => {
+    if (!data || !pickingIngredient) return;
+    setLinkingSku(sku);
+    setError(null);
+    try {
+      const linked = await api.linkStoreProduct(data.settings.selectedStoreId, pickingIngredient.id, sku);
+      setPickingIngredient(null);
+      setNotice(
+        `Linked ${linked.productName} (${formatEur(linked.priceEur)})${
+          linked.nutritionPer100 ? ` · ${linked.nutritionPer100.kcal} kcal/100g` : ''
+        }.`
+      );
+      await loadAll(selectedWeek);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to link product.');
+    } finally {
+      setLinkingSku(null);
     }
   };
 
@@ -666,12 +727,20 @@ export function App() {
                                 ) : (
                                   <Square className="h-5 w-5 shrink-0 text-stone-500" />
                                 )}
+                                {item.imageUrl && (
+                                  <img
+                                    src={item.imageUrl}
+                                    alt=""
+                                    className="h-9 w-9 shrink-0 rounded-lg bg-white object-contain p-0.5"
+                                    loading="lazy"
+                                  />
+                                )}
                                 <div className="flex-1 min-w-0">
                                   <div className={`text-sm font-medium ${item.checked ? 'line-through' : 'text-stone-100'}`}>
-                                    {item.name}
+                                    {item.productName && item.priceSource === 'live' ? item.productName : item.name}
                                   </div>
                                   <div className="truncate text-[11px] text-stone-400">
-                                    Need {item.displayQty} · {item.packsNeeded} pack{item.packsNeeded > 1 ? 's' : ''} ·{' '}
+                                    {item.brand ? `${item.brand} · ` : ''}Need {item.displayQty} · {item.packsNeeded} pack{item.packsNeeded > 1 ? 's' : ''} ·{' '}
                                     {item.sourceRecipes.join(', ')}
                                   </div>
                                 </div>
@@ -838,9 +907,12 @@ export function App() {
                         {selectedStore?.name} Price Catalogue (EUR)
                       </h2>
                       <p className="text-xs text-stone-400">
-                        {selectedStore?.supportsLiveFetch
-                          ? 'Supports polite read-only public price refresh with local fallback.'
-                          : 'Local editable EUR catalogue (no public online grocery catalogue).'}
+                        {data.settings.selectedStoreId === 'dunnes' ||
+                        data.settings.selectedStoreId === 'supervalu'
+                          ? 'Live storefront API sync: real brands, EUR prices, pack sizes & per-100g nutrition.'
+                          : selectedStore?.supportsLiveFetch
+                            ? 'Polite public price check (falls back to local editable EUR catalogue if site blocks automated fetching).'
+                            : 'Local editable EUR catalogue (no public online grocery catalogue).'}
                       </p>
                     </div>
                     <button
@@ -865,22 +937,50 @@ export function App() {
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-stone-800 text-stone-400">
-                          <th className="py-2 pr-3">Ingredient</th>
-                          <th className="py-2 pr-3">Aisle</th>
+                          <th className="py-2 pr-3">Ingredient &amp; Brand</th>
+                          <th className="py-2 pr-3">Nutrition / 100g</th>
                           <th className="py-2 pr-3">Pack</th>
                           <th className="py-2 pr-3">Price</th>
                           <th className="py-2 pr-3">Source</th>
-                          <th className="py-2 text-right">Edit</th>
+                          <th className="py-2 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-800/60">
                         {filteredIngredients.map((ing) => {
                           const p = priceByIng.get(ing.id);
                           const isEditing = editingPriceId === ing.id;
+                          const nutr = p?.nutritionPer100 ?? ing.nutritionPer100;
+                          const canPickLive =
+                            data.settings.selectedStoreId === 'dunnes' ||
+                            data.settings.selectedStoreId === 'supervalu';
                           return (
                             <tr key={ing.id}>
-                              <td className="py-2.5 pr-3 font-medium text-stone-200">{ing.name}</td>
-                              <td className="py-2.5 pr-3 text-stone-400">{ing.aisle}</td>
+                              <td className="py-2.5 pr-3">
+                                <div className="flex items-center gap-2.5">
+                                  {p?.imageUrl && (
+                                    <img
+                                      src={p.imageUrl}
+                                      alt=""
+                                      className="h-8 w-8 shrink-0 rounded-md bg-white object-contain p-0.5"
+                                      loading="lazy"
+                                    />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="font-medium text-stone-200">{ing.name}</div>
+                                    <div className="truncate max-w-[230px] text-[11px] text-stone-400">
+                                      {p?.brand ? <span className="text-amber-300/90">{p.brand}</span> : null}
+                                      {p?.brand && p?.productName ? ' · ' : ''}
+                                      {p?.productName ?? ing.aisle}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-2.5 pr-3 font-mono text-[11px] text-stone-400">
+                                <div>{nutr.kcal} kcal · {nutr.proteinG}g P</div>
+                                <div className="text-[10px] text-stone-500">
+                                  {nutr.carbsG}g C · {nutr.fatG}g F
+                                </div>
+                              </td>
                               <td className="py-2.5 pr-3 font-mono text-stone-300">
                                 {isEditing ? (
                                   <input
@@ -892,7 +992,12 @@ export function App() {
                                     className="w-20 rounded border border-stone-700 bg-stone-950 px-2 py-1 text-xs"
                                   />
                                 ) : (
-                                  `${p?.packSize ?? '-'} ${p?.packUnit ?? ing.baseUnit}`
+                                  <div>
+                                    <div>{`${p?.packSize ?? '-'} ${p?.packUnit ?? ing.baseUnit}`}</div>
+                                    {p?.pricePerUnit && (
+                                      <div className="text-[10px] text-stone-500">{p.pricePerUnit}</div>
+                                    )}
+                                  </div>
                                 )}
                               </td>
                               <td className="py-2.5 pr-3 font-mono text-emerald-400">
@@ -923,7 +1028,7 @@ export function App() {
                                   {p?.source ?? 'local'}
                                 </span>
                               </td>
-                              <td className="py-2.5 text-right">
+                              <td className="py-2.5 text-right whitespace-nowrap space-x-2">
                                 {isEditing ? (
                                   <button
                                     type="button"
@@ -933,19 +1038,30 @@ export function App() {
                                     Save
                                   </button>
                                 ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingPriceId(ing.id);
-                                      setPriceDraft({
-                                        priceEur: String(p?.priceEur ?? 1.5),
-                                        packSize: String(p?.packSize ?? 100),
-                                      });
-                                    }}
-                                    className="text-amber-400 hover:underline"
-                                  >
-                                    Edit
-                                  </button>
+                                  <>
+                                    {canPickLive && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenProductPicker(ing)}
+                                        className="text-emerald-400 hover:underline"
+                                      >
+                                        Brand
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingPriceId(ing.id);
+                                        setPriceDraft({
+                                          priceEur: String(p?.priceEur ?? 1.5),
+                                          packSize: String(p?.packSize ?? 100),
+                                        });
+                                      }}
+                                      className="text-amber-400 hover:underline"
+                                    >
+                                      Edit
+                                    </button>
+                                  </>
                                 )}
                               </td>
                             </tr>
@@ -1026,6 +1142,85 @@ export function App() {
                     <span className="font-mono text-xs font-semibold text-emerald-400">
                       {formatEur(c.metrics.totalCostEur)}
                     </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pickingIngredient && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4">
+          <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-t-2xl border border-stone-700 bg-stone-900 sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
+              <div>
+                <h3 className="text-sm font-semibold text-stone-100">
+                  Pick {selectedStore?.name} Product
+                </h3>
+                <p className="text-[11px] text-stone-400">
+                  For {pickingIngredient.name} · links real brand, price &amp; nutrition label
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickingIngredient(null)}
+                className="text-xs text-stone-400 hover:text-stone-200"
+              >
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleSearchStoreProducts} className="flex gap-2 border-b border-stone-800 px-4 py-3">
+              <input
+                value={productQuery}
+                onChange={(e) => setProductQuery(e.target.value)}
+                placeholder="Search brand or product (e.g. Kerrygold, Manor Farm)…"
+                className="flex-1 rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100"
+              />
+              <button
+                type="submit"
+                disabled={searchingProducts}
+                className="rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                {searchingProducts ? '…' : 'Search'}
+              </button>
+            </form>
+            <div className="flex-1 divide-y divide-stone-800 overflow-y-auto p-3">
+              {searchingProducts ? (
+                <p className="p-4 text-center text-xs text-stone-400">
+                  Searching {selectedStore?.name}…
+                </p>
+              ) : productResults.length === 0 ? (
+                <p className="p-4 text-center text-xs text-stone-400">
+                  No products found. Try a broader search term.
+                </p>
+              ) : (
+                productResults.map((prod) => (
+                  <button
+                    key={prod.sku}
+                    type="button"
+                    disabled={linkingSku !== null}
+                    onClick={() => handleLinkStoreProduct(prod.sku)}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-stone-800/70 disabled:opacity-50"
+                  >
+                    {prod.imageUrl && (
+                      <img
+                        src={prod.imageUrl}
+                        alt=""
+                        className="h-10 w-10 shrink-0 rounded-lg bg-white object-contain p-0.5"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-medium text-stone-100">{prod.name}</div>
+                      <div className="text-[11px] text-stone-400">
+                        <span className="text-amber-300/90">{prod.brand}</span>
+                        {prod.rawSizeLabel ? ` · ${prod.rawSizeLabel}` : ''}
+                        {prod.pricePerUnit ? ` · ${prod.pricePerUnit}` : ''}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right font-mono text-xs font-semibold text-emerald-400">
+                      {linkingSku === prod.sku ? 'Linking…' : formatEur(prod.priceEur)}
+                    </div>
                   </button>
                 ))
               )}

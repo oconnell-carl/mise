@@ -8,6 +8,7 @@ import type {
   StoreId,
   StoreInfo,
   StorePrice,
+  StoreProductCandidate,
 } from '../shared/types.js';
 import type { EligibleRecipe } from '../shared/planner.js';
 import type { StoreRefreshResult } from '../server/storeFetcher.js';
@@ -97,4 +98,16 @@ export const api = {
     jsonFetch<StoreRefreshResult>(`/api/stores/${encodeURIComponent(storeId)}/refresh`, {
       method: 'POST',
     }),
+  searchStoreProducts: (storeId: StoreId, query: string, ingredientId?: string) => {
+    const params = new URLSearchParams({ q: query });
+    if (ingredientId) params.set('ingredientId', ingredientId);
+    return jsonFetch<{ storeId: StoreId; query: string; products: StoreProductCandidate[] }>(
+      `/api/stores/${encodeURIComponent(storeId)}/search?${params.toString()}`
+    );
+  },
+  linkStoreProduct: (storeId: StoreId, ingredientId: string, sku: string) =>
+    jsonFetch<StorePrice>(
+      `/api/stores/${encodeURIComponent(storeId)}/prices/${encodeURIComponent(ingredientId)}/link-product`,
+      { method: 'POST', body: JSON.stringify({ sku }) }
+    ),
 };

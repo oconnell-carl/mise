@@ -139,9 +139,29 @@ export interface StorePrice {
   packUnit: BaseUnit;
   priceEur: number;
   productName: string;
+  brand?: string;
+  sku?: string;
+  imageUrl?: string;
+  pricePerUnit?: string;
+  nutritionPer100?: NutritionProfile;
   productUrl?: string;
   source: PriceSource;
   updatedAt: string;
+}
+
+export interface StoreProductCandidate {
+  storeId: StoreId;
+  sku: string;
+  name: string;
+  brand: string;
+  priceEur: number;
+  pricePerUnit?: string;
+  packSize: number;
+  packUnit: BaseUnit;
+  rawSizeLabel?: string;
+  imageUrl?: string;
+  productUrl: string;
+  nutritionPer100?: NutritionProfile;
 }
 
 export interface RecipeIngredient {
@@ -219,6 +239,9 @@ export interface ShoppingListItem {
   key: string;
   ingredientId: string;
   name: string;
+  productName?: string;
+  brand?: string;
+  imageUrl?: string;
   aisle: Aisle;
   totalBaseQty: number;
   baseUnit: BaseUnit;

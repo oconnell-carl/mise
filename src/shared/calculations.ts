@@ -49,20 +49,22 @@ export function calculateRecipeMetrics(
     const catalogItem = catalogMap.get(ing.ingredientId);
     const base = toBaseQuantity(scaledQty, ing.unit, catalogItem);
 
+    const price = priceMap.get(priceKey(storeId, ing.ingredientId));
+
     if (catalogItem) {
       for (const a of catalogItem.allergens) {
         allergenSet.add(a);
       }
       const gramsEq = toGramsEquivalent(base.amount, base.unit, catalogItem.gramsPerPiece);
       const factor = gramsEq / 100;
-      nutritionTotal.kcal += catalogItem.nutritionPer100.kcal * factor;
-      nutritionTotal.proteinG += catalogItem.nutritionPer100.proteinG * factor;
-      nutritionTotal.carbsG += catalogItem.nutritionPer100.carbsG * factor;
-      nutritionTotal.fatG += catalogItem.nutritionPer100.fatG * factor;
-      nutritionTotal.fiberG += catalogItem.nutritionPer100.fiberG * factor;
+      const nutr = price?.nutritionPer100 ?? catalogItem.nutritionPer100;
+      nutritionTotal.kcal += nutr.kcal * factor;
+      nutritionTotal.proteinG += nutr.proteinG * factor;
+      nutritionTotal.carbsG += nutr.carbsG * factor;
+      nutritionTotal.fatG += nutr.fatG * factor;
+      nutritionTotal.fiberG += nutr.fiberG * factor;
     }
 
-    const price = priceMap.get(priceKey(storeId, ing.ingredientId));
     if (price && price.packSize > 0) {
       // Proportional ingredient cost for the meal
       const unitCost = price.priceEur / price.packSize;
@@ -164,6 +166,9 @@ export function aggregateShoppingList(
       key,
       ingredientId: acc.ingredientId,
       name: acc.name,
+      productName: price?.productName,
+      brand: price?.brand,
+      imageUrl: price?.imageUrl,
       aisle: acc.aisle,
       totalBaseQty: round2(acc.totalBaseQty),
       baseUnit: acc.baseUnit,

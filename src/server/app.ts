@@ -18,7 +18,11 @@ import {
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
 import { MiseDb } from './db.js';
 import { importRecipeFromUrl, isHttpUrl } from './urlImporter.js';
-import { refreshStorePricesLive } from './storeFetcher.js';
+import {
+  fetchStoreProductDetail,
+  refreshStorePricesLive,
+  searchStoreProducts,
+} from './storeFetcher.js';
 
 export function getMondayIso(date = new Date()): string {
   // Compute local calendar date in Europe/Dublin so IST summer midnight does not drift
@@ -405,11 +409,83 @@ export function createApp(db: MiseDb) {
       productName: typeof req.body?.productName === 'string' && req.body.productName.trim()
         ? req.body.productName.trim()
         : existing?.productName ?? ingredientId,
+      brand: typeof req.body?.brand === 'string' && req.body.brand.trim()
+        ? req.body.brand.trim()
+        : existing?.brand,
+      sku: existing?.sku,
+      imageUrl: existing?.imageUrl,
+      pricePerUnit: existing?.pricePerUnit,
+      nutritionPer100: existing?.nutritionPer100,
       productUrl: existing?.productUrl,
       source: 'local',
       updatedAt: new Date().toISOString(),
     };
     db.upsertStorePrice(updated);
+    res.json(updated);
+  });
+
+  app.get('/api/stores/:storeId/search', async (req, res) => {
+    const storeId = req.params.storeId as StoreId;
+    if (!IRISH_STORES.some((s) => s.id === storeId)) {
+      res.status(400).json({ error: 'Unknown storeId.' });
+      return;
+    }
+    const q = String(req.query.q ?? '').trim();
+    if (!q || q.length > 120) {
+      res.status(400).json({ error: 'Query parameter q (1-120 chars) is required.' });
+      return;
+    }
+    const ingredientId = typeof req.query.ingredientId === 'string' ? req.query.ingredientId : undefined;
+    const { catalogMap } = buildMaps();
+    const ingredient = ingredientId ? catalogMap.get(ingredientId) : undefined;
+    const products = await searchStoreProducts(storeId, q, ingredient, 12);
+    res.json({ storeId, query: q, products });
+  });
+
+  app.post('/api/stores/:storeId/prices/:ingredientId/link-product', async (req, res) => {
+    const storeId = req.params.storeId as StoreId;
+    const ingredientId = req.params.ingredientId;
+    if (!IRISH_STORES.some((s) => s.id === storeId)) {
+      res.status(400).json({ error: 'Unknown storeId.' });
+      return;
+    }
+    const sku = String(req.body?.sku ?? '').trim();
+    if (!sku) {
+      res.status(400).json({ error: 'sku is required.' });
+      return;
+    }
+    const { catalogMap } = buildMaps();
+    const ingredient = catalogMap.get(ingredientId);
+    if (!ingredient) {
+      res.status(404).json({ error: 'Ingredient not found.' });
+      return;
+    }
+    const detail = await fetchStoreProductDetail(storeId, sku, ingredient);
+    if (!detail) {
+      res.status(404).json({ error: 'Could not fetch product details from store.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const updated: StorePrice = {
+      storeId,
+      ingredientId,
+      packSize: detail.packSize,
+      packUnit: detail.packUnit,
+      priceEur: detail.priceEur,
+      productName: detail.name,
+      brand: detail.brand,
+      sku: detail.sku,
+      imageUrl: detail.imageUrl,
+      pricePerUnit: detail.pricePerUnit,
+      nutritionPer100: detail.nutritionPer100,
+      productUrl: detail.productUrl,
+      source: 'live',
+      updatedAt: nowIso,
+    };
+    db.upsertStorePrice(updated);
+    if (detail.nutritionPer100) {
+      db.upsertIngredient({ ...ingredient, nutritionPer100: detail.nutritionPer100 });
+    }
     res.json(updated);
   });
 
@@ -425,7 +501,8 @@ export function createApp(db: MiseDb) {
       ingredients,
       priceMap,
       (updated) => db.upsertStorePrice(updated),
-      6
+      100,
+      (ing, nutrition) => db.upsertIngredient({ ...ing, nutritionPer100: nutrition })
     );
     res.json(result);
   });
