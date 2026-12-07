@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { findSwapCandidates, generateWeeklyPlan } from '../src/shared/planner.js';
+import {
+  filterEligibleRecipes,
+  findSwapCandidates,
+  generateWeeklyPlan,
+  scoreRecipeForSettings,
+} from '../src/shared/planner.js';
 import { priceKey } from '../src/shared/calculations.js';
 import { ALL_APPLIANCES, type HouseholdSettings } from '../src/shared/types.js';
 import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS } from '../src/server/seedData.js';
@@ -18,6 +23,7 @@ const baseSettings: HouseholdSettings = {
   dietaryPreferences: [],
   blockedAllergens: [],
   availableAppliances: [...ALL_APPLIANCES],
+  onboardingCompleted: true,
 };
 
 describe('generateWeeklyPlan', () => {
@@ -88,5 +94,54 @@ describe('generateWeeklyPlan', () => {
     const candidates = findSwapCandidates(plan.days, 0, recipes, baseSettings, catalogMap, priceMap);
     expect(candidates.length).toBeGreaterThan(0);
     expect(candidates.every((c) => c.recipe.id !== plan.days[0]!.recipeId)).toBe(true);
+  });
+
+  it('scores recipes higher when they match food priorities and nutrition targets', () => {
+    const highProteinSettings: HouseholdSettings = {
+      ...baseSettings,
+      weeklyBudgetEur: 120,
+      foodPriorities: ['high-protein', 'macro-targets'],
+      nutritionTargets: { perMealKcal: 600, proteinG: 45, carbsG: 50, fatG: 18 },
+    };
+
+    const eligible = filterEligibleRecipes(recipes, highProteinSettings, catalogMap, priceMap);
+    const scored = eligible
+      .map((e) => ({ e, score: scoreRecipeForSettings(e, highProteinSettings) }))
+      .sort((a, b) => b.score - a.score);
+
+    expect(scored.length).toBeGreaterThan(2);
+    expect(scored[0]!.score).toBeGreaterThan(scored[scored.length - 1]!.score);
+    expect(scored[0]!.e.metrics.nutritionPerServing.proteinG).toBeGreaterThan(
+      scored[scored.length - 1]!.e.metrics.nutritionPerServing.proteinG
+    );
+  });
+
+  it('never violates weekly budget cap or blocked allergens when nutrition targets and priorities are set', () => {
+    const strictSettings: HouseholdSettings = {
+      ...baseSettings,
+      weeklyBudgetEur: 48,
+      blockedAllergens: ['dairy', 'fish', 'peanuts', 'sesame'],
+      foodPriorities: ['high-protein', 'comfort-food', 'quick-prep', 'macro-targets'],
+      nutritionTargets: { dailyKcal: 2400, perMealKcal: 700, proteinG: 50, carbsG: 65, fatG: 20 },
+      kidFriendly: true,
+    };
+
+    for (const seed of [1, 7, 42, 99, 2026]) {
+      const res = generateWeeklyPlan(recipes, strictSettings, catalogMap, priceMap, [], seed);
+      expect(res.ok).toBe(true);
+      if (!res.ok) continue;
+
+      expect(res.days).toHaveLength(7);
+      expect(res.totalCostEur).toBeLessThanOrEqual(strictSettings.weeklyBudgetEur + 0.001);
+
+      const byId = new Map(recipes.map((r) => [r.id, r]));
+      for (const day of res.days) {
+        const r = byId.get(day.recipeId)!;
+        for (const ing of r.ingredients) {
+          const cat = catalogMap.get(ing.ingredientId);
+          expect(cat?.allergens.some((a) => strictSettings.blockedAllergens.includes(a))).toBe(false);
+        }
+      }
+    }
   });
 });

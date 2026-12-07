@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import {
   AISLE_ORDER,
+  type HouseholdSettings,
   type IngredientCatalogItem,
   type RecipeStep,
   type ShoppingListSummary,
@@ -24,6 +25,7 @@ import { WeeklyPlanView } from './components/WeeklyPlanView.js';
 import { RecipesView } from './components/RecipesView.js';
 import { ImportRecipeSheet } from './components/ImportRecipeSheet.js';
 import { GroceryListView } from './components/GroceryListView.js';
+import { OnboardingFlow } from './components/OnboardingFlow.js';
 import {
   BottomSheet,
   LimeButton,
@@ -42,6 +44,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>('plan');
   const [selectedWeek, setSelectedWeek] = useState<string>('');
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   // Shopping list state
   const [shopList, setShopList] = useState<ShoppingListSummary | null>(null);
@@ -289,14 +292,36 @@ export function App() {
     await loadAll(selectedWeek);
   };
 
-  const handleRestartOnboarding = () => {
-    try {
-      window.localStorage.removeItem('mise:onboarding-completed');
-    } catch {
-      // ignore storage errors
+  const handleCompleteOnboarding = async (nextSettings: HouseholdSettings) => {
+    if (!data) return;
+    const week = selectedWeek || data.currentWeek;
+    await api.updateSettings({
+      ...nextSettings,
+      nutritionTargets: nextSettings.nutritionTargets ?? null,
+      onboardingCompleted: data.settings.onboardingCompleted,
+    });
+    const res = await api.generatePlan(week, false);
+    if (!data.settings.onboardingCompleted) {
+      await api.updateSettings({ onboardingCompleted: true });
     }
-    window.dispatchEvent(new CustomEvent('mise:restart-onboarding'));
-    setNotice('Onboarding reset — adjust your budget, diet, kitchen, and store settings anytime.');
+    await loadAll(week);
+    setShowOnboarding(false);
+    setTab('plan');
+    setNotice(
+      `Your 7-day plan is ready (${formatEur(res.totalCostEur)} — ${formatEur(res.remainingBudgetEur)} under cap).`
+    );
+  };
+
+  const handleSkipOnboarding = async () => {
+    if (data && !data.settings.onboardingCompleted) {
+      await api.updateSettings({ onboardingCompleted: true });
+      await loadAll(selectedWeek);
+    }
+    setShowOnboarding(false);
+  };
+
+  const handleRestartOnboarding = () => {
+    setShowOnboarding(true);
   };
 
   if (loading || !data) {
@@ -305,6 +330,19 @@ export function App() {
         <span className="text-2xl font-extrabold italic tracking-tight text-forest">mise</span>
         <span className="text-xs font-medium text-sage">Loading your kitchen…</span>
       </div>
+    );
+  }
+
+  if (showOnboarding || !data.settings.onboardingCompleted) {
+    return (
+      <OnboardingFlow
+        initialSettings={data.settings}
+        stores={data.stores}
+        canCancel={data.settings.onboardingCompleted}
+        onComplete={handleCompleteOnboarding}
+        onSkip={handleSkipOnboarding}
+        onCancel={() => setShowOnboarding(false)}
+      />
     );
   }
 

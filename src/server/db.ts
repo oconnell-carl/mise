@@ -19,6 +19,9 @@ export const DEFAULT_SETTINGS: HouseholdSettings = {
   dietaryPreferences: [],
   blockedAllergens: [],
   availableAppliances: [...ALL_APPLIANCES],
+  onboardingCompleted: false,
+  foodPriorities: [],
+  kidFriendly: false,
 };
 
 export class MiseDb {
