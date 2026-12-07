@@ -177,8 +177,25 @@ export function buildSeedStorePrices(nowIso: string): StorePrice[] {
   return prices;
 }
 
+export const SEED_RECIPE_IMAGES: Record<string, string> = {
+  'tuscan-chicken-pasta': '/api/recipe-images/tuscan-chicken-pasta.jpg',
+  'red-lentil-dahl': '/api/recipe-images/red-lentil-dahl.jpg',
+  'honey-soy-salmon-bowls': '/api/recipe-images/honey-soy-salmon-bowls.jpg',
+  'crispy-halloumi-fajitas': '/api/recipe-images/crispy-halloumi-fajitas.jpg',
+  'beef-bolognese': '/api/recipe-images/beef-bolognese.jpg',
+  'smoky-chickpea-chorizo-stew': '/api/recipe-images/smoky-chickpea-chorizo-stew.jpg',
+  'black-bean-sweet-potato-chilli': '/api/recipe-images/black-bean-sweet-potato-chilli.jpg',
+  'crispy-tofu-peanut-noodles': '/api/recipe-images/crispy-tofu-peanut-noodles.jpg',
+  'lemon-herb-cod-potatoes': '/api/recipe-images/lemon-herb-cod-potatoes.jpg',
+  'turkey-burrito-bowls': '/api/recipe-images/turkey-burrito-bowls.jpg',
+  'chicken-thigh-traybake': '/api/recipe-images/chicken-thigh-traybake.jpg',
+  'mushroom-egg-fried-rice': '/api/recipe-images/mushroom-egg-fried-rice.jpg',
+  'shakshuka-pitta': '/api/recipe-images/shakshuka-pitta.jpg',
+  'chickpea-spinach-curry': '/api/recipe-images/chickpea-spinach-curry.jpg',
+};
+
 export function buildSeedRecipes(nowIso: string): Recipe[] {
-  return [
+  const recipes: Recipe[] = [
     {
       id: 'tuscan-chicken-pasta',
       title: 'Creamy Tuscan Chicken Pasta',
@@ -584,4 +601,7 @@ export function buildSeedRecipes(nowIso: string): Recipe[] {
       updatedAt: nowIso,
     },
   ];
+  return recipes.map((r) =>
+    SEED_RECIPE_IMAGES[r.id] ? { ...r, imageUrl: SEED_RECIPE_IMAGES[r.id] } : r
+  );
 }

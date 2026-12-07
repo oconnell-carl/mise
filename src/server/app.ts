@@ -24,7 +24,7 @@ import {
 } from '../shared/calculations.js';
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
 import { MiseDb } from './db.js';
-import { importRecipeFromUrl, isHttpUrl } from './urlImporter.js';
+import { importRecipeFromUrl, isHttpUrl, isSafeRecipeImageUrl } from './urlImporter.js';
 import {
   fetchStoreProductDetail,
   refreshStorePricesLive,
@@ -64,6 +64,10 @@ export function createApp(db: MiseDb) {
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, app: 'mise', timestamp: new Date().toISOString() });
   });
+
+  // Locally bundled recipe photos (zero runtime third-party requests)
+  const recipeImagesDir = path.resolve(import.meta.dirname, 'assets/recipes');
+  app.use('/api/recipe-images', express.static(recipeImagesDir, { maxAge: '7d' }));
 
   // Full initial state for the UI
   app.get('/api/bootstrap', (_req, res) => {
@@ -225,6 +229,7 @@ export function createApp(db: MiseDb) {
       prepMin: body.prepMin ?? 10,
       cookMin: body.cookMin ?? 20,
       sourceUrl: isHttpUrl(body.sourceUrl) ? body.sourceUrl!.trim() : undefined,
+      imageUrl: isSafeRecipeImageUrl(body.imageUrl) ? body.imageUrl!.trim() : undefined,
       isFavorite: Boolean(body.isFavorite),
       dietaryTags: Array.isArray(body.dietaryTags) ? body.dietaryTags : [],
       appliances: Array.isArray(body.appliances) && body.appliances.length > 0 ? body.appliances : ['hob'],
@@ -254,6 +259,12 @@ export function createApp(db: MiseDb) {
             ? body.sourceUrl.trim()
             : undefined
           : existing.sourceUrl,
+      imageUrl:
+        body.imageUrl !== undefined
+          ? isSafeRecipeImageUrl(body.imageUrl)
+            ? body.imageUrl.trim()
+            : undefined
+          : existing.imageUrl,
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),
     };

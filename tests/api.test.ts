@@ -182,4 +182,50 @@ describe('mise API integration', () => {
     const cleared = (await clearRes.json()) as { nutritionTargets?: unknown };
     expect(cleared.nutritionTargets).toBeUndefined();
   });
+
+  it('serves bundled local imageUrl on seeded recipes and sanitizes unsafe/private imageUrl on create/update', async () => {
+    const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
+    const boot = (await bootRes.json()) as { recipes: Array<{ id: string; imageUrl?: string }> };
+    const seeded = boot.recipes.filter((r) => !r.id.startsWith('recipe-'));
+    expect(seeded.length).toBeGreaterThanOrEqual(14);
+    expect(
+      seeded.every((r) => typeof r.imageUrl === 'string' && r.imageUrl.startsWith('/api/recipe-images/'))
+    ).toBe(true);
+
+    // Verify bundled image asset is served locally with image/jpeg
+    const imgRes = await fetch(`${baseUrl}${seeded[0]!.imageUrl}`);
+    expect(imgRes.status).toBe(200);
+    expect(imgRes.headers.get('content-type')).toMatch(/^image\/jpeg/);
+
+    const createRes = await fetch(`${baseUrl}/api/recipes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Photo Sanitize Test',
+        imageUrl: 'javascript:alert(1)',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: string; imageUrl?: string };
+    expect(created.imageUrl).toBeUndefined();
+
+    // Private/loopback/tailnet image URLs must be rejected (S1 regression)
+    const privateRes = await fetch(`${baseUrl}/api/recipes/${created.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageUrl: 'http://192.168.1.1/pixel.png' }),
+    });
+    expect(privateRes.status).toBe(200);
+    const afterPrivate = (await privateRes.json()) as { imageUrl?: string };
+    expect(afterPrivate.imageUrl).toBeUndefined();
+
+    const updateRes = await fetch(`${baseUrl}/api/recipes/${created.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageUrl: 'https://cdn.example.com/dish.jpg' }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updated = (await updateRes.json()) as { imageUrl?: string };
+    expect(updated.imageUrl).toBe('https://cdn.example.com/dish.jpg');
+  });
 });

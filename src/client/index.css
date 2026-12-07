@@ -1,12 +1,60 @@
 @import "tailwindcss";
 
+@theme {
+  --color-cream: #F6F6F1;
+  --color-surface: #FFFFFF;
+  --color-forest: #14301E;
+  --color-forest-hover: #1D422A;
+  --color-forest-soft: #234E33;
+  --color-lime: #D8F94A;
+  --color-lime-hover: #CEEF3E;
+  --color-lime-soft: #ECF7C8;
+  --color-sage: #6B7268;
+  --color-sage-light: #8A9187;
+  --color-mist: #EAEBE4;
+  --color-border-warm: #E5E6DC;
+  --color-danger: #B93232;
+  --color-danger-soft: #FDECEC;
+
+  --font-sans: "Plus Jakarta Sans", "Avenir Next", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  --shadow-card: 0 2px 12px rgba(20, 48, 30, 0.045);
+  --shadow-floating: 0 10px 30px rgba(20, 48, 30, 0.12), 0 2px 8px rgba(20, 48, 30, 0.06);
+  --shadow-lime: 0 8px 20px rgba(216, 249, 74, 0.45);
+}
+
+:root {
+  --mise-canvas: #F6F6F1;
+  --mise-surface: #FFFFFF;
+  --mise-forest: #14301E;
+  --mise-forest-hover: #1D422A;
+  --mise-lime: #D8F94A;
+  --mise-lime-soft: #ECF7C8;
+  --mise-muted: #6B7268;
+  --mise-mist: #EAEBE4;
+  --mise-border: #E5E6DC;
+}
+
 @layer base {
+  html {
+    background-color: var(--mise-canvas);
+    color: var(--mise-forest);
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    font-family: var(--font-sans);
+    background-color: var(--mise-canvas);
+    color: var(--mise-forest);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4 {
+    letter-spacing: -0.02em;
   }
 }
 
-/* Whipp-inspired electric-lime budget range slider */
+/* Whipp-inspired electric-lime budget range slider (Onboarding) */
 .mise-budget-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -41,4 +89,40 @@
   box-shadow: 0 3px 10px rgba(20, 48, 30, 0.22);
   cursor: pointer;
   transition: transform 0.12s ease;
+}
+
+/* Custom Whipp-inspired range slider for household budget cap (Profile) */
+input[type="range"].mise-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 9999px;
+  outline: none;
+}
+
+input[type="range"].mise-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--mise-lime);
+  border: 3px solid var(--mise-forest);
+  box-shadow: 0 2px 6px rgba(20, 48, 30, 0.22);
+  cursor: pointer;
+  transition: transform 150ms ease;
+}
+
+input[type="range"].mise-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+input[type="range"].mise-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--mise-lime);
+  border: 3px solid var(--mise-forest);
+  box-shadow: 0 2px 6px rgba(20, 48, 30, 0.22);
+  cursor: pointer;
 }
