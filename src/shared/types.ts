@@ -251,6 +251,7 @@ export interface ShoppingListItem {
   packUnit: BaseUnit;
   packPriceEur: number;
   estimatedCostEur: number;
+  proportionalCostEur: number;
   priceSource: PriceSource;
   checked: boolean;
   sourceRecipes: string[];

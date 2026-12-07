@@ -160,6 +160,8 @@ export function aggregateShoppingList(
     const packPriceEur = price?.priceEur ?? 0;
     const packsNeeded = packSize > 0 ? Math.max(1, Math.ceil(acc.totalBaseQty / packSize)) : 1;
     const estimatedCostEur = round2(packsNeeded * packPriceEur);
+    const proportionalCostEur =
+      price && price.packSize > 0 ? round2((acc.totalBaseQty / price.packSize) * price.priceEur) : 0;
     totalBasketCostEur += estimatedCostEur;
 
     items.push({
@@ -178,6 +180,7 @@ export function aggregateShoppingList(
       packUnit,
       packPriceEur: round2(packPriceEur),
       estimatedCostEur,
+      proportionalCostEur,
       priceSource: price?.source ?? 'local',
       checked: checkedKeys.has(key),
       sourceRecipes: Array.from(acc.sourceRecipes).sort(),

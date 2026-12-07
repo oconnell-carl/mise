@@ -11,8 +11,6 @@ import {
   Heart,
   Link2,
   Plus,
-  CheckSquare,
-  Square,
   AlertCircle,
   Search,
   Check,
@@ -37,6 +35,7 @@ import { formatEur } from '../shared/units.js';
 import { api, type BootstrapPayload } from './api.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
+import { GroceryListView } from './components/GroceryListView.js';
 
 type Tab = 'plan' | 'recipes' | 'shop' | 'stores';
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -200,17 +199,29 @@ export function App() {
 
   const handleToggleCheck = async (itemKey: string, checked: boolean) => {
     if (!selectedWeek) return;
+    const applyCheck = (targetChecked: boolean) => {
+      setShopList((prev) => {
+        if (!prev) return prev;
+        const items = prev.items.map((i) =>
+          i.key === itemKey ? { ...i, checked: targetChecked } : i
+        );
+        const byAisle = { ...prev.byAisle };
+        for (const a of AISLE_ORDER) {
+          byAisle[a] = byAisle[a].map((i) =>
+            i.key === itemKey ? { ...i, checked: targetChecked } : i
+          );
+        }
+        return { ...prev, items, byAisle, checkedCount: items.filter((i) => i.checked).length };
+      });
+    };
     // Optimistic update
-    setShopList((prev) => {
-      if (!prev) return prev;
-      const items = prev.items.map((i) => (i.key === itemKey ? { ...i, checked } : i));
-      const byAisle = { ...prev.byAisle };
-      for (const a of AISLE_ORDER) {
-        byAisle[a] = byAisle[a].map((i) => (i.key === itemKey ? { ...i, checked } : i));
-      }
-      return { ...prev, items, byAisle, checkedCount: items.filter((i) => i.checked).length };
-    });
-    await api.toggleShopCheck(selectedWeek, itemKey, checked);
+    applyCheck(checked);
+    try {
+      await api.toggleShopCheck(selectedWeek, itemKey, checked);
+    } catch (err) {
+      applyCheck(!checked);
+      setError(err instanceof Error ? err.message : 'Could not update item check state.');
+    }
   };
 
   const handleUpdateSettings = async (patch: Parameters<typeof api.updateSettings>[0]) => {
@@ -328,20 +339,52 @@ export function App() {
     storeSearch.trim() ? i.name.toLowerCase().includes(storeSearch.toLowerCase()) : true
   );
 
+  const isShopLightView = tab === 'shop' && !selectedRecipe;
+
   return (
-    <div className="min-h-screen bg-stone-950 pb-24 text-stone-100 sm:pb-10">
+    <div
+      className={`min-h-screen ${
+        isShopLightView
+          ? 'bg-[#F7F5F0] text-[#14301E] pb-16 sm:pb-10'
+          : 'bg-stone-950 pb-24 text-stone-100 sm:pb-10'
+      }`}
+    >
       {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-stone-800/90 bg-stone-950/90 backdrop-blur">
+      <header
+        className={`sticky top-0 z-30 border-b backdrop-blur ${
+          isShopLightView
+            ? 'hidden border-[#E6E1D6] bg-[#F7F5F0]/90 sm:block'
+            : 'border-stone-800/90 bg-stone-950/90'
+        }`}
+      >
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <span className="text-lg font-bold tracking-tight text-stone-100">mise</span>
-            <span className="hidden rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] font-medium text-stone-300 sm:inline">
+            <span
+              className={`text-lg font-bold tracking-tight ${
+                isShopLightView ? 'text-[#14301E]' : 'text-stone-100'
+              }`}
+            >
+              mise
+            </span>
+            <span
+              className={`hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline ${
+                isShopLightView
+                  ? 'bg-[#EAE6DD] text-[#35473B]'
+                  : 'bg-stone-800 text-stone-300'
+              }`}
+            >
               {selectedStore?.name} · EUR
             </span>
           </div>
 
           {/* Desktop Tab Bar */}
-          <nav className="hidden items-center gap-1 rounded-xl border border-stone-800 bg-stone-900 p-1 sm:flex">
+          <nav
+            className={`hidden items-center gap-1 rounded-xl border p-1 sm:flex ${
+              isShopLightView
+                ? 'border-[#E6E1D6] bg-white'
+                : 'border-stone-800 bg-stone-900'
+            }`}
+          >
             {(
               [
                 ['plan', 'Plan', CalendarDays],
@@ -359,8 +402,12 @@ export function App() {
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   tab === key
-                    ? 'bg-stone-100 text-stone-950'
-                    : 'text-stone-400 hover:text-stone-100'
+                    ? isShopLightView
+                      ? 'bg-[#14301E] text-white'
+                      : 'bg-stone-100 text-stone-950'
+                    : isShopLightView
+                      ? 'text-[#5C6B61] hover:text-[#14301E]'
+                      : 'text-stone-400 hover:text-stone-100'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -371,21 +418,57 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5">
+      <main
+        className={
+          isShopLightView
+            ? 'mx-auto max-w-5xl space-y-4 px-0 py-0 sm:px-4 sm:py-2'
+            : 'mx-auto max-w-5xl space-y-5 px-4 py-5'
+        }
+      >
         {error && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-red-800/70 bg-red-950/50 p-3.5 text-xs text-red-200">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          <div
+            className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-xs ${
+              isShopLightView
+                ? 'mx-4 mt-3 border-red-200 bg-red-50 text-red-800 sm:mx-0'
+                : 'border-red-800/70 bg-red-950/50 text-red-200'
+            }`}
+          >
+            <AlertCircle
+              className={`mt-0.5 h-4 w-4 shrink-0 ${
+                isShopLightView ? 'text-red-600' : 'text-red-400'
+              }`}
+            />
             <span className="flex-1">{error}</span>
-            <button type="button" onClick={() => setError(null)} className="text-red-400 hover:underline">
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className={`${isShopLightView ? 'text-red-700' : 'text-red-400'} hover:underline`}
+            >
               Dismiss
             </button>
           </div>
         )}
         {notice && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-emerald-800/70 bg-emerald-950/40 p-3.5 text-xs text-emerald-200">
-            <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+          <div
+            className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-xs ${
+              isShopLightView
+                ? 'mx-4 mt-3 border-emerald-200 bg-emerald-50 text-emerald-900 sm:mx-0'
+                : 'border-emerald-800/70 bg-emerald-950/40 text-emerald-200'
+            }`}
+          >
+            <Check
+              className={`mt-0.5 h-4 w-4 shrink-0 ${
+                isShopLightView ? 'text-emerald-700' : 'text-emerald-400'
+              }`}
+            />
             <span className="flex-1">{notice}</span>
-            <button type="button" onClick={() => setNotice(null)} className="text-emerald-400 hover:underline">
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className={`${
+                isShopLightView ? 'text-emerald-800' : 'text-emerald-400'
+              } hover:underline`}
+            >
               Dismiss
             </button>
           </div>
@@ -678,84 +761,19 @@ export function App() {
 
             {/* SHOP TAB */}
             {tab === 'shop' && shopList && (
-              <div className="space-y-5">
-                <section className="rounded-2xl border border-stone-800 bg-stone-900/70 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-base font-bold text-stone-100">
-                        Shopping List — {selectedStore?.name}
-                      </h2>
-                      <p className="text-xs text-stone-400">
-                        Week of {shopList.weekStart} · {shopList.checkedCount} / {shopList.totalCount} items in trolley
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-lg font-bold text-emerald-400">
-                        {formatEur(shopList.totalBasketCostEur)}
-                      </div>
-                      <div className="text-[11px] text-stone-400">
-                        Est. supermarket basket ({formatEur(shopList.mealProportionalCostEur)} used in meals)
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                <div className="space-y-4">
-                  {AISLE_ORDER.map((aisle) => {
-                    const items = shopList.byAisle[aisle] ?? [];
-                    if (items.length === 0) return null;
-                    return (
-                      <section
-                        key={aisle}
-                        className="rounded-2xl border border-stone-800 bg-stone-900/60 overflow-hidden"
-                      >
-                        <div className="border-b border-stone-800 bg-stone-900 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-stone-400">
-                          {aisle} ({items.length})
-                        </div>
-                        <ul className="divide-y divide-stone-800/70">
-                          {items.map((item) => (
-                            <li key={item.key}>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleCheck(item.key, !item.checked)}
-                                className={`flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-stone-800/40 ${
-                                  item.checked ? 'opacity-50' : ''
-                                }`}
-                              >
-                                {item.checked ? (
-                                  <CheckSquare className="h-5 w-5 shrink-0 text-emerald-400" />
-                                ) : (
-                                  <Square className="h-5 w-5 shrink-0 text-stone-500" />
-                                )}
-                                {item.imageUrl && (
-                                  <img
-                                    src={item.imageUrl}
-                                    alt=""
-                                    className="h-9 w-9 shrink-0 rounded-lg bg-white object-contain p-0.5"
-                                    loading="lazy"
-                                  />
-                                )}
-                                <div className="flex-1 min-w-0">
-                                  <div className={`text-sm font-medium ${item.checked ? 'line-through' : 'text-stone-100'}`}>
-                                    {item.productName && item.priceSource === 'live' ? item.productName : item.name}
-                                  </div>
-                                  <div className="truncate text-[11px] text-stone-400">
-                                    {item.brand ? `${item.brand} · ` : ''}Need {item.displayQty} · {item.packsNeeded} pack{item.packsNeeded > 1 ? 's' : ''} ·{' '}
-                                    {item.sourceRecipes.join(', ')}
-                                  </div>
-                                </div>
-                                <div className="shrink-0 text-right font-mono text-xs text-stone-200">
-                                  {formatEur(item.estimatedCostEur)}
-                                </div>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </section>
-                    );
-                  })}
-                </div>
-              </div>
+              <GroceryListView
+                shopList={shopList}
+                stores={data.stores}
+                selectedStore={selectedStore}
+                selectedWeek={selectedWeek}
+                currentWeek={data.currentWeek}
+                plans={data.plans}
+                onBackToPlan={() => setTab('plan')}
+                onOpenStores={() => setTab('stores')}
+                onSelectStore={(storeId) => handleUpdateSettings({ selectedStoreId: storeId })}
+                onSelectWeek={(weekStart) => setSelectedWeek(weekStart)}
+                onToggleCheck={handleToggleCheck}
+              />
             )}
 
             {/* STORES & HOUSEHOLD PREFS TAB */}
@@ -1078,7 +1096,13 @@ export function App() {
       </main>
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-stone-800 bg-stone-950/95 backdrop-blur sm:hidden">
+      <nav
+        className={`fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t backdrop-blur sm:hidden ${
+          isShopLightView
+            ? 'border-[#E6E1D6] bg-white/95'
+            : 'border-stone-800 bg-stone-950/95'
+        }`}
+      >
         {(
           [
             ['plan', 'Plan', CalendarDays],
@@ -1095,7 +1119,13 @@ export function App() {
               setSelectedRecipeId(null);
             }}
             className={`flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium ${
-              tab === key ? 'text-amber-400' : 'text-stone-400'
+              tab === key
+                ? isShopLightView
+                  ? 'text-[#14301E] font-semibold'
+                  : 'text-amber-400'
+                : isShopLightView
+                  ? 'text-[#7A7E79]'
+                  : 'text-stone-400'
             }`}
           >
             <Icon className="h-4 w-4" />

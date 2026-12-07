@@ -73,5 +73,12 @@ describe('aggregateShoppingList', () => {
     const actualIds = new Set(summary.items.map((i) => i.ingredientId));
     expect(actualIds).toEqual(expectedIds);
     expect(summary.totalBasketCostEur).toBeGreaterThanOrEqual(summary.mealProportionalCostEur);
+    // Proportional item costs are computed consistently and never exceed full pack cost
+    for (const item of summary.items) {
+      expect(item.proportionalCostEur).toBeGreaterThanOrEqual(0);
+      expect(item.estimatedCostEur).toBeGreaterThanOrEqual(item.proportionalCostEur);
+    }
+    const sumProportional = summary.items.reduce((acc, i) => acc + i.proportionalCostEur, 0);
+    expect(sumProportional).toBeCloseTo(summary.mealProportionalCostEur, 1);
   });
 });
