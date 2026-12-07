@@ -95,4 +95,33 @@ describe('mise API integration', () => {
     const created = (await res.json()) as { sourceUrl?: string };
     expect(created.sourceUrl).toBeUndefined();
   });
+
+  it('includes imageUrl on seeded recipes and sanitizes imageUrl on create/update', async () => {
+    const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
+    const boot = (await bootRes.json()) as { recipes: Array<{ id: string; imageUrl?: string }> };
+    const seeded = boot.recipes.filter((r) => !r.id.startsWith('recipe-'));
+    expect(seeded.length).toBeGreaterThanOrEqual(14);
+    expect(seeded.every((r) => typeof r.imageUrl === 'string' && r.imageUrl.startsWith('https://'))).toBe(true);
+
+    const createRes = await fetch(`${baseUrl}/api/recipes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Photo Sanitize Test',
+        imageUrl: 'javascript:alert(1)',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: string; imageUrl?: string };
+    expect(created.imageUrl).toBeUndefined();
+
+    const updateRes = await fetch(`${baseUrl}/api/recipes/${created.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageUrl: 'https://images.unsplash.com/photo-1608219992759-8d74ed8d76eb' }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updated = (await updateRes.json()) as { imageUrl?: string };
+    expect(updated.imageUrl).toBe('https://images.unsplash.com/photo-1608219992759-8d74ed8d76eb');
+  });
 });

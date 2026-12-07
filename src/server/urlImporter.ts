@@ -523,6 +523,35 @@ function stripHtml(s: string): string {
     .replace(/\s+/g, ' ');
 }
 
+export function extractRecipeImageUrl(raw: unknown, baseUrl: string): string | undefined {
+  const resolveCandidate = (candidate: unknown): string | undefined => {
+    if (typeof candidate === 'string') {
+      const trimmed = candidate.trim();
+      if (!trimmed) return undefined;
+      try {
+        const resolved = new URL(trimmed, baseUrl).toString();
+        return isHttpUrl(resolved) ? resolved : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      const obj = candidate as Record<string, unknown>;
+      return resolveCandidate(obj.url) ?? resolveCandidate(obj.contentUrl);
+    }
+    return undefined;
+  };
+
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const url = resolveCandidate(item);
+      if (url) return url;
+    }
+    return undefined;
+  }
+  return resolveCandidate(raw);
+}
+
 export function parseRecipeFromHtml(
   html: string,
   sourceUrl: string,
@@ -601,6 +630,7 @@ export function parseRecipeFromHtml(
     prepMin,
     cookMin,
     sourceUrl,
+    imageUrl: extractRecipeImageUrl(ld.image, sourceUrl),
     isFavorite: false,
     dietaryTags: [],
     appliances: ['hob'],

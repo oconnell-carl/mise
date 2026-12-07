@@ -10,7 +10,7 @@ import {
   type StoreId,
   type StorePrice,
 } from '../shared/types.js';
-import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS } from './seedData.js';
+import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS, SEED_RECIPE_IMAGES } from './seedData.js';
 
 export const DEFAULT_SETTINGS: HouseholdSettings = {
   servings: 4,
@@ -110,7 +110,24 @@ export class MiseDb {
 
   private seedIfEmpty() {
     const countRow = this.db.prepare('SELECT COUNT(*) as c FROM ingredients').get() as { c: number };
-    if (countRow.c > 0) return;
+    if (countRow.c > 0) {
+      // Idempotently backfill imageUrl on previously seeded recipes that lack one
+      const updateStmt = this.db.prepare('UPDATE recipes SET data_json = ? WHERE id = ?');
+      const existingRows = this.db.prepare('SELECT id, data_json FROM recipes').all() as Array<{
+        id: string;
+        data_json: string;
+      }>;
+      for (const row of existingRows) {
+        const seedImg = SEED_RECIPE_IMAGES[row.id];
+        if (!seedImg) continue;
+        const parsed = JSON.parse(row.data_json) as Recipe;
+        if (!parsed.imageUrl) {
+          parsed.imageUrl = seedImg;
+          updateStmt.run(JSON.stringify(parsed), row.id);
+        }
+      }
+      return;
+    }
 
     const nowIso = new Date().toISOString();
     const insertIng = this.db.prepare(`

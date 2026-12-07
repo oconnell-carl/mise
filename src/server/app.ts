@@ -159,6 +159,7 @@ export function createApp(db: MiseDb) {
       prepMin: body.prepMin ?? 10,
       cookMin: body.cookMin ?? 20,
       sourceUrl: isHttpUrl(body.sourceUrl) ? body.sourceUrl!.trim() : undefined,
+      imageUrl: isHttpUrl(body.imageUrl) ? body.imageUrl!.trim() : undefined,
       isFavorite: Boolean(body.isFavorite),
       dietaryTags: Array.isArray(body.dietaryTags) ? body.dietaryTags : [],
       appliances: Array.isArray(body.appliances) && body.appliances.length > 0 ? body.appliances : ['hob'],
@@ -188,6 +189,12 @@ export function createApp(db: MiseDb) {
             ? body.sourceUrl.trim()
             : undefined
           : existing.sourceUrl,
+      imageUrl:
+        body.imageUrl !== undefined
+          ? isHttpUrl(body.imageUrl)
+            ? body.imageUrl.trim()
+            : undefined
+          : existing.imageUrl,
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),
     };

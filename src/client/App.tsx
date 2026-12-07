@@ -4,10 +4,7 @@ import {
   BookOpen,
   ShoppingCart,
   Store,
-  Sparkles,
   RefreshCw,
-  Lock,
-  Unlock,
   Heart,
   Link2,
   Plus,
@@ -37,9 +34,11 @@ import { formatEur } from '../shared/units.js';
 import { api, type BootstrapPayload } from './api.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
+import { WeeklyPlanView } from './components/WeeklyPlanView.js';
+import { RecipeThumbnail } from './components/RecipeThumbnail.js';
 
 type Tab = 'plan' | 'recipes' | 'shop' | 'stores';
-const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export function App() {
   const [data, setData] = useState<BootstrapPayload | null>(null);
@@ -61,9 +60,10 @@ export function App() {
   const [importing, setImporting] = useState(false);
   const [showNewRecipe, setShowNewRecipe] = useState(false);
 
-  // Swap modal state
+  // Swap modal & plan regeneration state
   const [swapDayIndex, setSwapDayIndex] = useState<number | null>(null);
   const [swapCandidates, setSwapCandidates] = useState<EligibleRecipe[]>([]);
+  const [regeneratingPlan, setRegeneratingPlan] = useState(false);
 
   // Stores tab state
   const [storeSearch, setStoreSearch] = useState('');
@@ -127,16 +127,9 @@ export function App() {
     [data]
   );
 
-  const planTotalCost = useMemo(() => {
-    if (!currentPlan || !data) return 0;
-    return currentPlan.days.reduce((sum, d) => {
-      const m = data.metricsByRecipeId[d.recipeId];
-      return sum + (m ? m.totalCostEur : 0);
-    }, 0);
-  }, [currentPlan, data]);
-
   const handleGeneratePlan = async () => {
     if (!selectedWeek) return;
+    setRegeneratingPlan(true);
     setError(null);
     setNotice(null);
     try {
@@ -147,6 +140,8 @@ export function App() {
       await loadAll(selectedWeek);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not generate plan.');
+    } finally {
+      setRegeneratingPlan(false);
     }
   };
 
@@ -306,10 +301,10 @@ export function App() {
   }
 
   const budgetCap = data.settings.weeklyBudgetEur;
-  const budgetPct = Math.min(100, Math.round((planTotalCost / Math.max(1, budgetCap)) * 100));
-  const overBudget = planTotalCost > budgetCap + 0.001;
-
   const selectedRecipe = selectedRecipeId ? recipesById.get(selectedRecipeId) ?? null : null;
+  const isLightPlanView = tab === 'plan' && !selectedRecipe;
+  const availableWeeks = data.plans.map((p) => p.weekStart);
+  const groceryRemainingCount = shopList ? shopList.totalCount - shopList.checkedCount : 0;
 
   const filteredRecipes = data.recipes.filter((r) => {
     if (onlyFavorites && !r.isFavorite) return false;
@@ -329,24 +324,54 @@ export function App() {
   );
 
   return (
-    <div className="min-h-screen bg-stone-950 pb-24 text-stone-100 sm:pb-10">
-      {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-stone-800/90 bg-stone-950/90 backdrop-blur">
+    <div
+      className={
+        isLightPlanView
+          ? 'min-h-screen bg-[#F7F6F2] text-[#14301E]'
+          : 'min-h-screen bg-stone-950 pb-24 text-stone-100 sm:pb-10'
+      }
+    >
+      {/* Top Header (hidden on mobile for Plan tab where the curved green header is the hero) */}
+      <header
+        className={`sticky top-0 z-30 border-b backdrop-blur ${
+          isLightPlanView
+            ? 'hidden border-white/10 bg-[#14301E]/95 text-white sm:block'
+            : 'border-stone-800/90 bg-stone-950/90'
+        }`}
+      >
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <span className="text-lg font-bold tracking-tight text-stone-100">mise</span>
-            <span className="hidden rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] font-medium text-stone-300 sm:inline">
+            <span
+              className={`text-lg font-bold tracking-tight ${
+                isLightPlanView ? 'font-black italic text-[#D8F94A]' : 'text-stone-100'
+              }`}
+            >
+              mise
+            </span>
+            <span
+              className={`hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline ${
+                isLightPlanView
+                  ? 'bg-white/10 text-white/85'
+                  : 'bg-stone-800 text-stone-300'
+              }`}
+            >
               {selectedStore?.name} · EUR
             </span>
           </div>
 
           {/* Desktop Tab Bar */}
-          <nav className="hidden items-center gap-1 rounded-xl border border-stone-800 bg-stone-900 p-1 sm:flex">
+          <nav
+            className={`hidden items-center gap-1 rounded-xl border p-1 sm:flex ${
+              isLightPlanView
+                ? 'border-white/15 bg-white/10'
+                : 'border-stone-800 bg-stone-900'
+            }`}
+          >
             {(
               [
                 ['plan', 'Plan', CalendarDays],
                 ['recipes', 'Recipes', BookOpen],
-                ['shop', `Shop (${shopList ? shopList.totalCount - shopList.checkedCount : 0})`, ShoppingCart],
+                ['shop', `Shop (${groceryRemainingCount})`, ShoppingCart],
                 ['stores', 'Stores & Prefs', Store],
               ] as const
             ).map(([key, label, Icon]) => (
@@ -359,8 +384,12 @@ export function App() {
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   tab === key
-                    ? 'bg-stone-100 text-stone-950'
-                    : 'text-stone-400 hover:text-stone-100'
+                    ? isLightPlanView
+                      ? 'bg-[#D8F94A] font-semibold text-[#14301E]'
+                      : 'bg-stone-100 text-stone-950'
+                    : isLightPlanView
+                      ? 'text-white/75 hover:text-white'
+                      : 'text-stone-400 hover:text-stone-100'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -371,21 +400,45 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5">
+      <main className={isLightPlanView ? '' : 'mx-auto max-w-5xl space-y-5 px-4 py-5'}>
         {error && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-red-800/70 bg-red-950/50 p-3.5 text-xs text-red-200">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          <div
+            className={
+              isLightPlanView
+                ? 'mx-auto mt-3 flex max-w-2xl items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 mx-4 sm:mx-auto'
+                : 'flex items-start gap-2.5 rounded-xl border border-red-800/70 bg-red-950/50 p-3.5 text-xs text-red-200'
+            }
+          >
+            <AlertCircle
+              className={`mt-0.5 h-4 w-4 shrink-0 ${isLightPlanView ? 'text-red-600' : 'text-red-400'}`}
+            />
             <span className="flex-1">{error}</span>
-            <button type="button" onClick={() => setError(null)} className="text-red-400 hover:underline">
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className={`${isLightPlanView ? 'text-red-700' : 'text-red-400'} hover:underline`}
+            >
               Dismiss
             </button>
           </div>
         )}
         {notice && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-emerald-800/70 bg-emerald-950/40 p-3.5 text-xs text-emerald-200">
-            <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+          <div
+            className={
+              isLightPlanView
+                ? 'mx-4 mt-3 flex max-w-2xl items-start gap-2.5 rounded-xl border border-[#CFE4A0] bg-[#ECF9B8]/70 px-4 py-3 text-xs text-[#14301E] sm:mx-auto'
+                : 'flex items-start gap-2.5 rounded-xl border border-emerald-800/70 bg-emerald-950/40 p-3.5 text-xs text-emerald-200'
+            }
+          >
+            <Check
+              className={`mt-0.5 h-4 w-4 shrink-0 ${isLightPlanView ? 'text-[#24452B]' : 'text-emerald-400'}`}
+            />
             <span className="flex-1">{notice}</span>
-            <button type="button" onClick={() => setNotice(null)} className="text-emerald-400 hover:underline">
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className={`${isLightPlanView ? 'font-semibold text-[#14301E]' : 'text-emerald-400'} hover:underline`}
+            >
               Dismiss
             </button>
           </div>
@@ -414,150 +467,27 @@ export function App() {
           <>
             {/* PLAN TAB */}
             {tab === 'plan' && (
-              <div className="space-y-5">
-                <section className="rounded-2xl border border-stone-800 bg-stone-900/70 p-4 sm:p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label="Select week"
-                        value={selectedWeek}
-                        onChange={(e) => setSelectedWeek(e.target.value)}
-                        className="rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-100"
-                      >
-                        {Array.from(new Set([data.currentWeek, ...data.plans.map((p) => p.weekStart)]))
-                          .sort()
-                          .reverse()
-                          .map((w) => (
-                            <option key={w} value={w}>
-                              Week of {w} {w === data.currentWeek ? '(Current)' : ''}
-                            </option>
-                          ))}
-                      </select>
-
-                      <select
-                        aria-label="Select Irish supermarket"
-                        value={data.settings.selectedStoreId}
-                        onChange={(e) =>
-                          handleUpdateSettings({ selectedStoreId: e.target.value as StoreId })
-                        }
-                        className="rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-100"
-                      >
-                        {data.stores.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleGeneratePlan}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-300"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Generate 7-Day Plan
-                    </button>
-                  </div>
-
-                  {/* Budget Progress Bar */}
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="text-stone-300">
-                        <strong className="text-stone-100">{formatEur(planTotalCost)}</strong> /{' '}
-                        {formatEur(budgetCap)} weekly budget ({data.settings.servings} servings)
-                      </span>
-                      <span className={overBudget ? 'font-semibold text-red-400' : 'font-semibold text-emerald-400'}>
-                        {overBudget
-                          ? `${formatEur(planTotalCost - budgetCap)} over cap — regenerate to fit`
-                          : `${formatEur(budgetCap - planTotalCost)} under cap`}
-                      </span>
-                    </div>
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-800">
-                      <div
-                        className={`h-full rounded-full transition-all ${
-                          overBudget ? 'bg-red-500' : 'bg-emerald-500'
-                        }`}
-                        style={{ width: `${budgetPct}%` }}
-                      />
-                    </div>
-                  </div>
-                </section>
-
-                {/* 7-Day Grid */}
-                <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {(currentPlan?.days ?? []).map((day) => {
-                    const recipe = recipesById.get(day.recipeId);
-                    const metrics = data.metricsByRecipeId[day.recipeId];
-                    if (!recipe || !metrics) return null;
-                    return (
-                      <div
-                        key={day.dayIndex}
-                        className="flex flex-col justify-between rounded-2xl border border-stone-800 bg-stone-900/60 p-4 transition hover:border-stone-700"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold uppercase tracking-wider text-stone-400">
-                              {DAY_NAMES[day.dayIndex]}
-                            </span>
-                            <span className="font-mono font-semibold text-emerald-400">
-                              {formatEur(metrics.totalCostEur)}
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setSelectedRecipeId(recipe.id)}
-                            className="text-left text-sm font-semibold text-stone-100 hover:text-amber-300"
-                          >
-                            {recipe.title}
-                          </button>
-
-                          <div className="flex flex-wrap gap-2 text-[11px] text-stone-400">
-                            <span>{metrics.nutritionPerServing.kcal} kcal</span>
-                            <span>· {metrics.nutritionPerServing.proteinG}g P</span>
-                            <span>· {formatEur(metrics.costPerServingEur)}/srv</span>
-                          </div>
-
-                          <div className="flex flex-wrap gap-1">
-                            {recipe.appliances.map((a) => (
-                              <span
-                                key={a}
-                                className="rounded-md bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-300"
-                              >
-                                {a}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex items-center justify-between border-t border-stone-800/80 pt-3">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenSwap(day.dayIndex)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-800/80 px-2.5 py-1 text-[11px] font-medium text-stone-200 hover:bg-stone-700"
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                            Swap
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleLock(day.dayIndex)}
-                            title={day.locked ? 'Unlock day' : 'Lock day'}
-                            className={`rounded-lg p-1.5 ${
-                              day.locked
-                                ? 'bg-amber-500/20 text-amber-300'
-                                : 'text-stone-500 hover:bg-stone-800 hover:text-stone-300'
-                            }`}
-                          >
-                            {day.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </section>
-              </div>
+              <WeeklyPlanView
+                selectedWeek={selectedWeek}
+                currentWeek={data.currentWeek}
+                availableWeeks={availableWeeks}
+                plan={currentPlan}
+                recipesById={recipesById}
+                metricsByRecipeId={data.metricsByRecipeId}
+                stores={data.stores}
+                selectedStoreId={data.settings.selectedStoreId}
+                budgetCap={budgetCap}
+                servings={data.settings.servings}
+                groceryItemCount={groceryRemainingCount}
+                regenerating={regeneratingPlan}
+                onSelectWeek={(w) => setSelectedWeek(w)}
+                onSelectStore={(storeId) => handleUpdateSettings({ selectedStoreId: storeId })}
+                onRegeneratePlan={handleGeneratePlan}
+                onSelectRecipe={(id) => setSelectedRecipeId(id)}
+                onOpenSwap={handleOpenSwap}
+                onToggleLock={handleToggleLock}
+                onGoToShop={() => setTab('shop')}
+              />
             )}
 
             {/* RECIPES TAB */}
@@ -1078,51 +1008,97 @@ export function App() {
       </main>
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-stone-800 bg-stone-950/95 backdrop-blur sm:hidden">
-        {(
-          [
-            ['plan', 'Plan', CalendarDays],
-            ['recipes', 'Recipes', BookOpen],
-            ['shop', 'Shop', ShoppingCart],
-            ['stores', 'Stores', Store],
-          ] as const
-        ).map(([key, label, Icon]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => {
-              setTab(key);
-              setSelectedRecipeId(null);
-            }}
-            className={`flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium ${
-              tab === key ? 'text-amber-400' : 'text-stone-400'
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-            {label}
-          </button>
-        ))}
-      </nav>
+      {isLightPlanView ? (
+        <div className="fixed inset-x-0 bottom-3 z-30 px-4 sm:hidden">
+          <nav className="mx-auto grid max-w-md grid-cols-4 items-center rounded-full border border-[#E5E2D9] bg-white/95 p-1 shadow-[0_8px_24px_rgba(20,48,30,0.12)] backdrop-blur">
+            {(
+              [
+                ['plan', 'Plan', CalendarDays],
+                ['recipes', 'Recipes', BookOpen],
+                ['shop', 'Shop', ShoppingCart],
+                ['stores', 'Stores', Store],
+              ] as const
+            ).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setTab(key);
+                  setSelectedRecipeId(null);
+                }}
+                className={`flex flex-col items-center gap-0.5 rounded-full py-2 text-[11px] font-semibold transition ${
+                  tab === key
+                    ? 'bg-[#ECEAE2] text-[#14301E]'
+                    : 'text-[#6B7268] hover:text-[#14301E]'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {label}
+              </button>
+            ))}
+          </nav>
+        </div>
+      ) : (
+        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-stone-800 bg-stone-950/95 backdrop-blur sm:hidden">
+          {(
+            [
+              ['plan', 'Plan', CalendarDays],
+              ['recipes', 'Recipes', BookOpen],
+              ['shop', 'Shop', ShoppingCart],
+              ['stores', 'Stores', Store],
+            ] as const
+          ).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setTab(key);
+                setSelectedRecipeId(null);
+              }}
+              className={`flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium ${
+                tab === key ? 'text-amber-400' : 'text-stone-400'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
 
-      {/* Swap Meal Modal */}
+      {/* Swap Meal Modal (clean light theme matching Whipp Plan screen) */}
       {swapDayIndex !== null && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4">
-          <div className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-t-2xl border border-stone-700 bg-stone-900 sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-              <h3 className="text-sm font-semibold text-stone-100">
-                Swap {DAY_NAMES[swapDayIndex]} Dinner (within budget &amp; filters)
-              </h3>
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#14301E]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          onClick={() => setSwapDayIndex(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Swap ${DAY_NAMES[swapDayIndex]} Dinner`}
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[82vh] w-full max-w-lg flex-col rounded-t-[24px] border border-[#E5E2D9] bg-[#FBFBF9] text-[#14301E] shadow-2xl sm:rounded-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#ECEAE2] px-5 py-4">
+              <div>
+                <h3 className="text-base font-bold text-[#14301E]">
+                  Swap {DAY_NAMES[swapDayIndex]} dinner
+                </h3>
+                <p className="text-xs text-[#6B7268]">
+                  Eligible recipes within your budget cap &amp; filters
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setSwapDayIndex(null)}
-                className="text-xs text-stone-400 hover:text-stone-200"
+                className="rounded-full bg-[#ECEAE2] px-3 py-1.5 text-xs font-semibold text-[#14301E] transition hover:bg-[#E1DED3]"
               >
                 Close
               </button>
             </div>
-            <div className="flex-1 divide-y divide-stone-800 overflow-y-auto p-3">
+            <div className="flex-1 space-y-2 overflow-y-auto p-3.5">
               {swapCandidates.length === 0 ? (
-                <p className="p-4 text-xs text-stone-400">
+                <p className="rounded-xl bg-white p-4 text-center text-xs text-[#6B7268]">
                   No other eligible recipes fit under your remaining weekly budget cap.
                 </p>
               ) : (
@@ -1131,17 +1107,24 @@ export function App() {
                     key={c.recipe.id}
                     type="button"
                     onClick={() => handleConfirmSwap(c.recipe.id)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left hover:bg-stone-800/70"
+                    className="flex w-full items-center gap-3 rounded-2xl border border-[#ECEAE2] bg-white p-2.5 text-left shadow-xs transition hover:border-[#14301E]/30 hover:bg-[#F7F9EE]"
                   >
-                    <div>
-                      <div className="text-sm font-medium text-stone-100">{c.recipe.title}</div>
-                      <div className="text-[11px] text-stone-400">
-                        {c.metrics.nutritionPerServing.kcal} kcal · {c.metrics.nutritionPerServing.proteinG}g P
+                    <RecipeThumbnail recipe={c.recipe} className="h-14 w-14 shrink-0 rounded-xl" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-bold text-[#14301E]">{c.recipe.title}</div>
+                      <div className="mt-0.5 text-[11px] text-[#6B7268]">
+                        {c.recipe.prepMin + c.recipe.cookMin} min · {c.metrics.nutritionPerServing.kcal} kcal ·{' '}
+                        {c.metrics.nutritionPerServing.proteinG}g P
                       </div>
                     </div>
-                    <span className="font-mono text-xs font-semibold text-emerald-400">
-                      {formatEur(c.metrics.totalCostEur)}
-                    </span>
+                    <div className="shrink-0 text-right">
+                      <div className="text-sm font-bold text-[#14301E] tabular-nums">
+                        {formatEur(c.metrics.costPerServingEur)} pp
+                      </div>
+                      <div className="text-[10px] text-[#6B7268] tabular-nums">
+                        {formatEur(c.metrics.totalCostEur)} total
+                      </div>
+                    </div>
                   </button>
                 ))
               )}
