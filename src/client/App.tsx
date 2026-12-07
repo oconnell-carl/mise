@@ -30,7 +30,7 @@ import { GroceryListView } from './components/GroceryListView.js';
 import { OnboardingFlow } from './components/OnboardingFlow.js';
 import {
   BottomSheet,
-  LimeButton,
+  PrimaryButton,
   NoticeBanner,
 } from './components/ui/index.js';
 
@@ -360,9 +360,12 @@ export function App() {
 
   if (loading || !data) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-cream text-forest">
-        <span className="text-2xl font-extrabold italic tracking-tight text-forest">mise</span>
-        <span className="text-xs font-medium text-sage">Loading your kitchen…</span>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-linen text-ink">
+        <span className="inline-flex items-baseline gap-1 font-display text-3xl font-semibold tracking-tight text-ink">
+          mise
+          <span className="h-1.5 w-1.5 rounded-full bg-copper" aria-hidden="true" />
+        </span>
+        <span className="text-xs text-umber">Preparing your kitchen…</span>
       </div>
     );
   }
@@ -397,7 +400,7 @@ export function App() {
     {
       key: 'shop',
       label: 'Shop',
-      desktopLabel: `Shop (${remainingShopItems})`,
+      desktopLabel: remainingShopItems > 0 ? `Shop (${remainingShopItems})` : 'Shop',
       Icon: ShoppingBag,
       badge: remainingShopItems > 0 ? remainingShopItems : undefined,
     },
@@ -405,28 +408,30 @@ export function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-cream pb-28 text-forest sm:pb-12">
+    <div className="min-h-screen bg-linen pb-28 text-ink sm:pb-12">
       {/* Desktop Top Navigation Bar */}
-      <header className="sticky top-0 z-30 hidden border-b border-forest-soft bg-forest text-white shadow-sm sm:block">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-30 hidden border-b border-rule bg-ivory/95 backdrop-blur-md sm:block">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-6">
+          <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => {
                 setTab('plan');
                 setSelectedRecipeId(null);
               }}
-              className="text-xl font-extrabold italic tracking-tight text-lime transition hover:opacity-90"
+              className="inline-flex items-baseline gap-1 font-display text-2xl font-semibold tracking-tight text-ink transition-opacity duration-150 hover:opacity-80"
             >
               mise
+              <span className="h-1.5 w-1.5 rounded-full bg-copper" aria-hidden="true" />
             </button>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-white/90">
-              <Store className="h-3 w-3 text-lime" />
+            <span className="h-4 w-px bg-rule" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-umber">
+              <Store className="h-3.5 w-3.5 stroke-[1.5] text-ash" />
               {selectedStore?.name} · EUR
             </span>
           </div>
 
-          <nav aria-label="Primary navigation" className="flex items-center gap-1 rounded-full bg-white/10 p-1">
+          <nav aria-label="Primary navigation" className="flex items-center gap-1 rounded-xl bg-stone p-1">
             {navItems.map(({ key, desktopLabel, Icon }) => {
               const active = tab === key && !selectedRecipe;
               return (
@@ -437,14 +442,14 @@ export function App() {
                     setTab(key);
                     setSelectedRecipeId(null);
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 ${
                     active
-                      ? 'bg-lime text-forest shadow-xs'
-                      : 'text-white/80 hover:bg-white/10 hover:text-white'
+                      ? 'bg-ivory text-ink shadow-[var(--shadow-card)]'
+                      : 'text-umber hover:text-ink'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {desktopLabel}
+                  <Icon className="h-4 w-4 stroke-[1.5]" />
+                  <span>{desktopLabel}</span>
                 </button>
               );
             })}
@@ -452,7 +457,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5">
+      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-6">
         {error && <NoticeBanner tone="error" message={error} onDismiss={() => setError(null)} />}
         {notice && <NoticeBanner tone="success" message={notice} onDismiss={() => setNotice(null)} />}
 
@@ -558,10 +563,10 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile Floating Frosted-Glass Capsule Bottom Nav */}
+      {/* Mobile Floating Porcelain Bottom Nav */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-4 bottom-[max(0.875rem,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-full border border-white/80 bg-white/85 p-1.5 shadow-[var(--shadow-floating)] backdrop-blur-xl sm:hidden"
+        className="fixed inset-x-4 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-2xl border border-rule bg-ivory/95 p-1.5 shadow-[var(--shadow-floating)] backdrop-blur-xl sm:hidden"
       >
         {navItems.map(({ key, label, Icon, badge }) => {
           const active = tab === key && !selectedRecipe;
@@ -573,16 +578,16 @@ export function App() {
                 setTab(key);
                 setSelectedRecipeId(null);
               }}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-full py-2 text-[11px] font-semibold transition ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-[11px] font-medium transition-colors duration-150 ${
                 active
-                  ? 'bg-mist/90 text-forest'
-                  : 'text-sage hover:text-forest'
+                  ? 'bg-stone text-ink'
+                  : 'text-umber hover:text-ink'
               }`}
             >
               <span className="relative">
-                <Icon className="h-4 w-4" />
+                <Icon className={`h-[18px] w-[18px] stroke-[1.6] ${active ? 'text-copper' : ''}`} />
                 {badge !== undefined && (
-                  <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-lime px-1 text-[9px] font-extrabold tabular-nums text-forest ring-1 ring-forest/15">
+                  <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-copper px-1 text-[9px] font-semibold tabular-nums text-ivory">
                     {badge > 99 ? '99+' : badge}
                   </span>
                 )}
@@ -615,13 +620,13 @@ export function App() {
       {/* Swap Meal Bottom Sheet */}
       {swapDayIndex !== null && (
         <BottomSheet
-          title={`Swap ${DAY_NAMES[swapDayIndex]} Dinner`}
-          subtitle="Eligible recipes within your remaining weekly budget & dietary filters."
+          title={`Swap ${DAY_NAMES[swapDayIndex]} dinner`}
+          subtitle="Eligible recipes within your remaining weekly budget and dietary filters"
           onClose={() => setSwapDayIndex(null)}
         >
-          <div className="divide-y divide-border-warm p-3">
+          <div className="divide-y divide-rule p-3">
             {swapCandidates.length === 0 ? (
-              <p className="p-4 text-center text-xs text-sage">
+              <p className="p-4 text-center text-xs text-umber">
                 No other eligible recipes fit under your remaining weekly budget cap.
               </p>
             ) : (
@@ -630,15 +635,17 @@ export function App() {
                   key={c.recipe.id}
                   type="button"
                   onClick={() => handleConfirmSwap(c.recipe.id)}
-                  className="flex w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-3 text-left transition hover:bg-surface"
+                  className="flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition-colors duration-150 hover:bg-ivory"
                 >
-                  <div>
-                    <div className="text-sm font-bold text-forest">{c.recipe.title}</div>
-                    <div className="text-[11px] tabular-nums text-sage">
-                      {c.metrics.nutritionPerServing.kcal} kcal · {c.metrics.nutritionPerServing.proteinG}g P
+                  <div className="min-w-0">
+                    <div className="truncate font-display text-base font-medium text-ink">
+                      {c.recipe.title}
+                    </div>
+                    <div className="text-xs tabular-nums text-umber">
+                      {c.metrics.nutritionPerServing.kcal} kcal · {c.metrics.nutritionPerServing.proteinG}g protein
                     </div>
                   </div>
-                  <span className="rounded-full bg-lime-soft px-3 py-1 text-xs font-bold tabular-nums text-forest">
+                  <span className="shrink-0 rounded-md bg-copper-soft px-2.5 py-1 text-xs font-semibold tabular-nums text-copper">
                     {formatEur(c.metrics.totalCostEur)}
                   </span>
                 </button>
@@ -651,31 +658,31 @@ export function App() {
       {/* Store Product Picker Bottom Sheet */}
       {pickingIngredient && (
         <BottomSheet
-          title={`Pick ${selectedStore?.name} Product`}
-          subtitle={`For ${pickingIngredient.name} · links real brand, price & nutrition label`}
+          title={`Pick ${selectedStore?.name} product`}
+          subtitle={`For ${pickingIngredient.name} — links brand, price and nutrition`}
           onClose={() => setPickingIngredient(null)}
         >
           <form
             onSubmit={handleSearchStoreProducts}
-            className="flex gap-2 border-b border-border-warm bg-surface px-4 py-3"
+            className="flex gap-2 border-b border-rule bg-ivory px-4 py-3"
           >
             <input
               value={productQuery}
               onChange={(e) => setProductQuery(e.target.value)}
-              placeholder="Search brand or product (e.g. Kerrygold, Manor Farm)…"
-              className="flex-1 rounded-full border border-border-warm bg-cream px-4 py-2 text-xs text-forest placeholder:text-sage-light focus:border-forest focus:outline-none"
+              placeholder="Search brand or product"
+              className="flex-1 rounded-xl border border-rule bg-linen px-3.5 py-2 text-xs text-ink placeholder:text-ash focus:border-ink focus:outline-none"
             />
-            <LimeButton type="submit" size="sm" disabled={searchingProducts}>
+            <PrimaryButton type="submit" size="sm" disabled={searchingProducts}>
               {searchingProducts ? '…' : 'Search'}
-            </LimeButton>
+            </PrimaryButton>
           </form>
-          <div className="divide-y divide-border-warm p-3">
+          <div className="divide-y divide-rule p-3">
             {searchingProducts ? (
-              <p className="p-4 text-center text-xs text-sage">
+              <p className="p-4 text-center text-xs text-umber">
                 Searching {selectedStore?.name}…
               </p>
             ) : productResults.length === 0 ? (
-              <p className="p-4 text-center text-xs text-sage">
+              <p className="p-4 text-center text-xs text-umber">
                 No products found. Try a broader search term.
               </p>
             ) : (
@@ -685,24 +692,24 @@ export function App() {
                   type="button"
                   disabled={linkingSku !== null}
                   onClick={() => handleLinkStoreProduct(prod.sku)}
-                  className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition hover:bg-surface disabled:opacity-50"
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 hover:bg-ivory disabled:opacity-50"
                 >
                   {prod.imageUrl && (
                     <img
                       src={prod.imageUrl}
                       alt=""
-                      className="h-10 w-10 shrink-0 rounded-xl border border-border-warm bg-white object-contain p-0.5"
+                      className="h-10 w-10 shrink-0 rounded-lg border border-rule bg-white object-contain p-0.5"
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-forest">{prod.name}</div>
-                    <div className="text-[11px] text-sage">
-                      <span className="font-semibold text-forest">{prod.brand}</span>
+                    <div className="truncate text-xs font-semibold text-ink">{prod.name}</div>
+                    <div className="text-xs text-umber">
+                      <span className="font-medium text-ink">{prod.brand}</span>
                       {prod.rawSizeLabel ? ` · ${prod.rawSizeLabel}` : ''}
                       {prod.pricePerUnit ? ` · ${prod.pricePerUnit}` : ''}
                     </div>
                   </div>
-                  <div className="shrink-0 rounded-full bg-lime-soft px-2.5 py-1 text-right text-xs font-bold tabular-nums text-forest">
+                  <div className="shrink-0 rounded-md bg-copper-soft px-2.5 py-1 text-right text-xs font-semibold tabular-nums text-copper">
                     {linkingSku === prod.sku ? 'Linking…' : formatEur(prod.priceEur)}
                   </div>
                 </button>

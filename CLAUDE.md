@@ -14,7 +14,7 @@ Locally hosted recipe, budgeting, nutrition, weekly meal planning, and Irish sup
 
 - `src/shared/` — pure domain modules (types, unit conversion, cost/nutrition/shopping list calculations, Cooking for Engineers `buildCfeTable`, weekly meal planner).
 - `src/server/` — Express 5 API, `node:sqlite` persistence (`data/mise.db`), SSRF-safe read-only URL recipe importer, and polite read-only Irish supermarket price fetcher with local fallback.
-- `src/client/` — React 19 + Tailwind CSS v4 mobile-first 4-tab UI (`Plan`, `Recipes`, `Shop`, `Profile`) with light Whipp-inspired design system and shared UI primitives in `src/client/components/ui/`.
+- `src/client/` — React 19 + Tailwind CSS v4 mobile-first 4-tab UI (`Plan`, `Recipes`, `Shop`, `Profile`) with original `mise` editorial-kitchen design system (linen/ivory surfaces, espresso ink, burnt copper & dried herb accents, Fraunces + Instrument Sans typography) and shared UI primitives in `src/client/components/ui/`.
 - `tests/` — Vitest unit and integration tests.
 
 ## Invariants

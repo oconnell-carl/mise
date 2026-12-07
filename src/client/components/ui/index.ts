@@ -1,5 +1,11 @@
 export { CurvedHeader } from './CurvedHeader.js';
-export { LimeButton, ForestButton, SecondaryButton } from './LimeButton.js';
+export {
+  PrimaryButton,
+  InkButton,
+  SecondaryButton,
+  LimeButton,
+  ForestButton,
+} from './LimeButton.js';
 export { SegmentedControl, type SegmentOption } from './SegmentedControl.js';
 export { TagPill, ToggleChip } from './TagPill.js';
 export { BottomSheet } from './BottomSheet.js';

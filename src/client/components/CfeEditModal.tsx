@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, Trash2, X, Save } from 'lucide-react';
 import type { Recipe, RecipeStep } from '../../shared/types.js';
+import { PrimaryButton } from './ui/index.js';
 
 interface Props {
   recipe: Recipe;
@@ -66,12 +67,12 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#132A1B]/45 backdrop-blur-[2px] p-0 sm:items-center sm:p-4">
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-t-[28px] border border-[#E6E3DA] bg-[#F6F5F0] text-[#132A1B] shadow-2xl sm:rounded-[28px]">
-        <div className="flex items-center justify-between border-b border-[#E6E3DA] px-5 py-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-t-2xl border border-rule bg-linen text-ink shadow-[var(--shadow-floating)] sm:rounded-2xl">
+        <div className="flex items-center justify-between border-b border-rule px-5 py-4">
           <div>
-            <h3 className="text-base font-bold text-[#132A1B]">Edit Steps &amp; Merges</h3>
-            <p className="text-xs text-[#5B655D]">
+            <h3 className="font-display text-lg font-medium text-ink">Edit steps &amp; merges</h3>
+            <p className="text-xs text-umber">
               Preparation and Cooking for Engineers views stay synced automatically.
             </p>
           </div>
@@ -79,9 +80,9 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-full bg-white p-2 text-[#5B655D] shadow-xs transition hover:bg-[#EAE8E1] hover:text-[#132A1B]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-rule bg-ivory text-umber transition-colors duration-150 hover:bg-stone hover:text-ink"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4 stroke-[1.75]" />
           </button>
         </div>
 
@@ -89,10 +90,10 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
           {steps.map((step, idx) => (
             <div
               key={step.id}
-              className="space-y-3 rounded-2xl border border-[#ECEAE3] bg-white p-4 shadow-[0_1px_6px_rgba(19,42,27,0.03)]"
+              className="space-y-3 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]"
             >
               <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1.5 text-xs font-medium text-[#5B655D]">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-umber">
                   Col
                   <input
                     type="number"
@@ -102,7 +103,7 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
                     onChange={(e) =>
                       updateStep(idx, { stageIndex: Math.max(0, Number(e.target.value) || 0) })
                     }
-                    className="w-14 rounded-xl border border-[#E4E1D8] bg-[#F6F5F0] px-2.5 py-1.5 text-xs text-[#132A1B] focus:border-[#132A1B] focus:outline-none"
+                    className="w-14 rounded-lg border border-rule bg-linen px-2.5 py-1.5 text-xs tabular-nums text-ink focus:border-ink focus:outline-none"
                   />
                 </label>
                 <input
@@ -110,9 +111,9 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
                   value={step.stageLabel}
                   onChange={(e) => updateStep(idx, { stageLabel: e.target.value })}
                   placeholder="Stage label (e.g. Sear)"
-                  className="flex-1 rounded-xl border border-[#E4E1D8] bg-[#F6F5F0] px-3 py-1.5 text-xs text-[#132A1B] placeholder:text-[#8E9690] focus:border-[#132A1B] focus:outline-none"
+                  className="flex-1 rounded-lg border border-rule bg-linen px-3 py-1.5 text-xs text-ink placeholder:text-ash focus:border-ink focus:outline-none"
                 />
-                <label className="flex items-center gap-1 text-xs font-medium text-[#5B655D]">
+                <label className="flex items-center gap-1 text-xs font-medium text-umber">
                   Min
                   <input
                     type="number"
@@ -123,16 +124,16 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
                         durationMin: e.target.value ? Number(e.target.value) : undefined,
                       })
                     }
-                    className="w-14 rounded-xl border border-[#E4E1D8] bg-[#F6F5F0] px-2.5 py-1.5 text-xs text-[#132A1B] focus:border-[#132A1B] focus:outline-none"
+                    className="w-14 rounded-lg border border-rule bg-linen px-2.5 py-1.5 text-xs tabular-nums text-ink focus:border-ink focus:outline-none"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => removeStep(idx)}
-                  className="rounded-full p-1.5 text-[#8E9690] transition hover:bg-rose-50 hover:text-rose-600"
+                  className="rounded-lg p-1.5 text-ash transition-colors duration-150 hover:bg-danger-soft hover:text-danger"
                   title="Delete step"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-4 w-4 stroke-[1.5]" />
                 </button>
               </div>
 
@@ -140,13 +141,13 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
                 rows={2}
                 value={step.instruction}
                 onChange={(e) => updateStep(idx, { instruction: e.target.value })}
-                placeholder="Step instruction..."
-                className="w-full rounded-xl border border-[#E4E1D8] bg-[#F6F5F0] px-3 py-2 text-xs text-[#132A1B] placeholder:text-[#8E9690] focus:border-[#132A1B] focus:outline-none"
+                placeholder="Step instruction"
+                className="w-full rounded-lg border border-rule bg-linen px-3 py-2 text-xs text-ink placeholder:text-ash focus:border-ink focus:outline-none"
               />
 
               <div>
-                <div className="mb-1.5 text-[11px] font-medium text-[#5B655D]">
-                  Ingredients merged in this step ({step.ingredientIds.length}):
+                <div className="mb-1.5 text-xs font-medium text-umber">
+                  Ingredients merged in this step ({step.ingredientIds.length})
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {recipe.ingredients.map((ing) => {
@@ -156,10 +157,10 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
                         key={ing.id}
                         type="button"
                         onClick={() => toggleIngredientInStep(idx, ing.id)}
-                        className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
                           active
-                            ? 'bg-[#EEF6C7] text-[#132A1B] ring-1 ring-[#8DAE20]/60'
-                            : 'bg-[#F0EFE9] text-[#5B655D] hover:bg-[#E6E4DC]'
+                            ? 'bg-copper-soft text-copper ring-1 ring-copper/35'
+                            : 'bg-stone text-umber hover:bg-rule'
                         }`}
                       >
                         {ing.name}
@@ -174,30 +175,25 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
           <button
             type="button"
             onClick={addStep}
-            className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-[#CFCBC0] bg-white/60 py-3 text-xs font-semibold text-[#132A1B] transition hover:border-[#132A1B] hover:bg-white"
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-rule bg-ivory/70 py-3 text-xs font-medium text-ink transition-colors duration-150 hover:border-ink/40 hover:bg-ivory"
           >
-            <Plus className="h-4 w-4" />
-            Add Step / Stage
+            <Plus className="h-4 w-4 stroke-[1.75]" />
+            Add step or stage
           </button>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-[#E6E3DA] px-5 py-4">
+        <div className="flex items-center justify-end gap-2 border-t border-rule px-5 py-4">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full px-4 py-2 text-xs font-medium text-[#5B655D] transition hover:bg-[#EAE8E1] hover:text-[#132A1B]"
+            className="rounded-xl px-4 py-2 text-xs font-medium text-umber transition-colors duration-150 hover:bg-stone hover:text-ink"
           >
             Cancel
           </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#C8E64C] px-5 py-2 text-xs font-semibold text-[#132A1B] transition hover:bg-[#bddb41] disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            {saving ? 'Saving…' : 'Save Changes'}
-          </button>
+          <PrimaryButton size="sm" disabled={saving} onClick={handleSave}>
+            <Save className="h-3.5 w-3.5 stroke-[1.75]" />
+            {saving ? 'Saving…' : 'Save changes'}
+          </PrimaryButton>
         </div>
       </div>
     </div>

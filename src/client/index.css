@@ -1,64 +1,123 @@
 @import "tailwindcss";
 
+/* Self-hosted OFL variable fonts (zero third-party requests, offline-safe) */
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 500 600;
+  font-display: swap;
+  src: url("/fonts/fraunces-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/instrument-sans-latin.woff2") format("woff2");
+}
+
 @theme {
-  --color-cream: #F6F6F1;
-  --color-surface: #FFFFFF;
-  --color-forest: #14301E;
-  --color-forest-hover: #1D422A;
-  --color-forest-soft: #234E33;
-  --color-lime: #D8F94A;
-  --color-lime-hover: #CEEF3E;
-  --color-lime-soft: #ECF7C8;
-  --color-sage: #6B7268;
-  --color-sage-light: #8A9187;
-  --color-mist: #EAEBE4;
-  --color-border-warm: #E5E6DC;
-  --color-danger: #B93232;
-  --color-danger-soft: #FDECEC;
+  /* Core editorial-kitchen neutral ramp (warm unbleached linen -> cast-iron espresso ink) */
+  --color-linen: #F5F2EB;
+  --color-ivory: #FCFBF8;
+  --color-stone: #EBE6DC;
+  --color-rule: #DDD6C9;
+  --color-ink: #1F1A17;
+  --color-ink-soft: #342C27;
+  --color-umber: #5C534B;
+  --color-ash: #756B62;
 
-  --font-sans: "Plus Jakarta Sans", "Avenir Next", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Signature culinary accents: burnt copper, dried herb, saffron, tomato danger */
+  --color-copper: #A84222;
+  --color-copper-hover: #8F361A;
+  --color-copper-light: #F0B384;
+  --color-copper-soft: #F6E6DF;
+  --color-herb: #4A5D3F;
+  --color-herb-soft: #E7EDE2;
+  --color-saffron: #B87D1E;
+  --color-saffron-soft: #FBF2DF;
+  --color-danger: #A62C2B;
+  --color-danger-soft: #FCEBEA;
 
-  --shadow-card: 0 2px 12px rgba(20, 48, 30, 0.045);
-  --shadow-floating: 0 10px 30px rgba(20, 48, 30, 0.12), 0 2px 8px rgba(20, 48, 30, 0.06);
-  --shadow-lime: 0 8px 20px rgba(216, 249, 74, 0.45);
+  /* Legacy aliases mapped to the mise palette for safe compatibility */
+  --color-cream: #F5F2EB;
+  --color-surface: #FCFBF8;
+  --color-forest: #1F1A17;
+  --color-forest-hover: #342C27;
+  --color-forest-soft: #3D332D;
+  --color-lime: #A84222;
+  --color-lime-hover: #8F361A;
+  --color-lime-soft: #F6E6DF;
+  --color-sage: #5C534B;
+  --color-sage-light: #756B62;
+  --color-mist: #EBE6DC;
+  --color-border-warm: #DDD6C9;
+
+  /* Typography */
+  --font-serif: "Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  /* Neutral tactile elevation */
+  --shadow-card: 0 1px 2px rgba(31, 26, 23, 0.05);
+  --shadow-raised: 0 4px 14px rgba(31, 26, 23, 0.07);
+  --shadow-floating: 0 10px 28px rgba(31, 26, 23, 0.14), 0 2px 6px rgba(31, 26, 23, 0.06);
+
+  /* Motion */
+  --ease-mise: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root {
-  --mise-canvas: #F6F6F1;
-  --mise-surface: #FFFFFF;
-  --mise-forest: #14301E;
-  --mise-forest-hover: #1D422A;
-  --mise-lime: #D8F94A;
-  --mise-lime-soft: #ECF7C8;
-  --mise-muted: #6B7268;
-  --mise-mist: #EAEBE4;
-  --mise-border: #E5E6DC;
+  --mise-canvas: #F5F2EB;
+  --mise-surface: #FCFBF8;
+  --mise-stone: #EBE6DC;
+  --mise-rule: #DDD6C9;
+  --mise-ink: #1F1A17;
+  --mise-umber: #5C534B;
+  --mise-ash: #756B62;
+  --mise-copper: #A84222;
+  --mise-copper-hover: #8F361A;
+  --mise-copper-light: #F0B384;
+  --mise-copper-soft: #F6E6DF;
+  --mise-herb: #4A5D3F;
+  --mise-herb-soft: #E7EDE2;
 }
 
 @layer base {
   html {
     background-color: var(--mise-canvas);
-    color: var(--mise-forest);
+    color: var(--mise-ink);
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
   }
 
   body {
     font-family: var(--font-sans);
     background-color: var(--mise-canvas);
-    color: var(--mise-forest);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    color: var(--mise-ink);
+    overflow-x: clip;
   }
 
-  h1, h2, h3, h4 {
-    letter-spacing: -0.02em;
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--mise-copper);
+    outline-offset: 2px;
   }
 }
 
-/* Whipp-inspired electric-lime budget range slider (Onboarding) */
+.font-display {
+  font-family: var(--font-serif);
+  font-variation-settings: "opsz" 32;
+}
+
+/* Tactile burnt-copper budget range slider (Onboarding) */
 .mise-budget-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 12px;
+  height: 8px;
   border-radius: 9999px;
   outline: none;
 }
@@ -66,36 +125,36 @@
 .mise-budget-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 9999px;
-  background: #d8f94a;
-  border: 3.5px solid #14301e;
-  box-shadow: 0 3px 10px rgba(20, 48, 30, 0.22);
+  background: var(--mise-surface);
+  border: 3px solid var(--mise-copper);
+  box-shadow: 0 2px 8px rgba(31, 26, 23, 0.18);
   cursor: pointer;
-  transition: transform 0.12s ease;
+  transition: transform 150ms var(--ease-mise);
 }
 
 .mise-budget-slider::-webkit-slider-thumb:active {
-  transform: scale(1.08);
+  transform: scale(1.06);
 }
 
 .mise-budget-slider::-moz-range-thumb {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 9999px;
-  background: #d8f94a;
-  border: 3.5px solid #14301e;
-  box-shadow: 0 3px 10px rgba(20, 48, 30, 0.22);
+  background: var(--mise-surface);
+  border: 3px solid var(--mise-copper);
+  box-shadow: 0 2px 8px rgba(31, 26, 23, 0.18);
   cursor: pointer;
-  transition: transform 0.12s ease;
+  transition: transform 150ms var(--ease-mise);
 }
 
-/* Custom Whipp-inspired range slider for household budget cap (Profile) */
+/* Tactile burnt-copper range slider for household budget cap (Profile) */
 input[type="range"].mise-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 10px;
+  height: 8px;
   border-radius: 9999px;
   outline: none;
 }
@@ -103,26 +162,37 @@ input[type="range"].mise-slider {
 input[type="range"].mise-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 9999px;
-  background: var(--mise-lime);
-  border: 3px solid var(--mise-forest);
-  box-shadow: 0 2px 6px rgba(20, 48, 30, 0.22);
+  background: var(--mise-surface);
+  border: 2.5px solid var(--mise-copper);
+  box-shadow: 0 1px 5px rgba(31, 26, 23, 0.18);
   cursor: pointer;
-  transition: transform 150ms ease;
+  transition: transform 150ms var(--ease-mise);
 }
 
 input[type="range"].mise-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.08);
+  transform: scale(1.06);
 }
 
 input[type="range"].mise-slider::-moz-range-thumb {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 9999px;
-  background: var(--mise-lime);
-  border: 3px solid var(--mise-forest);
-  box-shadow: 0 2px 6px rgba(20, 48, 30, 0.22);
+  background: var(--mise-surface);
+  border: 2.5px solid var(--mise-copper);
+  box-shadow: 0 1px 5px rgba(31, 26, 23, 0.18);
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
