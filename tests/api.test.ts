@@ -334,5 +334,18 @@ describe('mise API integration', () => {
       body: JSON.stringify({ days: validDays.slice(0, 3) }),
     });
     expect(badRes.status).toBe(400);
+
+    // Restore default household settings so later tests are isolated
+    await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        selectedStoreId: 'tesco-ie',
+        weeklyBudgetEur: 80,
+        servings: 4,
+        blockedAllergens: [],
+        dietaryPreferences: [],
+      }),
+    });
   });
 });

@@ -396,6 +396,8 @@ export function createApp(db: MiseDb) {
     const { catalogMap, priceMap } = buildMaps();
     const recipesById = new Map(db.getRecipes().map((r) => [r.id, r]));
     const blockedAllergens = new Set(settings.blockedAllergens);
+    const availableAppliances = new Set(settings.availableAppliances);
+    const requiredDiets = settings.dietaryPreferences;
 
     const seenDayIndices = new Set<number>();
     const validatedDays: MealPlanDay[] = [];
@@ -455,6 +457,29 @@ export function createApp(db: MiseDb) {
           offendingAllergens,
         });
         return;
+      }
+
+      if (requiredDiets.length > 0) {
+        const recipeTags = new Set(recipe.dietaryTags);
+        const missingDiets = requiredDiets.filter((d) => !recipeTags.has(d));
+        if (missingDiets.length > 0) {
+          res.status(422).json({
+            error: `"${recipe.title}" does not match your dietary preference(s): ${missingDiets.join(', ')}.`,
+            recipeId: recipe.id,
+          });
+          return;
+        }
+      }
+
+      if (availableAppliances.size > 0 && recipe.appliances.length > 0) {
+        const missingAppliances = recipe.appliances.filter((a) => !availableAppliances.has(a));
+        if (missingAppliances.length > 0) {
+          res.status(422).json({
+            error: `"${recipe.title}" requires unavailable appliance(s): ${missingAppliances.join(', ')}.`,
+            recipeId: recipe.id,
+          });
+          return;
+        }
       }
 
       totalCostEur += metrics.totalCostEur;

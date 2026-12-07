@@ -73,13 +73,27 @@ export function WeeklyQuizFlow({
   const recipesById = useMemo(() => new Map(recipes.map((r) => [r.id, r])), [recipes]);
   const weekDays = useMemo(() => buildWeekDays(weekStart), [weekStart]);
 
-  const preLockedDays = useMemo(
-    () =>
-      (existingPlan?.days ?? []).filter(
-        (d) => d.locked && d.dayIndex >= 0 && d.dayIndex <= 6 && recipesById.has(d.recipeId)
-      ),
-    [existingPlan, recipesById]
-  );
+  const preLockedDays = useMemo(() => {
+    const blocked = new Set(settings.blockedAllergens);
+    const availableAppliances = new Set(settings.availableAppliances);
+    const requiredDiets = settings.dietaryPreferences;
+
+    return (existingPlan?.days ?? []).filter((d) => {
+      if (!d.locked || d.dayIndex < 0 || d.dayIndex > 6) return false;
+      const recipe = recipesById.get(d.recipeId);
+      const metrics = metricsByRecipeId[d.recipeId];
+      if (!recipe || !metrics) return false;
+      if (metrics.allergens.some((a) => blocked.has(a))) return false;
+      if (requiredDiets.length > 0) {
+        const tags = new Set(recipe.dietaryTags);
+        if (!requiredDiets.every((diet) => tags.has(diet))) return false;
+      }
+      if (availableAppliances.size > 0 && recipe.appliances.length > 0) {
+        if (!recipe.appliances.every((app) => availableAppliances.has(app))) return false;
+      }
+      return true;
+    });
+  }, [existingPlan, recipesById, metricsByRecipeId, settings]);
 
   // Stage 1 state
   const [stage, setStage] = useState<QuizStage>(1);
@@ -389,6 +403,21 @@ export function WeeklyQuizFlow({
     };
   }, [arrangedDays, metricsByRecipeId, settings.weeklyBudgetEur]);
 
+  const handleBackToPicker = () => {
+    setStageError(null);
+    if (pickedIds.length >= targetPickCount && pickedIds.length > 0) {
+      const lastPickedId = pickedIds[pickedIds.length - 1]!;
+      setPickedIds((prev) => prev.slice(0, -1));
+      setHistory((prev) => {
+        const idx = [...prev].reverse().findIndex((h) => h.action === 'pick' && h.recipeId === lastPickedId);
+        if (idx === -1) return prev;
+        const removeAt = prev.length - 1 - idx;
+        return [...prev.slice(0, removeAt), ...prev.slice(removeAt + 1)];
+      });
+    }
+    setStage(2);
+  };
+
   const handleLockInWeek = async () => {
     if (arrangedDays.length !== 7) return;
     setSaving(true);
@@ -437,7 +466,7 @@ export function WeeklyQuizFlow({
                 } else if (stage === 2) {
                   setStage(1);
                 } else {
-                  setStage(2);
+                  handleBackToPicker();
                 }
               }}
               aria-label={stage === 1 ? 'Close quiz' : 'Back'}
@@ -736,6 +765,7 @@ export function WeeklyQuizFlow({
                       <img
                         src={safeExternalUrl(currentCard.recipe.imageUrl)!}
                         alt={currentCard.recipe.title}
+                        referrerPolicy="no-referrer"
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -1129,7 +1159,7 @@ export function WeeklyQuizFlow({
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => setStage(2)}
+                onClick={handleBackToPicker}
                 className="w-full rounded-full py-2 text-center text-xs font-semibold text-[#6B7268] transition hover:text-[#14301E]"
               >
                 Back to dinner picker
