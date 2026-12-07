@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { CheckSquare, Square, Clock, Edit3 } from 'lucide-react';
+import { Check, Clock, Edit3 } from 'lucide-react';
 import type { Recipe } from '../../shared/types.js';
 import { buildCfeTable } from '../../shared/cfe.js';
+import { SecondaryButton } from './ui/index.js';
 
 interface Props {
   recipe: Recipe;
@@ -25,29 +26,28 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-stone-400">
+        <p className="text-xs text-sage">
           Ingredients ordered by first use · tap rows to check off mise en place · steps merge left → right
         </p>
-        <button
-          type="button"
-          onClick={onOpenEditor}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-800 px-3 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-700"
-        >
+        <SecondaryButton size="sm" onClick={onOpenEditor}>
           <Edit3 className="h-3.5 w-3.5" />
           Edit Steps &amp; Merges
-        </button>
+        </SecondaryButton>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-stone-800 bg-stone-900/60">
+      <div className="overflow-x-auto rounded-3xl border border-border-warm bg-surface shadow-[var(--shadow-card)]">
         <table className="w-full min-w-[640px] border-collapse text-xs">
           <thead>
-            <tr className="bg-stone-900 text-left text-stone-400">
-              <th className="border border-stone-800 px-3 py-2.5 font-semibold">Ingredient</th>
-              <th className="border border-stone-800 px-3 py-2.5 text-right font-semibold">Qty</th>
+            <tr className="bg-forest text-left text-white">
+              <th className="border-r border-forest-soft px-3.5 py-3 font-semibold">Ingredient</th>
+              <th className="border-r border-forest-soft px-3.5 py-3 text-right font-semibold">Qty</th>
               {table.stages.map((stage, idx) => (
-                <th key={stage.stageIndex} className="border border-stone-800 px-3 py-2.5 font-semibold">
-                  <span className="text-stone-500">Stage {idx + 1} · </span>
-                  <span className="text-stone-200">{stage.label}</span>
+                <th
+                  key={stage.stageIndex}
+                  className="border-r border-forest-soft px-3.5 py-3 font-semibold last:border-r-0"
+                >
+                  <span className="text-lime/80">Stage {idx + 1} · </span>
+                  <span className="text-white">{stage.label}</span>
                 </th>
               ))}
             </tr>
@@ -56,27 +56,31 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
             {table.rows.map((row) => {
               const done = Boolean(checkedIngs[row.ingredient.id]);
               return (
-                <tr key={row.ingredient.id} className={done ? 'opacity-50' : ''}>
-                  <td className="border border-stone-800 bg-stone-950/70 px-3 py-2.5 align-middle">
+                <tr key={row.ingredient.id} className={done ? 'opacity-55' : ''}>
+                  <td className="border border-border-warm bg-surface px-3.5 py-2.5 align-middle">
                     <button
                       type="button"
                       onClick={() => toggleIng(row.ingredient.id)}
-                      className="flex w-full items-center gap-2 text-left text-stone-100"
+                      className="flex w-full items-center gap-2.5 text-left text-forest"
                     >
-                      {done ? (
-                        <CheckSquare className="h-4 w-4 shrink-0 text-emerald-400" />
-                      ) : (
-                        <Square className="h-4 w-4 shrink-0 text-stone-500" />
-                      )}
-                      <span className={done ? 'line-through' : 'font-medium'}>
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                          done
+                            ? 'border-forest bg-forest text-lime'
+                            : 'border-border-warm bg-cream text-transparent'
+                        }`}
+                      >
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      </span>
+                      <span className={done ? 'line-through text-sage' : 'font-semibold text-forest'}>
                         {row.ingredient.name}
                         {row.ingredient.prepNote ? (
-                          <span className="ml-1 font-normal text-stone-400">({row.ingredient.prepNote})</span>
+                          <span className="ml-1 font-normal text-sage">({row.ingredient.prepNote})</span>
                         ) : null}
                       </span>
                     </button>
                   </td>
-                  <td className="whitespace-nowrap border border-stone-800 bg-stone-950/70 px-3 py-2.5 text-right font-mono text-stone-300 align-middle">
+                  <td className="whitespace-nowrap border border-border-warm bg-cream/60 px-3.5 py-2.5 text-right font-semibold tabular-nums text-forest align-middle">
                     {row.scaledQtyDisplay}
                   </td>
                   {table.stages.map((stage, colIdx) => {
@@ -88,22 +92,22 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
                           key={stage.stageIndex}
                           rowSpan={cell.rowSpan}
                           colSpan={cell.colSpan}
-                          className={`border border-stone-800 px-3 py-2.5 text-center align-middle ${
+                          className={`border border-border-warm px-3.5 py-2.5 text-center align-middle ${
                             cell.isMerge
-                              ? 'border-l-2 border-l-amber-400/80 bg-amber-950/25 font-medium text-stone-100'
-                              : 'bg-stone-800/60 text-stone-200'
+                              ? 'border-l-4 border-l-forest bg-lime-soft/75 font-medium text-forest'
+                              : 'bg-cream/55 text-forest'
                           }`}
                         >
-                          <div className="space-y-1">
+                          <div className="space-y-1.5">
                             {cell.mergeGroupLabel && (
-                              <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-400">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-forest/80">
                                 {cell.mergeGroupLabel}
                               </div>
                             )}
-                            <div>{cell.instruction}</div>
+                            <div className="leading-relaxed">{cell.instruction}</div>
                             {cell.durationMin ? (
-                              <div className="inline-flex items-center gap-1 rounded-full bg-stone-900/80 px-2 py-0.5 text-[10px] text-stone-400">
-                                <Clock className="h-2.5 w-2.5" />
+                              <div className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-[10px] font-semibold tabular-nums text-forest ring-1 ring-border-warm">
+                                <Clock className="h-2.5 w-2.5 text-sage" />
                                 {cell.durationMin}m
                               </div>
                             ) : null}
@@ -114,7 +118,7 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
                     return (
                       <td
                         key={stage.stageIndex}
-                        className="border border-stone-800/60 px-3 py-2 text-center text-stone-600 align-middle"
+                        className="border border-border-warm/70 bg-surface px-3 py-2 text-center text-sage-light align-middle"
                       >
                         {cell.kind === 'pass' ? '→' : '—'}
                       </td>
@@ -128,12 +132,12 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
       </div>
 
       {table.unlinkedSteps.length > 0 && (
-        <div className="rounded-xl border border-stone-800 bg-stone-900/60 p-3">
-          <div className="mb-1.5 text-xs font-semibold text-stone-300">Additional notes / steps</div>
-          <ul className="list-disc space-y-1 pl-5 text-xs text-stone-300">
+        <div className="rounded-3xl border border-border-warm bg-surface p-4 shadow-[var(--shadow-card)]">
+          <div className="mb-1.5 text-xs font-bold text-forest">Additional notes / steps</div>
+          <ul className="list-disc space-y-1 pl-5 text-xs text-sage">
             {table.unlinkedSteps.map((s) => (
               <li key={s.id}>
-                <span className="font-medium text-stone-200">{s.stageLabel}:</span> {s.instruction}
+                <span className="font-semibold text-forest">{s.stageLabel}:</span> {s.instruction}
               </li>
             ))}
           </ul>
