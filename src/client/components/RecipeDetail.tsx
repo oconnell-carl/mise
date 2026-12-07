@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  CalendarPlus,
+  ChefHat,
   ChevronLeft,
   Clock,
   Heart,
@@ -22,6 +24,7 @@ import { calculateRecipeMetrics, priceKey } from '../../shared/calculations.js';
 import { formatEur, formatQuantity, scaleQuantity } from '../../shared/units.js';
 import {
   computeMacroSegments,
+  formatChefAttribution,
   getIngredientEmoji,
   getRecipeFallbackEmoji,
   safeExternalUrl,
@@ -39,6 +42,7 @@ interface Props {
   onBack: () => void;
   onToggleFavorite: (id: string) => Promise<void>;
   onUpdateSteps: (id: string, steps: RecipeStep[]) => Promise<void>;
+  onAddToWeek?: (recipe: Recipe) => void;
 }
 
 type DetailTab = 'ingredients' | 'preparation' | 'cfe';
@@ -53,6 +57,7 @@ export function RecipeDetail({
   onBack,
   onToggleFavorite,
   onUpdateSteps,
+  onAddToWeek,
 }: Props) {
   const [servings, setServings] = useState(defaultServings);
   const [activeTab, setActiveTab] = useState<DetailTab>('ingredients');
@@ -81,6 +86,7 @@ export function RecipeDetail({
   const isQuickPrep = totalTimeMin > 0 && totalTimeMin <= 30;
   const heroImageUrl = !imgError ? safeExternalUrl(recipe.imageUrl) : null;
   const safeSourceUrl = safeExternalUrl(recipe.sourceUrl);
+  const chefBadge = formatChefAttribution(recipe.inspiredBy);
 
   const macroSegments = useMemo(
     () =>
@@ -170,6 +176,17 @@ export function RecipeDetail({
       <div className="relative -mt-7 rounded-t-[28px] bg-[#F6F5F0] px-5 pt-6 pb-10 space-y-5">
         {/* Tag Pills */}
         <div className="flex flex-wrap items-center gap-2">
+          {chefBadge && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#132A1B] px-3 py-1 text-xs font-semibold text-[#EEF6C7]">
+              <ChefHat className="h-3.5 w-3.5 text-[#D8F94A]" />
+              {chefBadge}
+            </span>
+          )}
+          {recipe.cuisine && (
+            <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#132A1B] ring-1 ring-[#E4E1D8]">
+              {recipe.cuisine}
+            </span>
+          )}
           {isQuickPrep && (
             <span className="rounded-full bg-[#EEF6C7] px-3 py-1 text-xs font-semibold text-[#1E3A24]">
               Quick prep
@@ -205,12 +222,24 @@ export function RecipeDetail({
         </div>
 
         {/* Title & Description */}
-        <div className="space-y-1.5">
-          <h2 className="text-2xl font-bold tracking-tight text-[#132A1B] sm:text-3xl">
-            {recipe.title}
-          </h2>
-          {recipe.description && (
-            <p className="text-sm leading-relaxed text-[#5B655D]">{recipe.description}</p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="space-y-1.5">
+            <h2 className="text-2xl font-bold tracking-tight text-[#132A1B] sm:text-3xl">
+              {recipe.title}
+            </h2>
+            {recipe.description && (
+              <p className="text-sm leading-relaxed text-[#5B655D]">{recipe.description}</p>
+            )}
+          </div>
+          {onAddToWeek && (
+            <button
+              type="button"
+              onClick={() => onAddToWeek(recipe)}
+              className="inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-full bg-[#C8E64C] px-4 py-2.5 text-xs font-bold text-[#132A1B] shadow-xs transition hover:bg-[#bddb41] active:scale-95 sm:text-sm"
+            >
+              <CalendarPlus className="h-4 w-4" />
+              Add to this week
+            </button>
           )}
         </div>
 

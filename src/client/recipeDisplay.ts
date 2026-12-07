@@ -1,6 +1,58 @@
-import type { Aisle, Recipe } from '../shared/types.js';
+import type { Aisle, Recipe, RecipeMetrics } from '../shared/types.js';
 
 export type RecipeFilterTab = 'all' | 'favorites' | 'imported';
+
+export type RecipeCollection =
+  | 'all'
+  | 'babish'
+  | 'weissman'
+  | 'bon-appetit'
+  | 'favorites'
+  | 'imported';
+
+export type RecipeQuickFilter = 'quick-30' | 'high-protein' | 'veg' | 'budget';
+
+export type RecipeSortOption =
+  | 'featured'
+  | 'cheapest'
+  | 'fastest'
+  | 'highest-protein'
+  | 'lowest-kcal';
+
+export interface RecipeQueryOptions {
+  collection?: RecipeCollection;
+  quickFilters?: ReadonlyArray<RecipeQuickFilter>;
+  cuisine?: string | null;
+  searchQuery?: string;
+  sortBy?: RecipeSortOption;
+}
+
+export const CHEF_COLLECTION_TABS: ReadonlyArray<readonly [RecipeCollection, string]> = [
+  ['all', 'All'],
+  ['babish', 'Binging with Babish'],
+  ['weissman', 'Joshua Weissman'],
+  ['bon-appetit', 'Bon Appétit'],
+  ['favorites', 'Favourites'],
+  ['imported', 'Imported'],
+];
+
+export const QUICK_FILTER_OPTIONS: ReadonlyArray<readonly [RecipeQuickFilter, string]> = [
+  ['quick-30', '≤ 30 min'],
+  ['high-protein', 'High Protein'],
+  ['veg', 'Veggie / Vegan'],
+  ['budget', 'Budget'],
+];
+
+export const SORT_OPTIONS: ReadonlyArray<readonly [RecipeSortOption, string]> = [
+  ['featured', 'Featured'],
+  ['cheapest', 'Cheapest pp'],
+  ['fastest', 'Fastest'],
+  ['highest-protein', 'Highest Protein'],
+  ['lowest-kcal', 'Lowest kcal'],
+];
+
+const HIGH_PROTEIN_MIN_G = 30;
+const BUDGET_MAX_COST_PP_EUR = 2.5;
 
 /**
  * Validates that a recipe image or external source URL is either a safe local
@@ -55,6 +107,163 @@ export function computeMacroSegments(
   return { proteinPct, carbsPct, fatPct, hasMacros: true };
 }
 
+function normalizeText(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Formats an optional chef attribution string into a clean badge label
+ * (e.g. "Joshua Weissman" -> "Inspired by Joshua Weissman"), avoiding double prefixes.
+ */
+export function formatChefAttribution(inspiredBy?: string): string | null {
+  const trimmed = inspiredBy?.trim();
+  if (!trimmed) return null;
+  if (/^inspired\s+by\s+/i.test(trimmed)) {
+    return `Inspired by ${trimmed.replace(/^inspired\s+by\s+/i, '').trim()}`;
+  }
+  return `Inspired by ${trimmed}`;
+}
+
+/**
+ * Extracts unique, trimmed, alphabetically sorted cuisine names present in a recipe list.
+ */
+export function extractCuisines(recipes: Recipe[]): string[] {
+  const seen = new Map<string, string>();
+  for (const r of recipes) {
+    const trimmed = r.cuisine?.trim();
+    if (!trimmed) continue;
+    const key = normalizeText(trimmed);
+    if (!seen.has(key)) {
+      seen.set(key, trimmed);
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+}
+
+export function matchesCollection(recipe: Recipe, collection: RecipeCollection): boolean {
+  switch (collection) {
+    case 'all':
+      return true;
+    case 'favorites':
+      return recipe.isFavorite;
+    case 'imported':
+      return Boolean(recipe.sourceUrl);
+    case 'babish':
+      return normalizeText(recipe.inspiredBy).includes('babish');
+    case 'weissman':
+      return normalizeText(recipe.inspiredBy).includes('weissman');
+    case 'bon-appetit':
+      return normalizeText(recipe.inspiredBy).includes('bon appetit');
+  }
+}
+
+export function matchesQuickFilter(
+  recipe: Recipe,
+  filter: RecipeQuickFilter,
+  metrics?: RecipeMetrics
+): boolean {
+  switch (filter) {
+    case 'quick-30': {
+      const totalMin = recipe.prepMin + recipe.cookMin;
+      return totalMin > 0 && totalMin <= 30;
+    }
+    case 'high-protein':
+      return (
+        recipe.dietaryTags.includes('high-protein') ||
+        (metrics !== undefined && metrics.nutritionPerServing.proteinG >= HIGH_PROTEIN_MIN_G)
+      );
+    case 'veg':
+      return (
+        recipe.dietaryTags.includes('vegetarian') || recipe.dietaryTags.includes('vegan')
+      );
+    case 'budget':
+      return (
+        recipe.dietaryTags.includes('budget') ||
+        (metrics !== undefined &&
+          metrics.costPerServingEur > 0 &&
+          metrics.costPerServingEur <= BUDGET_MAX_COST_PP_EUR)
+      );
+  }
+}
+
+/**
+ * Filters and sorts recipes by Chef Collection, quick filters, cuisine, search query, and sort order.
+ */
+export function queryRecipes(
+  recipes: Recipe[],
+  options: RecipeQueryOptions,
+  metricsByRecipeId?: Record<string, RecipeMetrics>
+): Recipe[] {
+  const collection = options.collection ?? 'all';
+  const quickFilters = options.quickFilters ?? [];
+  const cuisineNorm = normalizeText(options.cuisine ?? undefined);
+  const q = normalizeText(options.searchQuery);
+  const sortBy = options.sortBy ?? 'featured';
+
+  const filtered = recipes.filter((r) => {
+    if (!matchesCollection(r, collection)) return false;
+
+    const metrics = metricsByRecipeId?.[r.id];
+    for (const qf of quickFilters) {
+      if (!matchesQuickFilter(r, qf, metrics)) return false;
+    }
+
+    if (cuisineNorm && normalizeText(r.cuisine) !== cuisineNorm) {
+      return false;
+    }
+
+    if (q) {
+      const inTitle = normalizeText(r.title).includes(q);
+      const inDesc = normalizeText(r.description).includes(q);
+      const inTags = r.dietaryTags.some((t) => normalizeText(t).includes(q));
+      const inCuisine = normalizeText(r.cuisine).includes(q);
+      const inChef = normalizeText(r.inspiredBy).includes(q);
+      return inTitle || inDesc || inTags || inCuisine || inChef;
+    }
+
+    return true;
+  });
+
+  if (sortBy === 'featured') {
+    return filtered;
+  }
+
+  return [...filtered].sort((a, b) => {
+    const ma = metricsByRecipeId?.[a.id];
+    const mb = metricsByRecipeId?.[b.id];
+
+    switch (sortBy) {
+      case 'cheapest': {
+        const ca = ma?.costPerServingEur ?? Number.POSITIVE_INFINITY;
+        const cb = mb?.costPerServingEur ?? Number.POSITIVE_INFINITY;
+        return ca - cb;
+      }
+      case 'fastest': {
+        const ta = a.prepMin + a.cookMin;
+        const tb = b.prepMin + b.cookMin;
+        const safeA = ta > 0 ? ta : Number.POSITIVE_INFINITY;
+        const safeB = tb > 0 ? tb : Number.POSITIVE_INFINITY;
+        return safeA - safeB;
+      }
+      case 'highest-protein': {
+        const pa = ma?.nutritionPerServing.proteinG ?? Number.NEGATIVE_INFINITY;
+        const pb = mb?.nutritionPerServing.proteinG ?? Number.NEGATIVE_INFINITY;
+        return pb - pa;
+      }
+      case 'lowest-kcal': {
+        const ka = ma?.nutritionPerServing.kcal ?? Number.POSITIVE_INFINITY;
+        const kb = mb?.nutritionPerServing.kcal ?? Number.POSITIVE_INFINITY;
+        return ka - kb;
+      }
+    }
+  });
+}
+
 /**
  * Filters recipes by segmented library tab ('all' | 'favorites' | 'imported') and search query.
  */
@@ -63,18 +272,7 @@ export function filterRecipes(
   filterTab: RecipeFilterTab,
   searchQuery: string
 ): Recipe[] {
-  const q = searchQuery.trim().toLowerCase();
-  return recipes.filter((r) => {
-    if (filterTab === 'favorites' && !r.isFavorite) return false;
-    if (filterTab === 'imported' && !r.sourceUrl) return false;
-    if (q) {
-      const inTitle = r.title.toLowerCase().includes(q);
-      const inDesc = r.description.toLowerCase().includes(q);
-      const inTags = r.dietaryTags.some((t) => t.toLowerCase().includes(q));
-      return inTitle || inDesc || inTags;
-    }
-    return true;
-  });
+  return queryRecipes(recipes, { collection: filterTab, searchQuery });
 }
 
 const KEYWORD_EMOJI: Array<[RegExp, string]> = [
