@@ -17,12 +17,14 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import type {
-  HouseholdSettings,
-  MealPlan,
-  MealPlanDay,
-  Recipe,
-  RecipeMetrics,
+import {
+  MAX_WEEKLY_BUDGET_EUR,
+  MIN_WEEKLY_BUDGET_EUR,
+  type HouseholdSettings,
+  type MealPlan,
+  type MealPlanDay,
+  type Recipe,
+  type RecipeMetrics,
 } from '../../shared/types.js';
 import {
   QUIZ_CRAVINGS,
@@ -58,8 +60,21 @@ interface DeckHistoryEntry {
   recipeId: string;
 }
 
-const MIN_BUDGET = 30;
-const MAX_BUDGET = 200;
+export function stepQuizBudget(current: number, delta: number): number {
+  return round2(
+    Math.min(MAX_WEEKLY_BUDGET_EUR, Math.max(MIN_WEEKLY_BUDGET_EUR, current + delta))
+  );
+}
+
+export function getQuizBudgetSliderPct(budget: number): number {
+  return Math.min(
+    100,
+    Math.max(
+      0,
+      ((budget - MIN_WEEKLY_BUDGET_EUR) / (MAX_WEEKLY_BUDGET_EUR - MIN_WEEKLY_BUDGET_EUR)) * 100
+    )
+  );
+}
 
 export function WeeklyQuizFlow({
   weekStart,
@@ -495,10 +510,7 @@ export function WeeklyQuizFlow({
         ? 'Step 2 of 3 · Pick dinners'
         : 'Step 3 of 3 · Arrange Mon–Sun';
 
-  const budgetSliderPct = Math.min(
-    100,
-    Math.max(0, ((draftBudget - MIN_BUDGET) / (MAX_BUDGET - MIN_BUDGET)) * 100)
-  );
+  const budgetSliderPct = getQuizBudgetSliderPct(draftBudget);
 
   const cravingLabelById = useMemo(
     () => new Map(QUIZ_CRAVINGS.map((c) => [c.id, c])),
@@ -749,7 +761,7 @@ export function WeeklyQuizFlow({
                     <button
                       type="button"
                       aria-label="Decrease weekly budget"
-                      onClick={() => setDraftBudget((b) => Math.max(MIN_BUDGET, b - 5))}
+                      onClick={() => setDraftBudget((b) => stepQuizBudget(b, -5))}
                       className="flex h-9 w-9 items-center justify-center rounded-full border border-rule bg-linen text-ink transition hover:bg-stone"
                     >
                       <Minus className="h-4 w-4" />
@@ -757,7 +769,7 @@ export function WeeklyQuizFlow({
                     <button
                       type="button"
                       aria-label="Increase weekly budget"
-                      onClick={() => setDraftBudget((b) => Math.min(MAX_BUDGET, b + 5))}
+                      onClick={() => setDraftBudget((b) => stepQuizBudget(b, 5))}
                       className="flex h-9 w-9 items-center justify-center rounded-full border border-rule bg-linen text-ink transition hover:bg-stone"
                     >
                       <Plus className="h-4 w-4" />
@@ -768,8 +780,8 @@ export function WeeklyQuizFlow({
                 <input
                   type="range"
                   aria-label="Weekly budget in euros"
-                  min={MIN_BUDGET}
-                  max={MAX_BUDGET}
+                  min={MIN_WEEKLY_BUDGET_EUR}
+                  max={MAX_WEEKLY_BUDGET_EUR}
                   step={5}
                   value={draftBudget}
                   onChange={(e) => setDraftBudget(Number(e.target.value))}
