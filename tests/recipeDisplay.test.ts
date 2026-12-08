@@ -135,6 +135,7 @@ describe('recipe discovery filtering & sorting', () => {
       nutritionPerServing: { kcal, proteinG, carbsG: 40, fatG: 15, fiberG: 6 },
       allergens: [],
       missingPriceIngredientIds: [],
+      unknownIngredientIds: [],
     };
   }
 

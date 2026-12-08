@@ -190,6 +190,9 @@ export function buildQuizDeck(
     const metrics = metricsByRecipeId[recipe.id];
     if (!metrics) continue;
 
+    // Hard invariant: never include recipes with unresolved unknown ingredients
+    if (metrics.unknownIngredientIds.length > 0) continue;
+
     // Hard invariant: never include a blocked allergen
     if (metrics.allergens.some((a) => blocked.has(a))) continue;
 

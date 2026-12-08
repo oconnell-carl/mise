@@ -311,6 +311,49 @@ export class MiseDb {
     }));
   }
 
+  getIngredient(id: string): IngredientCatalogItem | null {
+    const r = this.db.prepare('SELECT * FROM ingredients WHERE id = ?').get(id) as
+      | Record<string, unknown>
+      | undefined;
+    if (!r) return null;
+    return {
+      id: String(r.id),
+      name: String(r.name),
+      aisle: String(r.aisle) as IngredientCatalogItem['aisle'],
+      baseUnit: String(r.base_unit) as IngredientCatalogItem['baseUnit'],
+      gramsPerPiece: Number(r.grams_per_piece),
+      nutritionPer100: JSON.parse(String(r.nutrition_json)),
+      allergens: JSON.parse(String(r.allergens_json)),
+    };
+  }
+
+  createIngredientWithOptionalPrice(item: IngredientCatalogItem, initialPrice?: StorePrice): void {
+    this.db.exec('BEGIN');
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          item.id,
+          item.name,
+          item.aisle,
+          item.baseUnit,
+          item.gramsPerPiece,
+          JSON.stringify(item.nutritionPer100),
+          JSON.stringify(item.allergens)
+        );
+      if (initialPrice) {
+        this.upsertStorePrice(initialPrice);
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
   upsertIngredient(item: IngredientCatalogItem): void {
     this.db
       .prepare(

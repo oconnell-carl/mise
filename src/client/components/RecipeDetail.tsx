@@ -22,7 +22,9 @@ import type {
   StorePrice,
 } from '../../shared/types.js';
 import { calculateRecipeMetrics, priceKey } from '../../shared/calculations.js';
+import { findUnresolvedIngredients } from '../../shared/ingredientResolution.js';
 import { formatEur, formatQuantity, scaleQuantity } from '../../shared/units.js';
+import type { CreateIngredientPayload } from '../api.js';
 import {
   computeMacroSegments,
   formatChefAttribution,
@@ -30,19 +32,31 @@ import {
 } from '../recipeDisplay.js';
 import { CfeTableView } from './CfeTableView.js';
 import { CfeEditModal } from './CfeEditModal.js';
-import { SecondaryButton, SegmentedControl } from './ui/index.js';
+import { ResolveIngredientSheet } from './ResolveIngredientSheet.js';
+import { PrimaryButton, SecondaryButton, SegmentedControl } from './ui/index.js';
 
 interface Props {
   recipe: Recipe;
   defaultServings: number;
   storeId: StoreId;
   storeName: string;
+  supportsLiveStoreSearch?: boolean;
   ingredientsCatalog: IngredientCatalogItem[];
   prices: StorePrice[];
   onBack: () => void;
   onToggleFavorite: (id: string) => Promise<void>;
   onUpdateSteps: (id: string, steps: RecipeStep[]) => Promise<void>;
   onAddToWeek?: (recipe: Recipe) => void;
+  onResolveMatch?: (
+    recipe: Recipe,
+    targetIngredientId: string,
+    matched: IngredientCatalogItem
+  ) => Promise<void>;
+  onResolveCreate?: (
+    recipe: Recipe,
+    targetIngredientId: string,
+    payload: CreateIngredientPayload
+  ) => Promise<void>;
 }
 
 type DetailTab = 'ingredients' | 'preparation' | 'cfe';
@@ -58,16 +72,20 @@ export function RecipeDetail({
   defaultServings,
   storeId,
   storeName,
+  supportsLiveStoreSearch = false,
   ingredientsCatalog,
   prices,
   onBack,
   onToggleFavorite,
   onUpdateSteps,
   onAddToWeek,
+  onResolveMatch,
+  onResolveCreate,
 }: Props) {
   const [servings, setServings] = useState(defaultServings);
   const [activeTab, setActiveTab] = useState<DetailTab>('ingredients');
   const [editingCfe, setEditingCfe] = useState(false);
+  const [resolvingIngredientId, setResolvingIngredientId] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
@@ -82,6 +100,13 @@ export function RecipeDetail({
     () => new Map(ingredientsCatalog.map((i) => [i.id, i])),
     [ingredientsCatalog]
   );
+
+  const unresolvedIngredients = useMemo(
+    () => findUnresolvedIngredients(recipe, catalogMap),
+    [recipe, catalogMap]
+  );
+
+  const canResolve = Boolean(onResolveMatch && onResolveCreate);
 
   const metrics = useMemo(() => {
     const priceMap = new Map(prices.map((p) => [priceKey(p.storeId, p.ingredientId), p]));
@@ -368,11 +393,41 @@ export function RecipeDetail({
                 Fibre: {metrics.nutritionPerServing.fiberG}g per serving
               </span>
               <span className="font-medium tabular-nums text-ink">
-                {formatEur(metrics.totalCostEur)} total · {storeName}
+                {metrics.unknownIngredientIds.length > 0
+                  ? `${formatEur(metrics.totalCostEur)} partial · ${storeName}`
+                  : `${formatEur(metrics.totalCostEur)} total · ${storeName}`}
               </span>
             </div>
           </div>
         </section>
+
+        {/* Unresolved Ingredient Notice */}
+        {metrics.unknownIngredientIds.length > 0 && (
+          <div className="flex flex-col gap-3 rounded-xl border border-saffron/40 bg-saffron-soft px-4 py-3.5 text-xs text-ink sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.75] text-saffron" />
+              <div className="space-y-0.5">
+                <div className="font-semibold text-ink">
+                  {metrics.unknownIngredientIds.length} unresolved{' '}
+                  {metrics.unknownIngredientIds.length === 1 ? 'ingredient' : 'ingredients'}
+                </div>
+                <p className="text-umber">
+                  Allergens, nutrition, and cost are unknown for{' '}
+                  {unresolvedIngredients.map((u) => `"${u.name}"`).join(', ')}. This recipe is held
+                  out of auto-generated meal plans until matched or added to your local catalog.
+                </p>
+              </div>
+            </div>
+            {canResolve && unresolvedIngredients[0] && (
+              <PrimaryButton
+                size="sm"
+                onClick={() => setResolvingIngredientId(unresolvedIngredients[0]!.ingredientId)}
+              >
+                Resolve
+              </PrimaryButton>
+            )}
+          </div>
+        )}
 
         {/* Missing Price Notice */}
         {metrics.missingPriceIngredientIds.length > 0 && (
@@ -424,6 +479,7 @@ export function RecipeDetail({
             <ul className="divide-y divide-rule overflow-hidden rounded-2xl border border-rule bg-ivory shadow-[var(--shadow-card)]">
               {recipe.ingredients.map((ing) => {
                 const cat = catalogMap.get(ing.ingredientId);
+                const isUnresolved = !cat;
                 const scaledQty = formatQuantity(
                   scaleQuantity(ing.quantity, recipe.servings, servings),
                   ing.unit
@@ -431,19 +487,44 @@ export function RecipeDetail({
                 return (
                   <li
                     key={ing.id}
-                    className="flex items-center justify-between gap-4 px-4 py-3.5"
+                    className={`flex items-center justify-between gap-4 px-4 py-3.5 ${
+                      isUnresolved ? 'bg-saffron-soft/60' : ''
+                    }`}
                   >
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-medium text-ink">{ing.name}</div>
-                      {(ing.prepNote || cat?.aisle) && (
-                        <div className="truncate text-xs text-ash">
-                          {ing.prepNote ?? cat?.aisle}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-medium text-ink">{ing.name}</span>
+                        {isUnresolved && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-saffron/40 bg-saffron-soft px-1.5 py-0.5 text-[10px] font-semibold text-ink">
+                            Unresolved
+                          </span>
+                        )}
+                      </div>
+                      {isUnresolved ? (
+                        <div className="truncate text-xs text-umber">
+                          Not in local catalog ({ing.ingredientId})
                         </div>
+                      ) : (
+                        (ing.prepNote || cat.aisle) && (
+                          <div className="truncate text-xs text-ash">
+                            {ing.prepNote ?? cat.aisle}
+                          </div>
+                        )
                       )}
                     </div>
-                    <span className="shrink-0 font-mono text-xs font-medium tabular-nums text-umber">
-                      {scaledQty}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <span className="font-mono text-xs font-medium tabular-nums text-umber">
+                        {scaledQty}
+                      </span>
+                      {isUnresolved && canResolve && (
+                        <SecondaryButton
+                          size="sm"
+                          onClick={() => setResolvingIngredientId(ing.ingredientId)}
+                        >
+                          Resolve
+                        </SecondaryButton>
+                      )}
+                    </div>
                   </li>
                 );
               })}
@@ -506,6 +587,22 @@ export function RecipeDetail({
           recipe={recipe}
           onSave={(steps) => onUpdateSteps(recipe.id, steps)}
           onClose={() => setEditingCfe(false)}
+        />
+      )}
+
+      {resolvingIngredientId !== null && canResolve && onResolveMatch && onResolveCreate && (
+        <ResolveIngredientSheet
+          recipe={recipe}
+          unresolvedIngredients={unresolvedIngredients}
+          initialIngredientId={resolvingIngredientId}
+          catalog={ingredientsCatalog}
+          prices={prices}
+          storeId={storeId}
+          storeName={storeName}
+          supportsLiveStoreSearch={supportsLiveStoreSearch}
+          onMatchExisting={(targetId, matched) => onResolveMatch(recipe, targetId, matched)}
+          onCreateAndLink={(targetId, payload) => onResolveCreate(recipe, targetId, payload)}
+          onClose={() => setResolvingIngredientId(null)}
         />
       )}
     </div>

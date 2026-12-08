@@ -362,6 +362,11 @@ export function RecipesView({
                 <div className="flex flex-1 flex-col justify-between p-4">
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {m && m.unknownIngredientIds.length > 0 && (
+                        <span className="rounded-md border border-saffron/40 bg-saffron-soft px-2 py-0.5 text-[11px] font-semibold text-ink">
+                          {m.unknownIngredientIds.length} unresolved
+                        </span>
+                      )}
                       {r.cuisine && (
                         <span className="rounded-md bg-stone px-2 py-0.5 text-[11px] font-medium text-umber">
                           {r.cuisine}

@@ -3,16 +3,22 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {
+  AISLE_ORDER,
   ALL_ALLERGENS,
   ALL_APPLIANCES,
+  ALL_BASE_UNITS,
   ALL_DIETARY_TAGS,
   IRISH_STORES,
+  type Aisle,
   type Allergen,
   type Appliance,
+  type BaseUnit,
   type DietaryTag,
   type HouseholdSettings,
+  type IngredientCatalogItem,
   type MealPlan,
   type MealPlanDay,
+  type NutritionProfile,
   type NutritionTargets,
   type Recipe,
   type StoreId,
@@ -23,6 +29,10 @@ import {
   calculateRecipeMetrics,
   priceKey,
 } from '../shared/calculations.js';
+import {
+  INGREDIENT_BOUNDS,
+  slugifyIngredientId,
+} from '../shared/ingredientResolution.js';
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
 import { round2 } from '../shared/units.js';
 import { MiseDb } from './db.js';
@@ -491,6 +501,15 @@ export function createApp(db: MiseDb) {
         priceMap
       );
 
+      if (metrics.unknownIngredientIds.length > 0) {
+        res.status(422).json({
+          error: `"${recipe.title}" has unresolved ingredient(s) (${metrics.unknownIngredientIds.join(', ')}). Match or create them in your catalog before planning.`,
+          recipeId: recipe.id,
+          unknownIngredientIds: metrics.unknownIngredientIds,
+        });
+        return;
+      }
+
       const offendingAllergens = metrics.allergens.filter((a) => blockedAllergens.has(a));
       if (offendingAllergens.length > 0) {
         res.status(422).json({
@@ -604,6 +623,26 @@ export function createApp(db: MiseDb) {
       : candidates[Math.floor(Math.random() * candidates.length)];
 
     if (!chosen) {
+      if (recipeId) {
+        const requested = recipes.find((r) => r.id === recipeId);
+        if (requested) {
+          const reqMetrics = calculateRecipeMetrics(
+            requested,
+            settings.servings,
+            settings.selectedStoreId,
+            catalogMap,
+            priceMap
+          );
+          if (reqMetrics.unknownIngredientIds.length > 0) {
+            res.status(422).json({
+              error: `"${requested.title}" has unresolved ingredient(s) (${reqMetrics.unknownIngredientIds.join(', ')}). Match or create them in your catalog before adding to a week.`,
+              recipeId: requested.id,
+              unknownIngredientIds: reqMetrics.unknownIngredientIds,
+            });
+            return;
+          }
+        }
+      }
       res.status(422).json({
         error: 'Selected swap recipe exceeds budget cap or violates dietary/allergen filters.',
       });
@@ -661,6 +700,206 @@ export function createApp(db: MiseDb) {
     res.json({ ok: true, itemKey, checked });
   });
 
+  // Local ingredient catalog creation
+  app.post('/api/ingredients', (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawName = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!rawName || rawName.length > 100) {
+      res.status(400).json({ error: 'Ingredient name (1–100 characters) is required.' });
+      return;
+    }
+
+    const validAisleSet = new Set<string>(AISLE_ORDER);
+    const aisle = typeof body.aisle === 'string' && validAisleSet.has(body.aisle)
+      ? (body.aisle as Aisle)
+      : null;
+    if (!aisle) {
+      res.status(400).json({ error: `Valid aisle is required (${AISLE_ORDER.join(', ')}).` });
+      return;
+    }
+
+    const validBaseUnitSet = new Set<string>(ALL_BASE_UNITS);
+    const baseUnit = typeof body.baseUnit === 'string' && validBaseUnitSet.has(body.baseUnit)
+      ? (body.baseUnit as BaseUnit)
+      : null;
+    if (!baseUnit) {
+      res.status(400).json({ error: `Valid baseUnit is required (${ALL_BASE_UNITS.join(', ')}).` });
+      return;
+    }
+
+    if (!Array.isArray(body.allergens)) {
+      res.status(400).json({ error: 'allergens must be an array (use [] to confirm no allergens).' });
+      return;
+    }
+    const validAllergenSet = new Set<string>(ALL_ALLERGENS);
+    const allergens: Allergen[] = [];
+    for (const rawAllergen of body.allergens) {
+      if (typeof rawAllergen !== 'string' || !validAllergenSet.has(rawAllergen)) {
+        res.status(400).json({ error: `Unknown allergen "${String(rawAllergen)}".` });
+        return;
+      }
+      if (!allergens.includes(rawAllergen as Allergen)) {
+        allergens.push(rawAllergen as Allergen);
+      }
+    }
+    allergens.sort();
+
+    let gramsPerPiece = 100;
+    if (body.gramsPerPiece !== undefined) {
+      if (
+        typeof body.gramsPerPiece !== 'number' ||
+        !Number.isFinite(body.gramsPerPiece) ||
+        body.gramsPerPiece <= 0 ||
+        body.gramsPerPiece > INGREDIENT_BOUNDS.maxGramsPerPiece
+      ) {
+        res.status(400).json({
+          error: `gramsPerPiece must be greater than 0 and at most ${INGREDIENT_BOUNDS.maxGramsPerPiece}.`,
+        });
+        return;
+      }
+      gramsPerPiece = Math.round(body.gramsPerPiece * 100) / 100;
+    }
+
+    let nutritionPer100: NutritionProfile = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0 };
+    if (body.nutritionPer100 !== undefined) {
+      if (!body.nutritionPer100 || typeof body.nutritionPer100 !== 'object' || Array.isArray(body.nutritionPer100)) {
+        res.status(400).json({ error: 'nutritionPer100 must be an object.' });
+        return;
+      }
+      const rawNutr = body.nutritionPer100 as Record<string, unknown>;
+      const parseNutr = (val: unknown, max: number): number | null => {
+        if (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > max) return null;
+        return Math.round(val * 10) / 10;
+      };
+      const kcal = parseNutr(rawNutr.kcal, INGREDIENT_BOUNDS.maxKcalPer100);
+      const proteinG = parseNutr(rawNutr.proteinG, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const carbsG = parseNutr(rawNutr.carbsG, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const fatG = parseNutr(rawNutr.fatG, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const fiberG = parseNutr(rawNutr.fiberG, INGREDIENT_BOUNDS.maxMacroGPer100);
+      if (kcal === null || proteinG === null || carbsG === null || fatG === null || fiberG === null) {
+        res.status(400).json({ error: 'nutritionPer100 fields must be finite non-negative numbers within valid per-100g bounds.' });
+        return;
+      }
+      nutritionPer100 = { kcal: Math.round(kcal), proteinG, carbsG, fatG, fiberG };
+    }
+
+    let ingredientId: string;
+    if (body.id !== undefined) {
+      const rawId = typeof body.id === 'string' ? body.id.trim() : '';
+      if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(rawId)) {
+        res.status(400).json({ error: 'Ingredient id must match /^[a-z0-9][a-z0-9-]{0,63}$/.' });
+        return;
+      }
+      if (db.getIngredient(rawId)) {
+        res.status(409).json({ error: `Ingredient "${rawId}" already exists in the local catalog.` });
+        return;
+      }
+      ingredientId = rawId;
+    } else {
+      const baseSlug = slugifyIngredientId(rawName);
+      ingredientId = baseSlug;
+      while (db.getIngredient(ingredientId)) {
+        ingredientId = `${baseSlug.slice(0, 56)}-${crypto.randomBytes(2).toString('hex')}`;
+      }
+    }
+
+    let storePrice: StorePrice | undefined;
+    if (body.initialPrice !== undefined && body.initialPrice !== null) {
+      if (typeof body.initialPrice !== 'object' || Array.isArray(body.initialPrice)) {
+        res.status(400).json({ error: 'initialPrice must be an object.' });
+        return;
+      }
+      const rawPrice = body.initialPrice as Record<string, unknown>;
+      const storeId = typeof rawPrice.storeId === 'string' ? (rawPrice.storeId as StoreId) : null;
+      if (!storeId || !IRISH_STORES.some((s) => s.id === storeId)) {
+        res.status(400).json({ error: 'initialPrice.storeId must be a valid Irish store.' });
+        return;
+      }
+      if (
+        typeof rawPrice.priceEur !== 'number' ||
+        !Number.isFinite(rawPrice.priceEur) ||
+        rawPrice.priceEur < 0 ||
+        rawPrice.priceEur > INGREDIENT_BOUNDS.maxStorePriceEur
+      ) {
+        res.status(400).json({
+          error: `initialPrice.priceEur must be a number between 0 and ${INGREDIENT_BOUNDS.maxStorePriceEur}.`,
+        });
+        return;
+      }
+      if (
+        typeof rawPrice.packSize !== 'number' ||
+        !Number.isFinite(rawPrice.packSize) ||
+        rawPrice.packSize <= 0 ||
+        rawPrice.packSize > INGREDIENT_BOUNDS.maxPackSize
+      ) {
+        res.status(400).json({
+          error: `initialPrice.packSize must be greater than 0 and at most ${INGREDIENT_BOUNDS.maxPackSize}.`,
+        });
+        return;
+      }
+      const priceEur = rawPrice.priceEur;
+      const packSize = rawPrice.packSize;
+      const packUnit =
+        rawPrice.packUnit !== undefined
+          ? typeof rawPrice.packUnit === 'string' && validBaseUnitSet.has(rawPrice.packUnit)
+            ? (rawPrice.packUnit as BaseUnit)
+            : null
+          : baseUnit;
+      if (!packUnit || packUnit !== baseUnit) {
+        res.status(400).json({ error: `initialPrice.packUnit must match baseUnit (${baseUnit}).` });
+        return;
+      }
+      const sku =
+        typeof rawPrice.sku === 'string' && rawPrice.sku.trim()
+          ? rawPrice.sku.trim().slice(0, 80)
+          : undefined;
+      storePrice = {
+        storeId,
+        ingredientId,
+        packSize: Math.round(packSize * 100) / 100,
+        packUnit,
+        priceEur: Math.round(priceEur * 100) / 100,
+        productName:
+          typeof rawPrice.productName === 'string' && rawPrice.productName.trim()
+            ? rawPrice.productName.trim().slice(0, 160)
+            : rawName,
+        brand:
+          typeof rawPrice.brand === 'string' && rawPrice.brand.trim()
+            ? rawPrice.brand.trim().slice(0, 80)
+            : undefined,
+        sku,
+        imageUrl:
+          typeof rawPrice.imageUrl === 'string' && isSafeRecipeImageUrl(rawPrice.imageUrl, false)
+            ? rawPrice.imageUrl.trim()
+            : undefined,
+        pricePerUnit:
+          typeof rawPrice.pricePerUnit === 'string' && rawPrice.pricePerUnit.trim()
+            ? rawPrice.pricePerUnit.trim().slice(0, 40)
+            : undefined,
+        nutritionPer100: body.nutritionPer100 !== undefined ? nutritionPer100 : undefined,
+        productUrl:
+          typeof rawPrice.productUrl === 'string' && isSafeRecipeImageUrl(rawPrice.productUrl, false)
+            ? rawPrice.productUrl.trim()
+            : undefined,
+        source: sku && rawPrice.source === 'live' ? 'live' : 'local',
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    const ingredient: IngredientCatalogItem = {
+      id: ingredientId,
+      name: rawName,
+      aisle,
+      baseUnit,
+      gramsPerPiece,
+      nutritionPer100,
+      allergens,
+    };
+
+    db.createIngredientWithOptionalPrice(ingredient, storePrice);
+    res.status(201).json({ ingredient, storePrice: storePrice ?? null });
+  });
+
   // Store prices edit + live refresh
   app.put('/api/stores/:storeId/prices/:ingredientId', (req, res) => {
     const storeId = req.params.storeId as StoreId;
@@ -671,8 +910,17 @@ export function createApp(db: MiseDb) {
     }
     const priceEur = Number(req.body?.priceEur);
     const packSize = Number(req.body?.packSize);
-    if (!Number.isFinite(priceEur) || priceEur < 0 || !Number.isFinite(packSize) || packSize <= 0) {
-      res.status(400).json({ error: 'Valid priceEur (>= 0) and packSize (> 0) are required.' });
+    if (
+      !Number.isFinite(priceEur) ||
+      priceEur < 0 ||
+      priceEur > INGREDIENT_BOUNDS.maxStorePriceEur ||
+      !Number.isFinite(packSize) ||
+      packSize <= 0 ||
+      packSize > INGREDIENT_BOUNDS.maxPackSize
+    ) {
+      res.status(400).json({
+        error: `Valid priceEur (0–${INGREDIENT_BOUNDS.maxStorePriceEur}) and packSize (> 0 and <= ${INGREDIENT_BOUNDS.maxPackSize}) are required.`,
+      });
       return;
     }
     const existing = db.getStorePrices(storeId).find((p) => p.ingredientId === ingredientId);

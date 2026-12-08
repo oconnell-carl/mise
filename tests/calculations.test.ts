@@ -35,6 +35,71 @@ describe('calculateRecipeMetrics', () => {
     const aldi = calculateRecipeMetrics(dahl, 4, 'aldi-ie', catalogMap, priceMap);
     expect(aldi.totalCostEur).toBeLessThan(tesco.totalCostEur);
   });
+
+  it('detects unknown ingredient IDs explicitly instead of silently evaluating €0 / allergen-free', () => {
+    const base = recipes.find((r) => r.id === 'red-lentil-dahl')!;
+    const withUnknown = {
+      ...base,
+      id: 'hand-crafted-unknown',
+      ingredients: [
+        ...base.ingredients,
+        {
+          id: 'ing-unknown-1',
+          ingredientId: 'mystery-satay-paste',
+          name: 'Mystery satay paste',
+          quantity: 100,
+          unit: 'g' as const,
+          orderIndex: base.ingredients.length,
+        },
+        {
+          id: 'ing-unknown-2',
+          ingredientId: 'mystery-satay-paste',
+          name: 'Mystery satay paste (garnish)',
+          quantity: 20,
+          unit: 'g' as const,
+          orderIndex: base.ingredients.length + 1,
+        },
+      ],
+    };
+
+    // Even if an orphaned store price exists in priceMap, an unknown catalog ID must still be flagged and ignored
+    const priceMapWithOrphan = new Map(priceMap);
+    priceMapWithOrphan.set(priceKey('tesco-ie', 'mystery-satay-paste'), {
+      storeId: 'tesco-ie',
+      ingredientId: 'mystery-satay-paste',
+      packSize: 200,
+      packUnit: 'g',
+      priceEur: 3.5,
+      productName: 'Orphan Satay',
+      source: 'local',
+      updatedAt: now,
+    });
+
+    const baseMetrics = calculateRecipeMetrics(base, 4, 'tesco-ie', catalogMap, priceMap);
+    const unknownMetrics = calculateRecipeMetrics(
+      withUnknown,
+      4,
+      'tesco-ie',
+      catalogMap,
+      priceMapWithOrphan
+    );
+
+    expect(baseMetrics.unknownIngredientIds).toEqual([]);
+    expect(unknownMetrics.unknownIngredientIds).toEqual(['mystery-satay-paste']);
+    expect(unknownMetrics.missingPriceIngredientIds).toEqual([]);
+    expect(unknownMetrics.totalCostEur).toBe(baseMetrics.totalCostEur);
+
+    // Shopping list aggregation still handles an existing saved recipe with an unknown ID without crashing
+    const shop = aggregateShoppingList(
+      '2026-12-07',
+      [{ dayIndex: 0, recipeId: withUnknown.id, servings: 4, locked: false }],
+      new Map([[withUnknown.id, withUnknown]]),
+      'tesco-ie',
+      catalogMap,
+      priceMap
+    );
+    expect(shop.items.some((i) => i.ingredientId === 'mystery-satay-paste')).toBe(true);
+  });
 });
 
 describe('aggregateShoppingList', () => {

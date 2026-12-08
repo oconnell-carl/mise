@@ -400,4 +400,302 @@ describe('mise API integration', () => {
     expect(shop.totalCount).toBe(gen2.shoppingList.totalCount);
     expect(shop.items.map((i) => i.key)).toEqual(gen2.shoppingList.items.map((i) => i.key));
   });
+
+  it('flags unknown ingredient IDs, blocks unresolved recipes from plans, and supports local catalog creation with allergens & price', async () => {
+    // 1. Create a hand-crafted recipe with an unknown ingredient ID — must save without crashing
+    const createRecipeRes = await fetch(`${baseUrl}/api/recipes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Peanut Satay Noodles',
+        servings: 2,
+        prepMin: 10,
+        cookMin: 15,
+        appliances: ['hob'],
+        ingredients: [
+          {
+            id: 'ing-1',
+            ingredientId: 'custom-unregistered-satay',
+            name: 'Satay paste',
+            quantity: 100,
+            unit: 'g',
+            orderIndex: 0,
+          },
+        ],
+        steps: [
+          {
+            id: 'step-1',
+            stageIndex: 0,
+            stageLabel: 'Cook',
+            instruction: 'Warm satay paste with water.',
+            ingredientIds: ['ing-1'],
+          },
+        ],
+      }),
+    });
+    expect(createRecipeRes.status).toBe(201);
+    const createdRecipe = (await createRecipeRes.json()) as {
+      id: string;
+      ingredients: Array<{ id: string; ingredientId: string; name: string; quantity: number; unit: string; orderIndex: number }>;
+    };
+
+    // 2. GET /api/recipes surfaces unknownIngredientIds explicitly
+    const recipesRes = await fetch(`${baseUrl}/api/recipes`);
+    const recipesPayload = (await recipesRes.json()) as {
+      metricsByRecipeId: Record<string, { unknownIngredientIds: string[]; allergens: string[]; totalCostEur: number }>;
+    };
+    expect(recipesPayload.metricsByRecipeId[createdRecipe.id]?.unknownIngredientIds).toEqual([
+      'custom-unregistered-satay',
+    ]);
+
+    // 3. PUT /api/plans/:weekStart refuses a plan containing an unresolved recipe (422)
+    const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
+    const boot = (await bootRes.json()) as { currentWeek: string; recipes: Array<{ id: string }> };
+    const safeRecipeId = boot.recipes.find((r) => r.id !== createdRecipe.id)!.id;
+    const rejectPlanRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        days: [
+          { dayIndex: 0, recipeId: createdRecipe.id, servings: 2, locked: false },
+          ...([1, 2, 3, 4, 5, 6].map((dayIndex) => ({
+            dayIndex,
+            recipeId: safeRecipeId,
+            servings: 2,
+            locked: false,
+          }))),
+        ],
+      }),
+    });
+    expect(rejectPlanRes.status).toBe(422);
+    const rejectBody = (await rejectPlanRes.json()) as { unknownIngredientIds?: string[] };
+    expect(rejectBody.unknownIngredientIds).toEqual(['custom-unregistered-satay']);
+
+    // POST /api/plans/:weekStart/swap also returns a specific unresolved-ingredient error
+    const rejectSwapRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}/swap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dayIndex: 0, recipeId: createdRecipe.id }),
+    });
+    expect(rejectSwapRes.status).toBe(422);
+    const rejectSwapBody = (await rejectSwapRes.json()) as {
+      error?: string;
+      unknownIngredientIds?: string[];
+    };
+    expect(rejectSwapBody.unknownIngredientIds).toEqual(['custom-unregistered-satay']);
+    expect(rejectSwapBody.error).toMatch(/unresolved ingredient/i);
+
+    // 4. POST /api/ingredients validates allergens array, aisle, baseUnit, numeric bounds, null coercion, packUnit match, and duplicate IDs
+    const missingAllergensRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Satay paste', aisle: 'Spices & Oils', baseUnit: 'g' }),
+    });
+    expect(missingAllergensRes.status).toBe(400);
+
+    const badAllergenRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Satay paste',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: ['not-a-real-allergen'],
+      }),
+    });
+    expect(badAllergenRes.status).toBe(400);
+
+    const nullKcalRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Satay paste',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: ['peanuts'],
+        nutritionPer100: { kcal: null, proteinG: 5, carbsG: 10, fatG: 10, fiberG: 2 },
+      }),
+    });
+    expect(nullKcalRes.status).toBe(400);
+
+    const zeroGramsRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Satay paste',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        gramsPerPiece: 0,
+        allergens: ['peanuts'],
+      }),
+    });
+    expect(zeroGramsRes.status).toBe(400);
+
+    const emptyPriceCoerceRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Satay paste',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: ['peanuts'],
+        initialPrice: { storeId: 'tesco-ie', priceEur: '', packSize: 200, packUnit: 'g' },
+      }),
+    });
+    expect(emptyPriceCoerceRes.status).toBe(400);
+
+    const overMaxPriceRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Satay paste',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: ['peanuts'],
+        initialPrice: { storeId: 'tesco-ie', priceEur: 600, packSize: 200, packUnit: 'g' },
+      }),
+    });
+    expect(overMaxPriceRes.status).toBe(400);
+
+    const mismatchUnitRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Satay paste',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: ['peanuts'],
+        initialPrice: { storeId: 'tesco-ie', priceEur: 2.5, packSize: 1, packUnit: 'pcs' },
+      }),
+    });
+    expect(mismatchUnitRes.status).toBe(400);
+
+    // 5. Create new local catalog ingredient with allergens, nutrition & optional store price (and unsafe URL stripped)
+    const createIngRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'satay-paste-test',
+        name: 'Satay paste',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: ['peanuts', 'soy'],
+        nutritionPer100: { kcal: 240, proteinG: 10, carbsG: 16, fatG: 14, fiberG: 4 },
+        initialPrice: {
+          storeId: 'tesco-ie',
+          priceEur: 2.5,
+          packSize: 200,
+          packUnit: 'g',
+          imageUrl: 'http://127.0.0.1/evil.png',
+          productUrl: 'http://localhost:3847/admin',
+        },
+      }),
+    });
+    expect(createIngRes.status).toBe(201);
+    const createdIng = (await createIngRes.json()) as {
+      ingredient: { id: string; allergens: string[] };
+      storePrice: { priceEur: number; imageUrl?: string; productUrl?: string } | null;
+    };
+    expect(createdIng.ingredient.id).toBe('satay-paste-test');
+    expect(createdIng.ingredient.allergens).toEqual(['peanuts', 'soy']);
+    expect(createdIng.storePrice?.priceEur).toBe(2.5);
+    expect(createdIng.storePrice?.imageUrl).toBeUndefined();
+    expect(createdIng.storePrice?.productUrl).toBeUndefined();
+
+    // Duplicate explicit ID returns 409 Conflict
+    const dupRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'satay-paste-test',
+        name: 'Duplicate',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: [],
+      }),
+    });
+    expect(dupRes.status).toBe(409);
+
+    // Explicit empty allergens ("No allergens") works and auto-generates unique slug
+    const noAllergenRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Smoked Sea Salt',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: [],
+      }),
+    });
+    expect(noAllergenRes.status).toBe(201);
+    const noAllergenData = (await noAllergenRes.json()) as {
+      ingredient: { id: string; allergens: string[] };
+    };
+    expect(noAllergenData.ingredient.id).toBe('smoked-sea-salt');
+    expect(noAllergenData.ingredient.allergens).toEqual([]);
+
+    // 6. Link the recipe to the newly created ingredient and verify metrics & allergen enforcement
+    await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selectedStoreId: 'tesco-ie', servings: 2, blockedAllergens: ['peanuts'] }),
+    });
+
+    const linkRes = await fetch(`${baseUrl}/api/recipes/${createdRecipe.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ingredients: createdRecipe.ingredients.map((i) => ({
+          ...i,
+          ingredientId: createdIng.ingredient.id,
+        })),
+      }),
+    });
+    expect(linkRes.status).toBe(200);
+
+    const afterRecipesRes = await fetch(`${baseUrl}/api/recipes`);
+    const afterRecipes = (await afterRecipesRes.json()) as {
+      metricsByRecipeId: Record<
+        string,
+        {
+          unknownIngredientIds: string[];
+          allergens: string[];
+          totalCostEur: number;
+          nutritionPerServing: { kcal: number; proteinG: number; carbsG: number; fatG: number; fiberG: number };
+        }
+      >;
+    };
+    const resolvedMetrics = afterRecipes.metricsByRecipeId[createdRecipe.id]!;
+    expect(resolvedMetrics.unknownIngredientIds).toEqual([]);
+    expect(resolvedMetrics.allergens).toEqual(['peanuts', 'soy']);
+    expect(resolvedMetrics.totalCostEur).toBeCloseTo(1.25, 2);
+    // 100g across 2 servings -> 120 kcal, 5g P, 8g C, 7g F, 2g fiber per serving
+    expect(resolvedMetrics.nutritionPerServing).toEqual({
+      kcal: 120,
+      proteinG: 5,
+      carbsG: 8,
+      fatG: 7,
+      fiberG: 2,
+    });
+
+    // Now PUT /api/plans/:weekStart rejects it specifically for the blocked peanut allergen
+    const peanutRejectRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        days: [
+          { dayIndex: 0, recipeId: createdRecipe.id, servings: 2, locked: false },
+          ...([1, 2, 3, 4, 5, 6].map((dayIndex) => ({
+            dayIndex,
+            recipeId: safeRecipeId,
+            servings: 2,
+            locked: false,
+          }))),
+        ],
+      }),
+    });
+    expect(peanutRejectRes.status).toBe(422);
+    const peanutRejectBody = (await peanutRejectRes.json()) as { offendingAllergens?: string[] };
+    expect(peanutRejectBody.offendingAllergens).toEqual(['peanuts']);
+  });
 });

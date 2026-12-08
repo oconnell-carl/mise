@@ -239,4 +239,37 @@ describe('weeklyQuiz domain logic', () => {
     );
     expect(impossible.ok).toBe(false);
   });
+
+  it('excludes recipes with unresolved unknown ingredients from the quiz deck', () => {
+    const unknownRecipe = {
+      ...SEED_RECIPES[0]!,
+      id: 'quiz-unknown-recipe',
+      title: 'Mystery Noodle Bowl',
+      ingredients: [
+        {
+          id: 'ing-u1',
+          ingredientId: 'unregistered-sauce',
+          name: 'Unregistered sauce',
+          quantity: 60,
+          unit: 'ml' as const,
+          orderIndex: 0,
+        },
+      ],
+    };
+    const settings: HouseholdSettings = {
+      ...DEFAULT_SETTINGS,
+      weeklyBudgetEur: 120,
+      blockedAllergens: ['peanuts'],
+    };
+    const allRecipes = [unknownRecipe, ...SEED_RECIPES];
+    const metricsMap = Object.fromEntries(
+      allRecipes.map((r) => [
+        r.id,
+        calculateRecipeMetrics(r, settings.servings, settings.selectedStoreId, catalogMap, priceMap),
+      ])
+    );
+
+    const deck = buildQuizDeck(allRecipes, settings, ['quick-weeknights'], metricsMap);
+    expect(deck.some((item) => item.recipe.id === unknownRecipe.id)).toBe(false);
+  });
 });
