@@ -12,10 +12,6 @@ interface Props {
 
 const SOURCE_CHIPS = ['TikTok', 'Instagram', 'YouTube', 'Recipe sites'] as const;
 
-/**
- * Editorial bottom sheet for importing a recipe from a public URL,
- * with inline clipboard Paste button, source hint chips, and fallback to manual entry.
- */
 export function ImportRecipeSheet({
   importing,
   error,
@@ -66,7 +62,6 @@ export function ImportRecipeSheet({
         aria-labelledby="import-recipe-title"
         className="w-full max-w-md rounded-t-2xl border border-rule bg-linen px-6 pb-8 pt-3 text-ink shadow-[var(--shadow-floating)] sm:rounded-2xl sm:pb-6"
       >
-        {/* Drag handle */}
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-ink/20 sm:hidden" />
 
         <div className="flex items-start justify-between gap-3">
@@ -90,7 +85,6 @@ export function ImportRecipeSheet({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          {/* URL input with inline Paste button */}
           <div className="flex items-center gap-2 rounded-xl border border-rule bg-ivory p-1.5 pl-3.5 shadow-[var(--shadow-card)] focus-within:border-ink">
             <Link2 className="h-4 w-4 shrink-0 stroke-[1.5] text-ash" />
             <input
@@ -107,7 +101,6 @@ export function ImportRecipeSheet({
             </InkButton>
           </div>
 
-          {/* Source hint tags */}
           <div className="flex flex-wrap items-center gap-1.5">
             {SOURCE_CHIPS.map((chip) => (
               <span
@@ -130,13 +123,11 @@ export function ImportRecipeSheet({
             </div>
           )}
 
-          {/* Full-width burnt-copper Import CTA */}
           <PrimaryButton type="submit" size="lg" disabled={!canSubmit} className="w-full">
             {importing ? 'Importing…' : 'Import recipe'}
           </PrimaryButton>
         </form>
 
-        {/* Secondary manual entry link */}
         <p className="mt-4 text-center text-xs text-umber">
           No link?{' '}
           <button

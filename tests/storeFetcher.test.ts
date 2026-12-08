@@ -82,7 +82,7 @@ describe('storeFetcher Wynshop helpers', () => {
       ONION_ING
     );
     expect(res.packUnit).toBe('pcs');
-    expect(res.packSize).toBe(7); // round(1000 / 150)
+    expect(res.packSize).toBe(7);
   });
 
   it('converts garlic 3-pack bulbs into cloves', () => {

@@ -2,9 +2,6 @@ import type { Recipe } from '../shared/types.js';
 
 export function buildExpandedSeedRecipes(nowIso: string): Recipe[] {
   return [
-    // =========================================================================
-    // Binging with Babish Inspired (10 recipes)
-    // =========================================================================
     {
       id: 'babish-aglio-e-olio',
       title: 'Pasta Aglio e Olio',
@@ -318,9 +315,6 @@ export function buildExpandedSeedRecipes(nowIso: string): Recipe[] {
       updatedAt: nowIso,
     },
 
-    // =========================================================================
-    // Joshua Weissman Inspired (10 recipes)
-    // =========================================================================
     {
       id: 'weissman-crispy-orange-chicken',
       title: 'But Better Crispy Orange Chicken',
@@ -665,9 +659,6 @@ export function buildExpandedSeedRecipes(nowIso: string): Recipe[] {
       updatedAt: nowIso,
     },
 
-    // =========================================================================
-    // Bon Appétit Most Popular Inspired (10 recipes)
-    // =========================================================================
     {
       id: 'ba-weeknight-skillet-lasagna',
       title: 'Weeknight Skillet Lasagna',
@@ -990,9 +981,6 @@ export function buildExpandedSeedRecipes(nowIso: string): Recipe[] {
       createdAt: nowIso,
       updatedAt: nowIso,
     },
-    // =========================================================================
-    // Expanded Collection — 16 Additional Everyday & Chef-Inspired Dishes
-    // =========================================================================
     {
       id: 'irish-beef-and-stout-pie',
       title: 'Irish Beef & Stout Shepherd-Style Bake',

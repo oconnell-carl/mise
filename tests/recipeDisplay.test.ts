@@ -191,7 +191,6 @@ describe('recipe discovery filtering & sorting', () => {
     'r-weissman': makeMetrics(3.4, 780, 48),
     'r-ba': makeMetrics(2.2, 460, 19),
     'r-plain': makeMetrics(4.1, 610, 38),
-    // r-imported intentionally omits metrics to test missing-metrics fallback
   };
 
   it('filters by Chef Collections including accent-insensitive Bon Appétit and missing metadata', () => {
@@ -210,24 +209,20 @@ describe('recipe discovery filtering & sorting', () => {
       'r-plain',
     ]);
 
-    // High protein matches both explicit tag (r-weissman) and >= 30g metric (r-plain)
     expect(
       queryRecipes(catalog, { quickFilters: ['high-protein'] }, metrics).map((r) => r.id)
     ).toEqual(['r-weissman', 'r-plain']);
 
-    // Veg matches both vegetarian and vegan
     expect(queryRecipes(catalog, { quickFilters: ['veg'] }, metrics).map((r) => r.id)).toEqual([
       'r-babish',
       'r-ba',
     ]);
 
-    // Budget matches explicit tag (r-babish) and <= €2.50 pp metric (r-ba)
     expect(queryRecipes(catalog, { quickFilters: ['budget'] }, metrics).map((r) => r.id)).toEqual([
       'r-babish',
       'r-ba',
     ]);
 
-    // Combined: quick-30 + high-protein -> only r-plain (28 min, 38g P)
     expect(
       queryRecipes(catalog, { quickFilters: ['quick-30', 'high-protein'] }, metrics).map((r) => r.id)
     ).toEqual(['r-plain']);
@@ -251,7 +246,6 @@ describe('recipe discovery filtering & sorting', () => {
       'r-plain',
     ]);
 
-    // Missing metrics (r-imported) sort last
     expect(queryRecipes(catalog, { sortBy: 'cheapest' }, metrics).map((r) => r.id)).toEqual([
       'r-babish',
       'r-ba',
@@ -260,7 +254,6 @@ describe('recipe discovery filtering & sorting', () => {
       'r-imported',
     ]);
 
-    // 0-min unknown time (r-imported) sorts last for Fastest
     expect(queryRecipes(catalog, { sortBy: 'fastest' }, metrics).map((r) => r.id)).toEqual([
       'r-babish',
       'r-plain',

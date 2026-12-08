@@ -145,7 +145,6 @@ export function OnboardingFlow({
 }: OnboardingFlowProps) {
   const [step, setStep] = useState(1);
 
-  // Draft household profile
   const [selectedStoreId, setSelectedStoreId] = useState<StoreId>(initialSettings.selectedStoreId);
   const [weeklyBudgetEur, setWeeklyBudgetEur] = useState<number>(() =>
     Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, Math.round(initialSettings.weeklyBudgetEur / 5) * 5))
@@ -153,7 +152,6 @@ export function OnboardingFlow({
   const [servings, setServings] = useState<number>(initialSettings.servings);
   const [kidFriendly, setKidFriendly] = useState<boolean>(Boolean(initialSettings.kidFriendly));
 
-  // Nutrition targets
   const [useNutritionTargets, setUseNutritionTargets] = useState<boolean>(
     Boolean(initialSettings.nutritionTargets && Object.keys(initialSettings.nutritionTargets).length > 0)
   );
@@ -165,7 +163,6 @@ export function OnboardingFlow({
     ...(initialSettings.nutritionTargets ?? {}),
   }));
 
-  // Food priorities, diets, allergens, appliances
   const [foodPriorities, setFoodPriorities] = useState<string[]>(
     initialSettings.foodPriorities ?? []
   );
@@ -315,7 +312,6 @@ export function OnboardingFlow({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-linen text-ink">
       <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-8 pt-5 sm:pt-7">
-        {/* Top Progress Header */}
         <header className="flex items-center gap-3">
           <button
             type="button"
@@ -367,9 +363,7 @@ export function OnboardingFlow({
           </div>
         </header>
 
-        {/* Step Content */}
         <div className="mt-6 flex-1">
-          {/* STEP 1: Choose your supermarket */}
           {step === 1 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
@@ -431,7 +425,6 @@ export function OnboardingFlow({
             </div>
           )}
 
-          {/* STEP 2: Set your budget & household */}
           {step === 2 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
@@ -443,7 +436,6 @@ export function OnboardingFlow({
                 </p>
               </div>
 
-              {/* Clean editorial budget figure */}
               <div className="rounded-2xl border border-rule bg-ivory px-5 py-7 text-center shadow-[var(--shadow-card)]">
                 <div className="flex items-start justify-center font-display font-medium tracking-tight text-ink">
                   <span className="mr-1 mt-1.5 text-2xl text-copper">€</span>
@@ -451,7 +443,6 @@ export function OnboardingFlow({
                 </div>
                 <span className="mt-2 block text-xs font-medium text-umber">per week</span>
 
-                {/* Copper budget slider */}
                 <div className="mt-6 space-y-2 px-1">
                   <input
                     type="range"
@@ -473,7 +464,6 @@ export function OnboardingFlow({
                 </div>
               </div>
 
-              {/* Household Card: Cooking for + Kid-friendly toggle */}
               <div className="rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]">
                 <div className="flex items-center justify-between gap-3 pb-3.5">
                   <div className="flex items-center gap-3">
@@ -538,7 +528,6 @@ export function OnboardingFlow({
             </div>
           )}
 
-          {/* STEP 3: Nutritional & macro targets */}
           {step === 3 && (
             <div className="space-y-5">
               <div className="space-y-1.5">
@@ -550,7 +539,6 @@ export function OnboardingFlow({
                 </p>
               </div>
 
-              {/* Flexible toggle */}
               <div className="flex items-center justify-between rounded-2xl border border-rule bg-ivory px-4 py-3.5 shadow-[var(--shadow-card)]">
                 <div>
                   <div className="text-sm font-semibold text-ink">
@@ -582,7 +570,6 @@ export function OnboardingFlow({
 
               {useNutritionTargets && (
                 <>
-                  {/* Goal Presets */}
                   <div className="grid grid-cols-2 gap-2.5">
                     {NUTRITION_PRESETS.map((preset) => {
                       const active = nutritionPreset === preset.id;
@@ -643,7 +630,6 @@ export function OnboardingFlow({
                     </button>
                   </div>
 
-                  {/* Target Inputs */}
                   <div className="space-y-3 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]">
                     <div className="grid grid-cols-2 gap-3">
                       <label className="space-y-1 text-xs">
@@ -721,7 +707,6 @@ export function OnboardingFlow({
             </div>
           )}
 
-          {/* STEP 4: What are you into? */}
           {step === 4 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
@@ -761,7 +746,6 @@ export function OnboardingFlow({
             </div>
           )}
 
-          {/* STEP 5: Diets & allergies */}
           {step === 5 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
@@ -773,7 +757,6 @@ export function OnboardingFlow({
                 </p>
               </div>
 
-              {/* Dietary preferences */}
               <div className="space-y-2.5">
                 <h2 className="text-xs font-medium text-umber">Dietary preferences</h2>
                 <div className="flex flex-wrap gap-2">
@@ -803,7 +786,6 @@ export function OnboardingFlow({
                 </div>
               </div>
 
-              {/* Blocked allergens */}
               <div className="space-y-3 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]">
                 <div className="flex items-start gap-2.5">
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger">
@@ -842,7 +824,6 @@ export function OnboardingFlow({
             </div>
           )}
 
-          {/* STEP 6: What's in your kitchen? */}
           {step === 6 && (
             <div className="space-y-6">
               <div className="space-y-1.5">
@@ -905,7 +886,6 @@ export function OnboardingFlow({
             </div>
           )}
 
-          {/* STEP 7: Ready to cook (Summary) */}
           {step === 7 && (
             <div className="space-y-5">
               <div className="space-y-1.5">

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useDismissableLayers } from '../hooks/useDismissableLayers.js';
 import {
   Calendar,
   ChevronLeft,
@@ -195,26 +196,30 @@ export function WeeklyPlanView({
     return todayIdx >= 0 ? todayIdx : 0;
   }, [weekDays, todayIso]);
 
+  const [prevWeekDayKey, setPrevWeekDayKey] = useState(`${selectedWeek}:${initialDayIndex}`);
   const [activeDayIndex, setActiveDayIndex] = useState<number>(initialDayIndex);
   const [showWeekPicker, setShowWeekPicker] = useState(false);
 
   const daySectionRefs = useRef<Array<HTMLElement | null>>([]);
   const weekPickerRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
+  const weekDayKey = `${selectedWeek}:${initialDayIndex}`;
+  if (prevWeekDayKey !== weekDayKey) {
+    setPrevWeekDayKey(weekDayKey);
     setActiveDayIndex(initialDayIndex);
-  }, [initialDayIndex, selectedWeek]);
+  }
 
-  useEffect(() => {
-    if (!showWeekPicker) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (weekPickerRef.current && !weekPickerRef.current.contains(e.target as Node)) {
-        setShowWeekPicker(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [showWeekPicker]);
+  const dismissLayers = useMemo(
+    () => [
+      {
+        ref: weekPickerRef,
+        open: showWeekPicker,
+        onDismiss: () => setShowWeekPicker(false),
+      },
+    ],
+    [showWeekPicker]
+  );
+  useDismissableLayers(dismissLayers);
 
   const sortedWeeks = useMemo(() => {
     const set = new Set<string>([...availableWeeks, currentWeek, selectedWeek, addDaysIso(currentWeek, 7)]);
@@ -252,10 +257,8 @@ export function WeeklyPlanView({
 
   return (
     <div className="space-y-6 pb-20 sm:pb-16">
-      {/* Editorial Espresso-Ink Kitchen Header */}
       <CurvedHeader>
         <div className="mx-auto max-w-2xl space-y-5">
-          {/* Top bar: mise wordmark (mobile) / week label (desktop) + calendar week history */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-baseline gap-2.5">
               <span className="inline-flex items-baseline gap-1 font-display text-2xl font-semibold leading-none tracking-tight text-ivory select-none sm:hidden">
@@ -336,12 +339,10 @@ export function WeeklyPlanView({
             </div>
           </div>
 
-          {/* Mobile week label */}
           <div className="text-xs font-medium text-ivory/75 sm:hidden">
             {selectedWeek === currentWeek ? 'This week' : 'Week of'} · {weekRangeLabel}
           </div>
 
-          {/* Hero budget readout */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -363,7 +364,6 @@ export function WeeklyPlanView({
               </div>
             )}
 
-            {/* Hairline copper budget progress bar */}
             <div
               role="progressbar"
               aria-label="Weekly budget usage"
@@ -381,7 +381,6 @@ export function WeeklyPlanView({
             </div>
           </div>
 
-          {/* Interactive 7-day date strip */}
           <div className="flex items-center justify-between gap-1 border-t border-ivory/12 pt-3">
             <button
               type="button"
@@ -444,7 +443,6 @@ export function WeeklyPlanView({
         </div>
       </CurvedHeader>
 
-      {/* Day-by-Day Vertical Meal Feed */}
       <div className="mx-auto max-w-2xl space-y-5">
         <button
           type="button"
@@ -506,7 +504,6 @@ export function WeeklyPlanView({
                 aria-label={`${meta.fullName} ${meta.shortDate}`}
                 className="scroll-mt-20 space-y-2"
               >
-                {/* Day heading */}
                 <div className="flex items-baseline justify-between px-0.5">
                   <div className="flex items-baseline gap-2">
                     <h2 className="font-display text-xl font-medium tracking-tight text-ink">
@@ -522,7 +519,6 @@ export function WeeklyPlanView({
                   )}
                 </div>
 
-                {/* Porcelain Meal Card */}
                 <article
                   onClick={() => setActiveDayIndex(day.dayIndex)}
                   className={`flex items-stretch gap-4 rounded-2xl border bg-ivory p-4 transition-[border-color,box-shadow] duration-150 ${
@@ -531,7 +527,6 @@ export function WeeklyPlanView({
                       : 'border-rule shadow-[var(--shadow-card)] hover:border-ink/25'
                   }`}
                 >
-                  {/* Left: Square rounded food thumbnail */}
                   <button
                     type="button"
                     onClick={(e) => {
@@ -547,7 +542,6 @@ export function WeeklyPlanView({
                     />
                   </button>
 
-                  {/* Right: Tags, Title, Description, Metadata */}
                   <div className="flex min-w-0 flex-1 flex-col justify-between">
                     <div>
                       <div className="flex items-start justify-between gap-2">
@@ -598,7 +592,6 @@ export function WeeklyPlanView({
                         </div>
                       </div>
 
-                      {/* Recipe title */}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -610,7 +603,6 @@ export function WeeklyPlanView({
                         {recipe.title}
                       </button>
 
-                      {/* 1-line truncated description */}
                       {recipe.description && (
                         <p className="mt-0.5 truncate text-xs text-umber">
                           {recipe.description}
@@ -618,7 +610,6 @@ export function WeeklyPlanView({
                       )}
                     </div>
 
-                    {/* Bottom metadata row */}
                     <div className="mt-2.5 flex items-baseline justify-between gap-2 border-t border-rule/60 pt-2">
                       <span className="text-xs text-umber tabular-nums">
                         {totalMin} min · Serves {day.servings}
@@ -635,7 +626,6 @@ export function WeeklyPlanView({
         )}
       </div>
 
-      {/* Floating Action Bar above the bottom nav */}
       <div className="pointer-events-none fixed inset-x-0 bottom-[76px] z-20 px-4 sm:bottom-5">
         <div className="pointer-events-auto mx-auto flex max-w-md items-center gap-2.5">
           <button

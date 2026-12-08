@@ -12,7 +12,7 @@ import type {
 } from '../shared/types.js';
 import { deriveCfeStepsFromText } from '../shared/cfe.js';
 
-const MAX_HTML_BYTES = 2 * 1024 * 1024; // 2 MB cap
+const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 5;
 
@@ -20,26 +20,26 @@ export function isBlockedIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const parts = ip.split('.').map(Number);
     const [a, b] = parts;
-    if (a === 10) return true; // 10.0.0.0/8
-    if (a === 127) return true; // 127.0.0.0/8
-    if (a === 0) return true; // 0.0.0.0/8
-    if (a === 169 && b === 254) return true; // link-local / cloud metadata
-    if (a === 172 && b !== undefined && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-    if (a === 192 && b === 168) return true; // 192.168.0.0/16
-    if (a === 100 && b !== undefined && b >= 64 && b <= 127) return true; // CGNAT / Tailscale
+    if (a === 10) return true;
+    if (a === 127) return true;
+    if (a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b !== undefined && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b !== undefined && b >= 64 && b <= 127) return true;
     return false;
   }
   if (net.isIPv6(ip)) {
     const lower = ip.toLowerCase();
     if (lower === '::1' || lower === '::') return true;
-    if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // ULA
+    if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
     if (
       lower.startsWith('fe8') ||
       lower.startsWith('fe9') ||
       lower.startsWith('fea') ||
       lower.startsWith('feb')
     ) {
-      return true; // link-local
+      return true;
     }
     if (lower.startsWith('::ffff:')) {
       return isBlockedIp(lower.slice(7));
@@ -114,10 +114,6 @@ export function isHttpUrl(raw?: string): boolean {
 
 const LOCAL_RECIPE_IMAGE_RE = /^\/api\/recipe-images\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/;
 
-/**
- * Validates a recipe imageUrl: allows either bundled local `/api/recipe-images/<slug>.<ext>`
- * paths or public http(s) URLs that do not target localhost, private/LAN/tailnet hosts, or blocked IPs.
- */
 export function isSafeRecipeImageUrl(raw?: string, allowLocalAsset = true): boolean {
   if (!raw || typeof raw !== 'string') return false;
   const trimmed = raw.trim();
@@ -150,12 +146,6 @@ export function isSafeRecipeImageUrl(raw?: string, allowLocalAsset = true): bool
   return true;
 }
 
-/**
- * Fetch a validated public URL with:
- * - pinned DNS lookup (prevents DNS rebinding / TOCTOU)
- * - manual redirect loop re-validating every hop through assertSafePublicUrl
- * - streaming 2 MB body cap (rejects oversized Content-Length and aborts mid-stream)
- */
 export async function fetchPublicHtml(
   rawUrl: string,
   maxRedirects = MAX_REDIRECTS,
@@ -204,7 +194,6 @@ function requestPinnedOnce(
         path: `${target.url.pathname}${target.url.search}`,
         method: 'GET',
         timeout: FETCH_TIMEOUT_MS,
-        // Pin the already-validated IP to prevent DNS rebinding (TOCTOU)
         lookup: (_host, _opts, cb) => {
           cb(null, target.address, target.family);
         },
@@ -218,7 +207,6 @@ function requestPinnedOnce(
         const statusCode = res.statusCode ?? 0;
         const location = typeof res.headers.location === 'string' ? res.headers.location : undefined;
 
-        // If redirect, drain and return immediately so the caller validates the next hop
         if (statusCode >= 300 && statusCode < 400 && location) {
           res.resume();
           resolve({ statusCode, location, body: '' });
@@ -383,13 +371,11 @@ const INGREDIENT_STOP_WORDS = new Set([
   'green', 'mixed', 'mature', 'boneless', 'firm', 'flat', 'split', 'double',
   'concentrated', 'sweet', 'style', 'natural', 'whole', 'raw', 'cooked',
   'plain', 'fine', 'finely', 'coarse', 'fat', 'root', 'garden', 'toasted',
-  // Packaging / form nouns that do not change ingredient identity
   'fillet', 'fillets', 'bulb', 'bulbs', 'clove', 'cloves', 'leaf', 'leaves',
   'ring', 'head', 'bunch', 'tin', 'pot', 'pots', 'cube', 'cubes', 'wedge',
   'pack', 'oil',
 ]);
 
-// Words that ARE meaningful identity words (kept even if short, e.g. 'cod', 'oil', 'soy', 'egg')
 const KEEP_SHORT_WORDS = new Set(['cod', 'soy', 'egg', 'ham', 'oat', 'rye', 'pea', 'oil']);
 
 function stemToken(w: string): string {
@@ -467,20 +453,12 @@ export function matchCatalogIngredient(
   const lower = parsedName.toLowerCase().trim();
   if (!lower) return null;
 
-  // 1. Exact normalized name match
   for (const item of catalog) {
     if (item.name.toLowerCase().trim() === lower) {
       return item;
     }
   }
 
-  // 2. Exact core-identity token set match against item name or item id.
-  // Requires EVERY core token on both sides to match so single shared words
-  // (e.g. "beef stock" vs "beef mince", "black pepper" vs "bell pepper",
-  // "plain flour" vs "flour tortilla wraps") never falsely cross-match.
-  // When "sweet" appears in the query, prefer a match that preserves "sweet"
-  // (e.g. "sweet potato" -> sweet-potato) before falling back to stop-word
-  // stripping for generic sweet-prefixed produce (e.g. "sweet onion" -> onion).
   if (/\bsweet\b/.test(lower)) {
     const sweetMatch = matchByCoreTokens(lower, catalog, true);
     if (sweetMatch) return sweetMatch;
@@ -536,7 +514,7 @@ function extractRecipeJsonLd(html: string): Record<string, unknown> | null {
         }
       }
     } catch {
-      // ignore invalid json-ld blocks
+      continue;
     }
   }
   return null;

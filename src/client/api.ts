@@ -15,9 +15,9 @@ import type {
   StoreInfo,
   StorePrice,
   StoreProductCandidate,
+  StoreRefreshResult,
 } from '../shared/types.js';
 import type { EligibleRecipe } from '../shared/planner.js';
-import type { StoreRefreshResult } from '../server/storeFetcher.js';
 
 export interface BootstrapPayload {
   stores: StoreInfo[];

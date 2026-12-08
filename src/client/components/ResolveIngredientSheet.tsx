@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useWhenTrue } from '../hooks/useLifecycleEffects.js';
 import {
   AlertTriangle,
   Check,
@@ -81,31 +82,33 @@ export function ResolveIngredientSheet({
       ''
   );
 
-  // If the current target was just resolved, automatically advance to the next unresolved one or close
   const current = useMemo(() => {
     const exact = unresolvedIngredients.find((u) => u.ingredientId === activeTargetId);
     return exact ?? unresolvedIngredients[0] ?? null;
   }, [unresolvedIngredients, activeTargetId]);
 
-  useEffect(() => {
-    if (!current) {
-      onClose();
-      return;
-    }
-    if (current.ingredientId !== activeTargetId) {
-      setActiveTargetId(current.ingredientId);
-    }
-  }, [current, activeTargetId, onClose]);
+  useWhenTrue(!current, onClose);
 
+  const defaultLabelFor = (item: typeof current): string => {
+    if (!item) return '';
+    return item.name.trim() && item.name.trim().toLowerCase() !== item.ingredientId.toLowerCase()
+      ? item.name.trim()
+      : item.ingredientId.replace(/[-_]+/g, ' ');
+  };
+
+  const [prevIngredientId, setPrevIngredientId] = useState<string | null>(
+    current?.ingredientId ?? null
+  );
   const [tab, setTab] = useState<ResolveTab>('match');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => defaultLabelFor(current));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Create-new form state
-  const [name, setName] = useState('');
+  const [name, setName] = useState(() => defaultLabelFor(current));
   const [aisle, setAisle] = useState<Aisle>('Pantry & Tins');
-  const [baseUnit, setBaseUnit] = useState<BaseUnit>('g');
+  const [baseUnit, setBaseUnit] = useState<BaseUnit>(() =>
+    current ? inferBaseUnitFromRecipeUnit(current.unit) : 'g'
+  );
   const [allergenChoice, setAllergenChoice] = useState<AllergenChoice>('unset');
   const [selectedAllergens, setSelectedAllergens] = useState<Allergen[]>([]);
   const [priceEurText, setPriceEurText] = useState('');
@@ -120,13 +123,12 @@ export function ResolveIngredientSheet({
   const [searchingStore, setSearchingStore] = useState(false);
   const [storeSearchDone, setStoreSearchDone] = useState(false);
 
-  // Reset per-ingredient form whenever the active unresolved ingredient changes
-  useEffect(() => {
-    if (!current) return;
-    const defaultLabel =
-      current.name.trim() && current.name.trim().toLowerCase() !== current.ingredientId.toLowerCase()
-        ? current.name.trim()
-        : current.ingredientId.replace(/[-_]+/g, ' ');
+  if (current && current.ingredientId !== prevIngredientId) {
+    setPrevIngredientId(current.ingredientId);
+    if (current.ingredientId !== activeTargetId) {
+      setActiveTargetId(current.ingredientId);
+    }
+    const defaultLabel = defaultLabelFor(current);
     setSearchQuery(defaultLabel);
     setName(defaultLabel);
     setAisle('Pantry & Tins');
@@ -145,7 +147,7 @@ export function ResolveIngredientSheet({
     setStoreSearchDone(false);
     setError(null);
     setTab('match');
-  }, [current?.ingredientId]);
+  }
 
   const candidates = useMemo(
     () => rankCatalogMatches(searchQuery, catalog, prices, storeId),
@@ -509,7 +511,6 @@ export function ResolveIngredientSheet({
               </label>
             </div>
 
-            {/* Required explicit allergen confirmation */}
             <div className="space-y-2 rounded-2xl border border-rule bg-ivory p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-ink">Allergens (required check)</span>
@@ -561,7 +562,6 @@ export function ResolveIngredientSheet({
               </div>
             </div>
 
-            {/* Optional local store price & live product lookup */}
             <div className="space-y-3 rounded-2xl border border-rule bg-ivory p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -678,7 +678,6 @@ export function ResolveIngredientSheet({
               </div>
             </div>
 
-            {/* Optional nutrition per 100g / 100ml */}
             <details className="rounded-2xl border border-rule bg-ivory px-4 py-3">
               <summary className="cursor-pointer select-none font-semibold text-ink">
                 Optional nutrition per 100{baseUnit === 'ml' ? 'ml' : 'g'}

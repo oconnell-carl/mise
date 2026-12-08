@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ChefHat,
   Fish,
@@ -48,11 +48,13 @@ export function RecipeThumbnail({
   recipe,
   className = 'h-[88px] w-[88px] rounded-xl',
 }: RecipeThumbnailProps) {
+  const [prevImageUrl, setPrevImageUrl] = useState(recipe.imageUrl);
   const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
+  if (prevImageUrl !== recipe.imageUrl) {
+    setPrevImageUrl(recipe.imageUrl);
     setFailed(false);
-  }, [recipe.imageUrl]);
+  }
 
   const safeSrc = safeExternalUrl(recipe.imageUrl);
 

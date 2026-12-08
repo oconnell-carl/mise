@@ -43,9 +43,6 @@ function escapeMdCell(raw: string): string {
   return raw.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 }
 
-/**
- * Generates a clean Obsidian/GitHub-compatible Markdown checklist for a weekly shopping list.
- */
 export function formatShoppingListMarkdown(
   summary: ShoppingListSummary,
   storeName: string,
@@ -83,9 +80,6 @@ export function formatShoppingListMarkdown(
   return lines.join('\n');
 }
 
-/**
- * Generates an RFC-4180 CSV spreadsheet of the weekly shopping list.
- */
 export function formatShoppingListCsv(
   summary: ShoppingListSummary,
   storeName: string,
@@ -132,9 +126,6 @@ export function formatShoppingListCsv(
   return `${rows.join('\n')}\n`;
 }
 
-/**
- * Generates a self-contained printable HTML shopping list.
- */
 export function formatShoppingListHtml(
   summary: ShoppingListSummary,
   storeName: string,
@@ -218,9 +209,6 @@ export function formatShoppingListHtml(
 </html>`;
 }
 
-/**
- * Generates a Markdown export of a recipe's Cooking for Engineers / RecipeTables matrix.
- */
 export function formatCfeTableMarkdown(recipe: Recipe, targetServings?: number): string {
   const safeServings = targetServings && targetServings > 0 ? targetServings : recipe.servings;
   const table = buildCfeTable(recipe, safeServings);
@@ -253,7 +241,6 @@ export function formatCfeTableMarkdown(recipe: Recipe, targetServings?: number):
   lines.push(`| ${headers.map(escapeMdCell).join(' | ')} |`);
   lines.push(`| ${headers.map(() => '---').join(' | ')} |`);
 
-  // Track active rowspan step labels so Markdown rows stay readable even without HTML rowspan
   const activeSpanByCol = new Map<number, { remaining: number; label: string }>();
 
   for (const row of table.rows) {
@@ -306,10 +293,6 @@ export function formatCfeTableMarkdown(recipe: Recipe, targetServings?: number):
   return lines.join('\n');
 }
 
-/**
- * Generates a standalone self-contained RecipeTables-style HTML document with true
- * merged `rowSpan` cells and progressive warm column shading, ready to save or print to PDF.
- */
 export function formatCfeTableHtml(recipe: Recipe, targetServings?: number): string {
   const safeServings = targetServings && targetServings > 0 ? targetServings : recipe.servings;
   const table = buildCfeTable(recipe, safeServings);

@@ -165,7 +165,6 @@ describe('generateWeeklyPlan', () => {
       steps: [],
     };
 
-    // Excluded even when blockedAllergens is configured AND when blockedAllergens is empty (€0 cost guard)
     for (const blockedAllergens of [['peanuts' as const], []]) {
       const settings: HouseholdSettings = {
         ...baseSettings,
@@ -191,7 +190,6 @@ describe('generateWeeklyPlan', () => {
       expect(gen.ok).toBe(false);
     }
 
-    // Locked day referencing an unresolved recipe is rejected
     const lockedGen = generateWeeklyPlan(
       [unknownRecipe, ...recipes],
       { ...baseSettings, weeklyBudgetEur: 120, blockedAllergens: ['peanuts'] },
@@ -202,7 +200,6 @@ describe('generateWeeklyPlan', () => {
     );
     expect(lockedGen.ok).toBe(false);
 
-    // Swap candidates exclude unresolved recipes
     const validPlan = generateWeeklyPlan(recipes, baseSettings, catalogMap, priceMap, [], 12);
     expect(validPlan.ok).toBe(true);
     if (validPlan.ok) {
@@ -217,8 +214,6 @@ describe('generateWeeklyPlan', () => {
       expect(swaps.some((s) => s.recipe.id === unknownRecipe.id)).toBe(false);
     }
 
-    // Once added to catalogMap with peanuts allergen, blockedAllergens=['peanuts'] still excludes it,
-    // while empty blockedAllergens admits it as a normal recipe.
     const resolvedCatalog = new Map(catalogMap);
     resolvedCatalog.set('mystery-satay-sauce', {
       id: 'mystery-satay-sauce',

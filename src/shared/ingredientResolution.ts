@@ -15,12 +15,6 @@ export interface CatalogMatchCandidate {
   score: number;
 }
 
-/**
- * Physical and Irish retail plausibility ceilings shared by ingredient creation and store price routes:
- * - Pure dietary fat is ~900 kcal/100g (Atwater), so 1000 kcal/100g is a generous physical ceiling.
- * - Individual macronutrients per 100g cannot exceed 100g.
- * - Retail grocery pack ceilings prevent accidental unit/typo entries while covering bulk packs.
- */
 export const INGREDIENT_BOUNDS = {
   maxKcalPer100: 1000,
   maxMacroGPer100: 100,
@@ -29,9 +23,6 @@ export const INGREDIENT_BOUNDS = {
   maxPackSize: 100000,
 } as const;
 
-/**
- * Convert an ingredient name into a safe lowercase kebab-case catalog ID slug.
- */
 export function slugifyIngredientId(name: string): string {
   const slug = name
     .toLowerCase()
@@ -43,9 +34,6 @@ export function slugifyIngredientId(name: string): string {
   return slug || 'custom-ingredient';
 }
 
-/**
- * Infer the most natural base unit ('g' | 'ml' | 'pcs') from a recipe ingredient's unit.
- */
 export function inferBaseUnitFromRecipeUnit(unit: Unit): BaseUnit {
   if (unit === 'ml' || unit === 'l' || unit === 'tbsp' || unit === 'tsp') {
     return 'ml';
@@ -56,9 +44,6 @@ export function inferBaseUnitFromRecipeUnit(unit: Unit): BaseUnit {
   return 'g';
 }
 
-/**
- * Return one representative RecipeIngredient per unique unknown ingredientId in recipe order.
- */
 export function findUnresolvedIngredients(
   recipe: Recipe,
   catalogMap: Map<string, IngredientCatalogItem>
@@ -81,10 +66,6 @@ function tokenize(input: string): string[] {
     .filter((w) => w.length >= 2);
 }
 
-/**
- * Search and rank existing catalog ingredients against a query, matching catalog names,
- * IDs, aisles, and the selected store's linked product names & brands.
- */
 export function rankCatalogMatches(
   query: string,
   catalog: IngredientCatalogItem[],
@@ -169,10 +150,6 @@ export function rankCatalogMatches(
   return scored;
 }
 
-/**
- * Re-link every occurrence of `targetIngredientId` in a recipe to a resolved catalog item.
- * Preserves each RecipeIngredient's `id` so Cooking for Engineers step references remain intact.
- */
 export function replaceUnknownIngredientInRecipe(
   recipe: Recipe,
   targetIngredientId: string,

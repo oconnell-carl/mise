@@ -28,10 +28,6 @@ export type PlanGenerationResult =
       minimumPossibleCostEur?: number;
     };
 
-/**
- * Filter recipes strictly by blocked allergens (from actual ingredients),
- * dietary preferences, and available kitchen appliances.
- */
 export function filterEligibleRecipes(
   recipes: Recipe[],
   settings: HouseholdSettings,
@@ -53,19 +49,15 @@ export function filterEligibleRecipes(
       priceMap
     );
 
-    // Must never include recipes with unresolved unknown ingredients (cost & allergens are unknown)
     if (metrics.unknownIngredientIds.length > 0) continue;
 
-    // Must never include a blocked allergen
     if (metrics.allergens.some((a) => blocked.has(a))) continue;
 
-    // Must satisfy all selected dietary preferences
     if (requiredDiets.length > 0) {
       const tags = new Set(recipe.dietaryTags);
       if (!requiredDiets.every((d) => tags.has(d))) continue;
     }
 
-    // Must only require appliances the household owns
     if (availableAppliances.size > 0 && recipe.appliances.length > 0) {
       if (!recipe.appliances.every((app) => availableAppliances.has(app))) continue;
     }
@@ -76,11 +68,6 @@ export function filterEligibleRecipes(
   return eligible;
 }
 
-/**
- * Soft preference score for an already-eligible recipe based on favourites,
- * food priorities, kid-friendly toggle, and nutritional/macro targets.
- * Higher score = better match. Never overrides hard allergen/diet/appliance/budget invariants.
- */
 export function scoreRecipeForSettings(
   eligible: EligibleRecipe,
   settings: HouseholdSettings
@@ -204,10 +191,6 @@ export function scoreRecipeForSettings(
   return score;
 }
 
-/**
- * Generate a 7-day weekly meal plan that strictly stays <= settings.weeklyBudgetEur
- * and never violates blocked allergens, dietary rules, or available appliances.
- */
 export function generateWeeklyPlan(
   recipes: Recipe[],
   settings: HouseholdSettings,
@@ -255,7 +238,6 @@ export function generateWeeklyPlan(
   const openDayIndices = [0, 1, 2, 3, 4, 5, 6].filter((i) => !lockedByDay.has(i));
   const sortedByCost = [...eligible].sort((a, b) => a.metrics.totalCostEur - b.metrics.totalCostEur);
 
-  // Check absolute minimum possible cost (even with repeats)
   const cheapestCost = sortedByCost[0]!.metrics.totalCostEur;
   const minPossible = round2(lockedCost + openDayIndices.length * cheapestCost);
   if (minPossible > settings.weeklyBudgetEur + 0.001) {
@@ -267,19 +249,14 @@ export function generateWeeklyPlan(
     };
   }
 
-  // Deterministic PRNG for variety across regenerations
   let state = seed >>> 0 || 1;
   const nextRand = () => {
     state = (1664525 * state + 1013904223) >>> 0;
     return state / 0xffffffff;
   };
 
-  // Precompute soft preference scores (favourites, food priorities, nutrition targets, kid-friendly)
   const scoreById = new Map(eligible.map((e) => [e.recipe.id, scoreRecipeForSettings(e, settings)]));
 
-  // When regenerating an existing week, deprioritise previously chosen unlocked recipes
-  // whenever there are enough fresh alternatives, and use enough jitter so every refresh
-  // feels genuinely new while still favouring household preferences.
   const prevSet = new Set(previousRecipeIds);
   const lockedRecipeIds = new Set(Array.from(lockedByDay.values()).map((d) => d.recipeId));
   const freshAlternativeCount = eligible.filter(
@@ -287,7 +264,6 @@ export function generateWeeklyPlan(
   ).length;
   const repeatPenalty = freshAlternativeCount >= openDayIndices.length ? 2.5 : freshAlternativeCount > 0 ? 1.25 : 0;
 
-  // Start with a preference-ranked selection (with deterministic variety), then greedily swap down if over budget
   const rankedWithJitter = eligible.map((item) => {
     const baseScore = scoreById.get(item.recipe.id) ?? 0;
     const penalty = prevSet.has(item.recipe.id) ? repeatPenalty : 0;
@@ -315,18 +291,15 @@ export function generateWeeklyPlan(
         Array.from(chosen.values()).reduce((sum, item) => sum + item.metrics.totalCostEur, 0)
     );
 
-  // Also keep a preference-sorted list for budget-reduction swaps before falling back to cheapest-first
   const sortedByScoreThenCost = [...eligible].sort((a, b) => {
     const diff = (scoreById.get(b.recipe.id) ?? 0) - (scoreById.get(a.recipe.id) ?? 0);
     if (Math.abs(diff) > 0.001) return diff;
     return a.metrics.totalCostEur - b.metrics.totalCostEur;
   });
 
-  // If over budget, iteratively replace the most expensive open day with a cheaper eligible recipe
   let guard = 0;
   while (currentTotal() > settings.weeklyBudgetEur + 0.001 && guard < 100) {
     guard++;
-    // Find most expensive open day
     let maxDay = openDayIndices[0]!;
     let maxCost = -1;
     for (const dayIdx of openDayIndices) {
@@ -340,7 +313,6 @@ export function generateWeeklyPlan(
     const chosenIdsNow = new Set(Array.from(chosen.values()).map((e) => e.recipe.id));
     for (const d of lockedByDay.values()) chosenIdsNow.add(d.recipeId);
 
-    // First 30 iterations prefer higher-scoring cheaper options; after that converge directly via cheapest-first
     const pool = guard <= 30 ? sortedByScoreThenCost : sortedByCost;
     const cheaperUnused = pool.find(
       (e) => e.metrics.totalCostEur < maxCost - 0.001 && !chosenIdsNow.has(e.recipe.id)
@@ -382,9 +354,6 @@ export function generateWeeklyPlan(
   };
 }
 
-/**
- * Find eligible swap candidates for a given day that keep the weekly plan under budget.
- */
 export function findSwapCandidates(
   days: MealPlanDay[],
   dayIndex: number,

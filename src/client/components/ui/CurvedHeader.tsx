@@ -5,10 +5,6 @@ interface CurvedHeaderProps {
   className?: string;
 }
 
-/**
- * Editorial espresso-ink header shell for mise.
- * Full-bleed with soft bottom curve on mobile, framed card on desktop.
- */
 export function CurvedHeader({ children, className = '' }: CurvedHeaderProps) {
   return (
     <section

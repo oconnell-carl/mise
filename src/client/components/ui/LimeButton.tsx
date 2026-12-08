@@ -13,9 +13,6 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   lg: 'h-12 px-5 text-sm gap-2',
 };
 
-/**
- * Primary burnt-copper CTA button (high-contrast white ink on copper).
- */
 export function PrimaryButton({
   size = 'md',
   className = '',
@@ -34,9 +31,6 @@ export function PrimaryButton({
   );
 }
 
-/**
- * Deep espresso-ink action button for secondary emphasis.
- */
 export function InkButton({
   size = 'md',
   className = '',
@@ -55,9 +49,6 @@ export function InkButton({
   );
 }
 
-/**
- * Quiet porcelain surface button with hairline rule border.
- */
 export function SecondaryButton({
   size = 'md',
   className = '',
@@ -76,6 +67,5 @@ export function SecondaryButton({
   );
 }
 
-// Compatibility aliases for existing callers
 export const LimeButton = PrimaryButton;
 export const ForestButton = InkButton;

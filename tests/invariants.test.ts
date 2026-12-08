@@ -88,7 +88,6 @@ describe('Plan mutation shopping-list freshness invariants', () => {
       metricsByRecipeId: Record<string, { totalCostEur: number }>;
     };
 
-    // Sort cheapest recipes so any 7-day subset stays well under the €80 cap
     const cheapest = [...boot.recipes].sort(
       (a, b) =>
         (boot.metricsByRecipeId[a.id]?.totalCostEur ?? 999) -
@@ -114,7 +113,6 @@ describe('Plan mutation shopping-list freshness invariants', () => {
     };
     expect(putA.shoppingList.items.length).toBeGreaterThan(0);
 
-    // Check off every item on week A, plus a synthetic stale key
     for (const item of putA.shoppingList.items) {
       await fetch(`${baseUrl}/api/shopping-list/${boot.currentWeek}/check`, {
         method: 'POST',
@@ -128,7 +126,6 @@ describe('Plan mutation shopping-list freshness invariants', () => {
       body: JSON.stringify({ itemKey: 'stale-nonexistent-item', checked: true }),
     });
 
-    // Replace the week via PUT -> stale checked keys must be pruned and returned shoppingList must match GET
     const weekB = cheapest.slice(7, 14).map((r, dayIndex) => ({
       dayIndex,
       recipeId: r.id,
@@ -150,7 +147,6 @@ describe('Plan mutation shopping-list freshness invariants', () => {
       putB.shoppingList.items.filter((i) => i.checked).length
     );
 
-    // Swap day 0 -> response must include refreshed shoppingList matching GET
     const swapRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}/swap`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -163,5 +159,51 @@ describe('Plan mutation shopping-list freshness invariants', () => {
     const getShopRes = await fetch(`${baseUrl}/api/shopping-list/${boot.currentWeek}`);
     const getShop = (await getShopRes.json()) as { items: Array<{ key: string }> };
     expect(swapData.shoppingList.items.map((i) => i.key)).toEqual(getShop.items.map((i) => i.key));
+  });
+});
+
+function collectSourceFiles(dirs: string[]): string[] {
+  const results: string[] = [];
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        results.push(...collectSourceFiles([full]));
+      } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+        results.push(full);
+      }
+    }
+  }
+  return results;
+}
+
+describe('Lint and type suppression ban invariants', () => {
+  it('forbids ESLint and TypeScript suppression directives across src/, tests/, and scripts/', () => {
+    const repoRoot = path.resolve(import.meta.dirname, '..');
+    const files = collectSourceFiles([
+      path.join(repoRoot, 'src'),
+      path.join(repoRoot, 'tests'),
+      path.join(repoRoot, 'scripts'),
+    ]);
+    const bannedPatterns = [
+      new RegExp(['eslint', 'disable'].join('-')),
+      new RegExp(['@ts', 'ignore'].join('-')),
+      new RegExp(['@ts', 'expect', 'error'].join('-')),
+      new RegExp(['@ts', 'nocheck'].join('-')),
+    ];
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const content = fs.readFileSync(file, 'utf8');
+      const rel = path.relative(repoRoot, file);
+      for (const pattern of bannedPatterns) {
+        if (pattern.test(content)) {
+          violations.push(`${rel}: contains banned suppression matching ${pattern.source}`);
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
   });
 });

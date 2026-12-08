@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useDismissableLayers } from '../hooks/useDismissableLayers.js';
+import { useTransientValue } from '../hooks/useTransientValue.js';
 import {
   Beef,
   Carrot,
@@ -95,41 +97,23 @@ export function GroceryListView({
   const [showStoreMenu, setShowStoreMenu] = useState(false);
   const [showWeekMenu, setShowWeekMenu] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [copied, triggerCopied] = useTransientValue(false, 2200);
+  const [exportNotice, flashExportNotice] = useTransientValue<string | null>(null, 2400);
   const [copyError, setCopyError] = useState<string | null>(null);
 
   const storeMenuRef = useRef<HTMLDivElement | null>(null);
   const weekMenuRef = useRef<HTMLDivElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (storeMenuRef.current && !storeMenuRef.current.contains(target)) {
-        setShowStoreMenu(false);
-      }
-      if (weekMenuRef.current && !weekMenuRef.current.contains(target)) {
-        setShowWeekMenu(false);
-      }
-      if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
-        setShowExportMenu(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setShowStoreMenu(false);
-        setShowWeekMenu(false);
-        setShowExportMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
+  const dismissLayers = useMemo(
+    () => [
+      { ref: storeMenuRef, open: showStoreMenu, onDismiss: () => setShowStoreMenu(false) },
+      { ref: weekMenuRef, open: showWeekMenu, onDismiss: () => setShowWeekMenu(false) },
+      { ref: exportMenuRef, open: showExportMenu, onDismiss: () => setShowExportMenu(false) },
+    ],
+    [showStoreMenu, showWeekMenu, showExportMenu]
+  );
+  useDismissableLayers(dismissLayers);
 
   const availableWeeks = useMemo(() => {
     const set = new Set<string>([currentWeek, selectedWeek, ...plans.map((p) => p.weekStart)]);
@@ -157,16 +141,10 @@ export function GroceryListView({
     setCopyError(null);
     try {
       await copyTextToClipboard(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
+      triggerCopied(true);
     } catch {
       setCopyError('Could not copy to clipboard in this browser.');
     }
-  };
-
-  const flashExportNotice = (msg: string) => {
-    setExportNotice(msg);
-    window.setTimeout(() => setExportNotice(null), 2400);
   };
 
   const exportBaseName = `grocery-list-${slugifyFilename(storeName)}-${shopList.weekStart}`;
@@ -209,10 +187,8 @@ export function GroceryListView({
 
   return (
     <div className="space-y-5 pb-20 sm:pb-16">
-      {/* Editorial Espresso-Ink Header */}
       <CurvedHeader>
         <div className="mx-auto max-w-2xl">
-          {/* Top Row: Back button + Store Badge */}
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
@@ -223,7 +199,6 @@ export function GroceryListView({
               <ChevronLeft className="h-5 w-5 stroke-[1.75]" />
             </button>
 
-            {/* Store Switcher */}
             <div className="relative" ref={storeMenuRef}>
               <button
                 type="button"
@@ -282,7 +257,6 @@ export function GroceryListView({
             </div>
           </div>
 
-          {/* Main Row: Grocery list heading + item count & EUR total */}
           <div className="mt-5 flex items-end justify-between gap-4">
             <h1 className="font-display text-3xl font-medium leading-none tracking-tight text-ivory sm:text-4xl">
               Grocery list
@@ -297,9 +271,7 @@ export function GroceryListView({
             </div>
           </div>
 
-          {/* Controls Row: Week selector + Store packs toggle */}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-ivory/12 pt-4">
-            {/* Week Selector */}
             <div className="relative" ref={weekMenuRef}>
               <button
                 type="button"
@@ -353,7 +325,6 @@ export function GroceryListView({
               )}
             </div>
 
-            {/* Store Packs Toggle Switch */}
             <div className="flex items-center gap-2.5">
               <span className="text-xs font-medium text-ivory/80">Store packs</span>
               <button
@@ -377,9 +348,7 @@ export function GroceryListView({
         </div>
       </CurvedHeader>
 
-      {/* Main Content Area */}
       <div className="mx-auto max-w-2xl space-y-5">
-        {/* Pricing Info Row */}
         <div className="flex items-center justify-between gap-3 px-0.5">
           <button
             type="button"
@@ -396,7 +365,6 @@ export function GroceryListView({
           <span className="text-xs font-medium text-ash">{pricingModeLabel}</span>
         </div>
 
-        {/* Expandable Pricing Explanation */}
         {showPricingInfo && (
           <div className="rounded-2xl border border-rule bg-ivory p-4 text-xs leading-relaxed text-umber shadow-[var(--shadow-card)]">
             <p className="font-semibold text-ink">
@@ -438,7 +406,6 @@ export function GroceryListView({
           </div>
         )}
 
-        {/* Empty State */}
         {shopList.items.length === 0 ? (
           <div className="rounded-2xl border border-rule bg-ivory p-8 text-center shadow-[var(--shadow-card)]">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-rule bg-linen text-umber">
@@ -456,7 +423,6 @@ export function GroceryListView({
             </InkButton>
           </div>
         ) : (
-          /* Aisle-Grouped Porcelain Cards */
           <div className="space-y-5">
             {AISLE_ORDER.map((aisle) => {
               const items = shopList.byAisle[aisle] ?? [];
@@ -497,7 +463,6 @@ export function GroceryListView({
                               aria-pressed={item.checked}
                               className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-linen/70 active:bg-stone/60"
                             >
-                              {/* Circular Check Indicator */}
                               <span
                                 aria-hidden="true"
                                 className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.75px] transition-colors duration-150 ${
@@ -509,7 +474,6 @@ export function GroceryListView({
                                 <Check className="h-3 w-3 stroke-[2.75]" />
                               </span>
 
-                              {/* Optional Crisp Product Thumbnail */}
                               {safeExternalUrl(item.imageUrl) && (
                                 <img
                                   src={safeExternalUrl(item.imageUrl)!}
@@ -522,7 +486,6 @@ export function GroceryListView({
                                 />
                               )}
 
-                              {/* Name & Subtle Meal Subtitle */}
                               <div className="min-w-0 flex-1">
                                 <div
                                   className={`truncate text-sm font-medium leading-snug transition-colors duration-150 ${
@@ -540,7 +503,6 @@ export function GroceryListView({
                                 )}
                               </div>
 
-                              {/* Right-aligned Muted Quantity & Tabular EUR Price */}
                               <div className="flex shrink-0 items-baseline gap-3.5 pl-2">
                                 <span
                                   className={`font-mono text-xs tabular-nums whitespace-nowrap ${
@@ -570,7 +532,6 @@ export function GroceryListView({
         )}
       </div>
 
-      {/* Floating Bottom Bar: Share + Export + Copy List & Trolley Progress */}
       {shopList.items.length > 0 && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[76px] z-20 px-4 sm:bottom-5">
           <div className="pointer-events-auto mx-auto flex max-w-xl items-center gap-2.5">

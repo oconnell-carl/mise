@@ -1,5 +1,6 @@
-import { useEffect, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useEscapeKey } from '../../hooks/useEscapeKey.js';
 
 interface BottomSheetProps {
   title: string;
@@ -10,9 +11,6 @@ interface BottomSheetProps {
   children: ReactNode;
 }
 
-/**
- * Mobile-first bottom sheet that adapts to a centered editorial modal on desktop.
- */
 export function BottomSheet({
   title,
   subtitle,
@@ -21,13 +19,7 @@ export function BottomSheet({
   footer,
   children,
 }: BottomSheetProps) {
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useEscapeKey(onClose);
 
   return (
     <div
@@ -42,7 +34,6 @@ export function BottomSheet({
       <div
         className={`flex max-h-[88vh] w-full ${maxWidthClass} flex-col rounded-t-2xl border border-rule bg-linen shadow-[var(--shadow-floating)] sm:rounded-2xl`}
       >
-        {/* Mobile grab handle */}
         <div className="flex justify-center pt-2.5 sm:hidden">
           <span className="h-1 w-10 rounded-full bg-ink/20" />
         </div>

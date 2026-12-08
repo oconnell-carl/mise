@@ -87,7 +87,6 @@ describe('groceryList helpers', () => {
     expect(mealText).toContain(`€${summary.mealProportionalCostEur.toFixed(2)}`);
     expect(mealText).toContain('[x] Baby spinach leaves — 220 g');
 
-    // Same number of checklist lines in both modes
     const packLines = packText.split('\n').filter((l) => l.startsWith('['));
     const mealLines = mealText.split('\n').filter((l) => l.startsWith('['));
     expect(packLines).toHaveLength(summary.totalCount);

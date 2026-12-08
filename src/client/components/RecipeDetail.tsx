@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   CalendarPlus,
   ChefHat,
@@ -82,19 +82,24 @@ export function RecipeDetail({
   onResolveMatch,
   onResolveCreate,
 }: Props) {
+  const [prevServingsKey, setPrevServingsKey] = useState(`${recipe.id}:${defaultServings}`);
   const [servings, setServings] = useState(defaultServings);
   const [activeTab, setActiveTab] = useState<DetailTab>('ingredients');
   const [editingCfe, setEditingCfe] = useState(false);
   const [resolvingIngredientId, setResolvingIngredientId] = useState<string | null>(null);
+  const [prevImageUrl, setPrevImageUrl] = useState(recipe.imageUrl);
   const [imgError, setImgError] = useState(false);
 
-  useEffect(() => {
+  const servingsKey = `${recipe.id}:${defaultServings}`;
+  if (prevServingsKey !== servingsKey) {
+    setPrevServingsKey(servingsKey);
     setServings(defaultServings);
-  }, [recipe.id, defaultServings]);
+  }
 
-  useEffect(() => {
+  if (prevImageUrl !== recipe.imageUrl) {
+    setPrevImageUrl(recipe.imageUrl);
     setImgError(false);
-  }, [recipe.imageUrl]);
+  }
 
   const catalogMap = useMemo(
     () => new Map(ingredientsCatalog.map((i) => [i.id, i])),
@@ -136,7 +141,6 @@ export function RecipeDetail({
 
   return (
     <div className="-mx-4 -mt-5 min-h-[calc(100vh-3.5rem)] bg-linen text-ink sm:mx-auto sm:mt-0 sm:max-w-3xl sm:overflow-hidden sm:rounded-2xl sm:border sm:border-rule sm:shadow-[var(--shadow-raised)]">
-      {/* Full-bleed Hero Header */}
       <div className="relative h-60 w-full overflow-hidden sm:h-76">
         {heroImageUrl ? (
           <img
@@ -157,10 +161,8 @@ export function RecipeDetail({
           </div>
         )}
 
-        {/* Subtle top scrim for floating control legibility */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-ink/40 to-transparent" />
 
-        {/* Floating Top Controls */}
         <div className="absolute inset-x-4 top-4 flex items-center justify-between gap-2">
           <button
             type="button"
@@ -192,7 +194,6 @@ export function RecipeDetail({
         </div>
       </div>
 
-      {/* Overlapping Linen Sheet */}
       <div className="relative -mt-6 space-y-5 rounded-t-2xl bg-linen px-5 pb-10 pt-6">
         <div className="flex flex-wrap items-center gap-1.5">
           {chefBadge && (
@@ -240,7 +241,6 @@ export function RecipeDetail({
           )}
         </div>
 
-        {/* Title & Description */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1.5">
             <h1 className="font-display text-2xl font-medium tracking-tight text-ink sm:text-3xl">
@@ -262,11 +262,8 @@ export function RecipeDetail({
           )}
         </div>
 
-        {/* Porcelain Nutrition & Meta Card */}
         <section className="space-y-4 rounded-2xl border border-rule bg-ivory p-5 shadow-[var(--shadow-card)]">
-          {/* 3-Column Meta Grid */}
           <div className="grid grid-cols-3 divide-x divide-rule text-center">
-            {/* Serves with interactive - / + */}
             <div className="flex flex-col items-center justify-center px-1">
               <div className="inline-flex items-center gap-2">
                 <button
@@ -297,7 +294,6 @@ export function RecipeDetail({
               </div>
             </div>
 
-            {/* Time */}
             <div
               className="flex flex-col items-center justify-center px-1"
               title={`${recipe.prepMin}m prep · ${recipe.cookMin}m cook`}
@@ -311,7 +307,6 @@ export function RecipeDetail({
               </div>
             </div>
 
-            {/* kcal */}
             <div className="flex flex-col items-center justify-center px-1">
               <div className="text-lg font-semibold tabular-nums text-ink">
                 {metrics.nutritionPerServing.kcal}
@@ -323,7 +318,6 @@ export function RecipeDetail({
             </div>
           </div>
 
-          {/* Proportional 3-Segment Macro Bar */}
           <div className="space-y-3 border-t border-rule pt-4">
             <div
               className="flex h-2 w-full gap-1"
@@ -356,7 +350,6 @@ export function RecipeDetail({
               )}
             </div>
 
-            {/* Macro Callouts */}
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <div className="text-base font-semibold tabular-nums text-ink">
@@ -387,7 +380,6 @@ export function RecipeDetail({
               </div>
             </div>
 
-            {/* Fibre + Total Cost Summary */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule/70 pt-3 text-xs text-umber">
               <span className="tabular-nums">
                 Fibre: {metrics.nutritionPerServing.fiberG}g per serving
@@ -401,7 +393,6 @@ export function RecipeDetail({
           </div>
         </section>
 
-        {/* Unresolved Ingredient Notice */}
         {metrics.unknownIngredientIds.length > 0 && (
           <div className="flex flex-col gap-3 rounded-xl border border-saffron/40 bg-saffron-soft px-4 py-3.5 text-xs text-ink sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
@@ -429,7 +420,6 @@ export function RecipeDetail({
           </div>
         )}
 
-        {/* Missing Price Notice */}
         {metrics.missingPriceIngredientIds.length > 0 && (
           <div className="flex items-start gap-2.5 rounded-xl border border-saffron/30 bg-saffron-soft px-4 py-3 text-xs text-ink">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.75] text-saffron" />
@@ -441,7 +431,6 @@ export function RecipeDetail({
           </div>
         )}
 
-        {/* Allergen Badges */}
         {metrics.allergens.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-umber">
             <AlertTriangle className="h-3.5 w-3.5 stroke-[1.75] text-saffron" />
@@ -457,7 +446,6 @@ export function RecipeDetail({
           </div>
         )}
 
-        {/* Segmented Switcher: Ingredients | Preparation | Engineers Table */}
         <SegmentedControl
           options={DETAIL_TABS}
           value={activeTab}
@@ -466,7 +454,6 @@ export function RecipeDetail({
           fullWidth
         />
 
-        {/* Ingredients Tab */}
         {activeTab === 'ingredients' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between px-1 text-xs text-umber tabular-nums">
@@ -532,7 +519,6 @@ export function RecipeDetail({
           </div>
         )}
 
-        {/* Preparation Tab */}
         {activeTab === 'preparation' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between px-1">
@@ -572,7 +558,6 @@ export function RecipeDetail({
           </div>
         )}
 
-        {/* Engineers Table Tab */}
         {activeTab === 'cfe' && (
           <CfeTableView
             recipe={recipe}

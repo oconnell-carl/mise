@@ -7,7 +7,6 @@ import type {
 import { buildExpandedSeedRecipes } from './seedRecipesCatalog.js';
 
 export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
-  // Meat & Fish
   { id: 'chicken-breast', name: 'Chicken breast fillets', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 170, nutritionPer100: { kcal: 165, proteinG: 31, carbsG: 0, fatG: 3.6, fiberG: 0 }, allergens: [] },
   { id: 'chicken-thigh', name: 'Boneless chicken thighs', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 110, nutritionPer100: { kcal: 177, proteinG: 24, carbsG: 0, fatG: 8.5, fiberG: 0 }, allergens: [] },
   { id: 'beef-mince', name: 'Lean Irish beef mince (5%)', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 137, proteinG: 21.4, carbsG: 0, fatG: 5, fiberG: 0 }, allergens: [] },
@@ -21,7 +20,6 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'beef-stewing', name: 'Irish diced stewing beef', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 162, proteinG: 22, carbsG: 0, fatG: 8, fiberG: 0 }, allergens: [] },
   { id: 'beef-steak', name: 'Irish sirloin steak', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 200, nutritionPer100: { kcal: 190, proteinG: 22, carbsG: 0, fatG: 11, fiberG: 0 }, allergens: [] },
 
-  // Dairy & Eggs
   { id: 'eggs', name: 'Free range eggs', aisle: 'Dairy & Eggs', baseUnit: 'pcs', gramsPerPiece: 60, nutritionPer100: { kcal: 143, proteinG: 12.6, carbsG: 0.7, fatG: 9.5, fiberG: 0 }, allergens: ['eggs'] },
   { id: 'single-cream', name: 'Irish single cream', aisle: 'Dairy & Eggs', baseUnit: 'ml', gramsPerPiece: 100, nutritionPer100: { kcal: 195, proteinG: 2.6, carbsG: 3.1, fatG: 19, fiberG: 0 }, allergens: ['dairy'] },
   { id: 'cheddar', name: 'Mature Irish cheddar', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 416, proteinG: 25, carbsG: 0.1, fatG: 35, fiberG: 0 }, allergens: ['dairy'] },
@@ -33,7 +31,6 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'mozzarella', name: 'Fresh mozzarella ball', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 125, nutritionPer100: { kcal: 254, proteinG: 18, carbsG: 2.2, fatG: 19, fiberG: 0 }, allergens: ['dairy'] },
   { id: 'ricotta', name: 'Italian ricotta cheese', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 250, nutritionPer100: { kcal: 156, proteinG: 11, carbsG: 3.5, fatG: 11, fiberG: 0 }, allergens: ['dairy'] },
 
-  // Produce
   { id: 'onion', name: 'Brown onions', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 150, nutritionPer100: { kcal: 40, proteinG: 1.1, carbsG: 9.3, fatG: 0.1, fiberG: 1.7 }, allergens: [] },
   { id: 'garlic', name: 'Garlic bulbs', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 5, nutritionPer100: { kcal: 149, proteinG: 6.4, carbsG: 33, fatG: 0.5, fiberG: 2.1 }, allergens: [] },
   { id: 'baby-spinach', name: 'Baby spinach leaves', aisle: 'Produce', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 23, proteinG: 2.9, carbsG: 3.6, fatG: 0.4, fiberG: 2.2 }, allergens: [] },
@@ -61,13 +58,11 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'thyme', name: 'Fresh thyme sprigs', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 20, nutritionPer100: { kcal: 101, proteinG: 5.6, carbsG: 24, fatG: 1.7, fiberG: 14 }, allergens: [] },
   { id: 'sage', name: 'Fresh sage leaves', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 20, nutritionPer100: { kcal: 315, proteinG: 10.6, carbsG: 60.7, fatG: 12.8, fiberG: 40 }, allergens: [] },
 
-  // Bakery
   { id: 'tortilla-wraps', name: 'Soft flour tortilla wraps', aisle: 'Bakery', baseUnit: 'pcs', gramsPerPiece: 60, nutritionPer100: { kcal: 306, proteinG: 8.2, carbsG: 52, fatG: 6.8, fiberG: 2.5 }, allergens: ['gluten'] },
   { id: 'naan-bread', name: 'Garlic & coriander naan', aisle: 'Bakery', baseUnit: 'pcs', gramsPerPiece: 130, nutritionPer100: { kcal: 290, proteinG: 8.5, carbsG: 50, fatG: 6, fiberG: 2.4 }, allergens: ['gluten', 'dairy'] },
   { id: 'pitta-bread', name: 'Wholemeal pitta breads', aisle: 'Bakery', baseUnit: 'pcs', gramsPerPiece: 60, nutritionPer100: { kcal: 255, proteinG: 9.5, carbsG: 49, fatG: 1.8, fiberG: 6.2 }, allergens: ['gluten'] },
   { id: 'brioche-buns', name: 'Brioche burger buns', aisle: 'Bakery', baseUnit: 'pcs', gramsPerPiece: 65, nutritionPer100: { kcal: 315, proteinG: 8.8, carbsG: 50, fatG: 8.5, fiberG: 2.2 }, allergens: ['gluten', 'dairy', 'eggs'] },
 
-  // Pantry & Tins
   { id: 'penne-pasta', name: 'Penne pasta', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 355, proteinG: 12, carbsG: 72, fatG: 1.5, fiberG: 3 }, allergens: ['gluten'] },
   { id: 'spaghetti', name: 'Spaghetti', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 355, proteinG: 12, carbsG: 72, fatG: 1.5, fiberG: 3 }, allergens: ['gluten'] },
   { id: 'rigatoni', name: 'Rigatoni pasta', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 355, proteinG: 12, carbsG: 72, fatG: 1.5, fiberG: 3 }, allergens: ['gluten'] },
@@ -100,7 +95,6 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'pine-nuts', name: 'Toasted pine nuts', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 673, proteinG: 13.7, carbsG: 13.1, fatG: 68.4, fiberG: 3.7 }, allergens: ['nuts'] },
   { id: 'brown-sugar', name: 'Soft light brown sugar', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 380, proteinG: 0.1, carbsG: 98, fatG: 0, fiberG: 0 }, allergens: [] },
 
-  // Spices & Oils
   { id: 'olive-oil', name: 'Extra virgin olive oil', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 15, nutritionPer100: { kcal: 884, proteinG: 0, carbsG: 0, fatG: 100, fiberG: 0 }, allergens: [] },
   { id: 'soy-sauce', name: 'Light soy sauce', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 15, nutritionPer100: { kcal: 53, proteinG: 8, carbsG: 4.9, fatG: 0.1, fiberG: 0.8 }, allergens: ['soy', 'gluten'] },
   { id: 'honey', name: 'Clear honey', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 20, nutritionPer100: { kcal: 304, proteinG: 0.3, carbsG: 82, fatG: 0, fiberG: 0.2 }, allergens: [] },
@@ -121,12 +115,10 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'ketchup', name: 'Tomato ketchup', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 15, nutritionPer100: { kcal: 112, proteinG: 1.3, carbsG: 26, fatG: 0.1, fiberG: 0.3 }, allergens: [] },
   { id: 'dijon-mustard', name: 'Dijon mustard', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 10, nutritionPer100: { kcal: 145, proteinG: 7, carbsG: 5.5, fatG: 10, fiberG: 3.5 }, allergens: [] },
 
-  // Frozen
   { id: 'frozen-peas', name: 'Garden peas (frozen)', aisle: 'Frozen', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 81, proteinG: 5.4, carbsG: 14, fatG: 0.4, fiberG: 5.1 }, allergens: [] },
   { id: 'frozen-sweetcorn', name: 'Sweetcorn (frozen)', aisle: 'Frozen', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 86, proteinG: 3.2, carbsG: 19, fatG: 1.2, fiberG: 2.7 }, allergens: [] },
 ];
 
-/** Base Irish supermarket pack sizes & Tesco IE reference EUR prices */
 const BASE_PRICES: Record<string, { packSize: number; packUnit: 'g' | 'ml' | 'pcs'; priceEur: number; productName: string }> = {
   'chicken-breast': { packSize: 500, packUnit: 'g', priceEur: 5.49, productName: 'Irish Chicken Breast Fillets 500g' },
   'chicken-thigh': { packSize: 500, packUnit: 'g', priceEur: 4.29, productName: 'Irish Boneless Chicken Thighs 500g' },
@@ -263,7 +255,6 @@ export function buildSeedStorePrices(nowIso: string): StorePrice[] {
 }
 
 export const SEED_RECIPE_IMAGES: Record<string, string> = {
-  // Mise Classics (14)
   'tuscan-chicken-pasta': '/api/recipe-images/tuscan-chicken-pasta.jpg',
   'red-lentil-dahl': '/api/recipe-images/red-lentil-dahl.jpg',
   'honey-soy-salmon-bowls': '/api/recipe-images/honey-soy-salmon-bowls.jpg',
@@ -278,7 +269,6 @@ export const SEED_RECIPE_IMAGES: Record<string, string> = {
   'mushroom-egg-fried-rice': '/api/recipe-images/mushroom-egg-fried-rice.jpg',
   'shakshuka-pitta': '/api/recipe-images/shakshuka-pitta.jpg',
   'chickpea-spinach-curry': '/api/recipe-images/chickpea-spinach-curry.jpg',
-  // Binging with Babish Inspired (10)
   'babish-aglio-e-olio': '/api/recipe-images/babish-aglio-e-olio.jpg',
   'babish-spaghetti-carbonara': '/api/recipe-images/babish-spaghetti-carbonara.jpg',
   'babish-chicken-parmigiana': '/api/recipe-images/babish-chicken-parmigiana.jpg',
@@ -289,7 +279,6 @@ export const SEED_RECIPE_IMAGES: Record<string, string> = {
   'babish-beef-guinness-ragu': '/api/recipe-images/babish-beef-guinness-ragu.jpg',
   'babish-pesto-gnocchi-mozzarella': '/api/recipe-images/babish-pesto-gnocchi-mozzarella.jpg',
   'babish-cacio-e-pepe': '/api/recipe-images/babish-cacio-e-pepe.jpg',
-  // Joshua Weissman Inspired (10)
   'weissman-crispy-orange-chicken': '/api/recipe-images/weissman-crispy-orange-chicken.jpg',
   'weissman-garlic-butter-steak-bites': '/api/recipe-images/weissman-garlic-butter-steak-bites.jpg',
   'weissman-quick-pork-ramen': '/api/recipe-images/weissman-quick-pork-ramen.jpg',
@@ -300,7 +289,6 @@ export const SEED_RECIPE_IMAGES: Record<string, string> = {
   'weissman-teriyaki-meatball-bowls': '/api/recipe-images/weissman-teriyaki-meatball-bowls.jpg',
   'weissman-chipotle-chicken-quesadillas': '/api/recipe-images/weissman-chipotle-chicken-quesadillas.jpg',
   'weissman-but-cheaper-butter-chicken': '/api/recipe-images/weissman-but-cheaper-butter-chicken.jpg',
-  // Bon Appétit Inspired (10)
   'ba-weeknight-skillet-lasagna': '/api/recipe-images/ba-weeknight-skillet-lasagna.jpg',
   'ba-sambal-pork-noodles': '/api/recipe-images/ba-sambal-pork-noodles.jpg',
   'ba-crispy-salmon-coconut-rice': '/api/recipe-images/ba-crispy-salmon-coconut-rice.jpg',
@@ -311,7 +299,6 @@ export const SEED_RECIPE_IMAGES: Record<string, string> = {
   'ba-gochujang-roasted-aubergine-rice': '/api/recipe-images/ba-gochujang-roasted-aubergine-rice.jpg',
   'ba-charred-broccoli-white-bean-caesar': '/api/recipe-images/ba-charred-broccoli-white-bean-caesar.jpg',
   'ba-greek-lemon-chicken-orzo': '/api/recipe-images/ba-greek-lemon-chicken-orzo.jpg',
-  // Expanded Collection (16)
   'irish-beef-and-stout-pie': '/api/recipe-images/irish-beef-and-stout-pie.jpg',
   'air-fryer-honey-garlic-chicken-thighs': '/api/recipe-images/air-fryer-honey-garlic-chicken-thighs.jpg',
   'slow-cooker-pulled-pork-burrito-bowls': '/api/recipe-images/slow-cooker-pulled-pork-burrito-bowls.jpg',

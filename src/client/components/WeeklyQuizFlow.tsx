@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap.js';
+import { useWindowKeyDown } from '../hooks/useWindowKeyDown.js';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -113,7 +115,6 @@ export function WeeklyQuizFlow({
     });
   }, [existingPlan, recipesById, metricsByRecipeId, settings]);
 
-  // Stage 1 state
   const [stage, setStage] = useState<QuizStage>(1);
   const [keepLockedDays, setKeepLockedDays] = useState(preLockedDays.length > 0 && preLockedDays.length < 7);
   const [selectedCravings, setSelectedCravings] = useState<QuizCravingId[]>([]);
@@ -121,7 +122,6 @@ export function WeeklyQuizFlow({
   const [draftServings, setDraftServings] = useState<number>(settings.servings);
   const [applyingSetup, setApplyingSetup] = useState(false);
 
-  // Stage 2 state
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
   const [history, setHistory] = useState<DeckHistoryEntry[]>([]);
@@ -129,16 +129,15 @@ export function WeeklyQuizFlow({
   const [stageError, setStageError] = useState<string | null>(null);
   const [failedHeroIds, setFailedHeroIds] = useState<Record<string, boolean>>({});
 
-  // Stage 3 state
   const [arrangedDays, setArrangedDays] = useState<MealPlanDay[]>([]);
   const [swapSourceDay, setSwapSourceDay] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
-  const busyRef = useRef(false);
+  const canEscapeRef = useRef(true);
   onCloseRef.current = onClose;
-  busyRef.current = saving || applyingSetup;
+  canEscapeRef.current = !(saving || applyingSetup);
 
   const activeLockedDays = useMemo(
     () => (keepLockedDays ? preLockedDays : []),
@@ -147,7 +146,6 @@ export function WeeklyQuizFlow({
 
   const targetPickCount = Math.max(0, 7 - activeLockedDays.length);
 
-  // Compute locked cost accurately for each locked day's serving count
   const lockedCostEur = useMemo(() => {
     let sum = 0;
     for (const d of activeLockedDays) {
@@ -177,14 +175,11 @@ export function WeeklyQuizFlow({
     [activeLockedDays]
   );
 
-  // Full eligibility is separate from current availability: budget checks must use distinct,
-  // unpicked, unskipped and unlocked recipes rather than reusing the cheapest dish here.
   const fullEligibleDeck = useMemo(
     () => buildQuizDeck(recipes, effectiveSettings, selectedCravings, metricsByRecipeId),
     [recipes, effectiveSettings, selectedCravings, metricsByRecipeId]
   );
 
-  // Active deck for browsing in Stage 2 (excludes locked and already picked/skipped)
   const pickedSet = useMemo(() => new Set(pickedIds), [pickedIds]);
   const skippedSet = useMemo(() => new Set(skippedIds), [skippedIds]);
 
@@ -243,8 +238,6 @@ export function WeeklyQuizFlow({
   );
   const hasEnoughEligibleRecipes = minimumOpenSlotsCost !== null;
   const minFeasibleWeekCost = round2(lockedCostEur + (minimumOpenSlotsCost ?? 0));
-  // Pack-size costs are non-linear. After a servings edit, Stage 2 uses refreshed metrics
-  // instead of rejecting here with an invalid linear scaling of the old serving costs.
   const setupFeasible =
     hasEnoughEligibleRecipes &&
     targetPickCount > 0 &&
@@ -353,59 +346,20 @@ export function WeeklyQuizFlow({
     setStageError(null);
   };
 
-  // Keep keyboard and assistive-technology focus inside the dialog for its full lifecycle.
-  useEffect(() => {
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const frame = requestAnimationFrame(() => closeButtonRef.current?.focus());
-
-    const onDialogKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!busyRef.current) onCloseRef.current();
-        return;
-      }
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )
-      ).filter((element) => element.getClientRects().length > 0);
-      if (focusable.length === 0) {
-        e.preventDefault();
-        return;
-      }
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const active = document.activeElement;
-      if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (active === last || !dialogRef.current.contains(active))) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', onDialogKeyDown);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', onDialogKeyDown);
-      document.body.style.overflow = previousOverflow;
-      if (previousFocus?.isConnected) previousFocus.focus();
-    };
+  const handleDialogEscape = useCallback(() => {
+    onCloseRef.current();
   }, []);
 
-  // Keyboard shortcuts for Stage 2
-  useEffect(() => {
-    if (stage !== 2) return;
-    const onKeyDown = (e: KeyboardEvent) => {
+  useDialogFocusTrap(dialogRef, closeButtonRef, handleDialogEscape, canEscapeRef);
+
+  const handleStage2KeyDown = useCallback(
+    (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+      ) {
         return;
       }
       if (e.key === 'ArrowLeft') {
@@ -418,10 +372,11 @@ export function WeeklyQuizFlow({
         e.preventDefault();
         handleUndo();
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stage, handleSkipCurrent, handlePickCurrent, handleUndo]);
+    },
+    [handleSkipCurrent, handlePickCurrent, handleUndo]
+  );
+
+  useWindowKeyDown(stage === 2, handleStage2KeyDown);
 
   const handleTapDayForSwap = (dayIndex: number) => {
     const day = arrangedDays.find((d) => d.dayIndex === dayIndex);
@@ -533,7 +488,6 @@ export function WeeklyQuizFlow({
             : `${pickedIds.length} of ${targetPickCount} dinners picked. End of recipe deck.`
           : stageLabel}
       </div>
-      {/* Top Sticky Header */}
       <header className="sticky top-0 z-20 border-b border-rule bg-ink px-4 py-3.5 text-ivory shadow-sm">
         <div className="mx-auto max-w-xl space-y-2.5">
           <div className="flex items-center justify-between gap-3">
@@ -578,7 +532,6 @@ export function WeeklyQuizFlow({
             )}
           </div>
 
-          {/* 3-stage progress bar */}
           <div className="grid grid-cols-3 gap-1.5">
             {[1, 2, 3].map((stepNum) => (
               <div
@@ -590,7 +543,6 @@ export function WeeklyQuizFlow({
             ))}
           </div>
 
-          {/* Stage 2 Live Progress & Budget Meter */}
           {stage === 2 && (
             <div
               className="rounded-2xl bg-ivory/10 px-3.5 py-2.5"
@@ -634,7 +586,6 @@ export function WeeklyQuizFlow({
         </div>
       </header>
 
-      {/* Main Content */}
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-4 py-5 pb-10">
         {stageError && (
           <div
@@ -646,7 +597,6 @@ export function WeeklyQuizFlow({
           </div>
         )}
 
-        {/* STAGE 1 — Cravings & Setup */}
         {stage === 1 && (
           <div className="flex flex-1 flex-col justify-between space-y-6">
             <div className="space-y-6">
@@ -659,7 +609,6 @@ export function WeeklyQuizFlow({
                 </p>
               </div>
 
-              {/* Locked days notice */}
               {preLockedDays.length > 0 && (
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-rule bg-ivory px-4 py-3 shadow-[var(--shadow-card)]">
                   <div className="flex items-center gap-2.5">
@@ -691,7 +640,6 @@ export function WeeklyQuizFlow({
                 </div>
               )}
 
-              {/* Craving chips */}
               <section className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-umber">
@@ -741,7 +689,6 @@ export function WeeklyQuizFlow({
                 </div>
               </section>
 
-              {/* Inline Budget & Servings Tweak */}
               <section className="space-y-4 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -849,13 +796,11 @@ export function WeeklyQuizFlow({
           </div>
         )}
 
-        {/* STAGE 2 — Interactive Dinner Picker (Curated Card Deck) */}
         {stage === 2 && (
           <div className="flex flex-1 flex-col justify-between space-y-4">
             {currentCard ? (
               <>
                 <article className="overflow-hidden rounded-2xl border border-rule bg-ivory shadow-[var(--shadow-raised)]">
-                  {/* Large appetizing hero photo */}
                   <div className="relative h-56 w-full overflow-hidden bg-gradient-to-br from-herb-soft via-herb-soft to-stone sm:h-64">
                     {safeExternalUrl(currentCard.recipe.imageUrl) && !failedHeroIds[currentCard.recipe.id] ? (
                       <img
@@ -874,7 +819,6 @@ export function WeeklyQuizFlow({
                     )}
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/55 to-transparent" />
 
-                    {/* Top-left matched craving badges */}
                     <div className="absolute left-3.5 top-3.5 flex flex-wrap gap-1.5">
                       {currentCard.matchedCravings.slice(0, 2).map((cid) => {
                         const meta = cravingLabelById.get(cid);
@@ -891,13 +835,11 @@ export function WeeklyQuizFlow({
                       })}
                     </div>
 
-                    {/* Top-right cook time pill */}
                     <span className="absolute right-3.5 top-3.5 inline-flex items-center gap-1 rounded-full bg-ivory/95 px-2.5 py-1 text-xs font-semibold text-ink shadow-xs">
                       <Clock className="h-3.5 w-3.5 text-herb" />
                       {currentCard.recipe.prepMin + currentCard.recipe.cookMin} min
                     </span>
 
-                    {/* Bottom-left household cost callout */}
                     <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between gap-2 text-ivory">
                       <div className="flex flex-wrap gap-1.5">
                         {deriveRecipePills(currentCard.recipe, currentCard.metrics).map((pill) => (
@@ -915,7 +857,6 @@ export function WeeklyQuizFlow({
                     </div>
                   </div>
 
-                  {/* Card Body */}
                   <div className="space-y-3.5 p-5">
                     <div>
                       <h2 className="font-display text-xl font-semibold leading-snug text-ink">
@@ -928,7 +869,6 @@ export function WeeklyQuizFlow({
                       )}
                     </div>
 
-                    {/* Nutrition & Cost Grid */}
                     <div className="grid grid-cols-3 gap-2 rounded-2xl bg-linen p-3 text-center">
                       <div>
                         <div className="text-[11px] font-medium text-umber">Calories</div>
@@ -951,7 +891,6 @@ export function WeeklyQuizFlow({
                       </div>
                     </div>
 
-                    {/* Hard Budget Guard Warning */}
                     {currentCardBudgetCheck && !currentCardBudgetCheck.allowed && (
                       <div
                         role="status"
@@ -970,7 +909,6 @@ export function WeeklyQuizFlow({
                       </div>
                     )}
 
-                    {/* Expandable Ingredient Preview */}
                     <div className="border-t border-rule pt-3">
                       <button
                         type="button"
@@ -1020,7 +958,6 @@ export function WeeklyQuizFlow({
                   </div>
                 </article>
 
-                {/* Tactile Action Bar: Skip · Undo · Cook this */}
                 <div className="space-y-3 pt-1">
                   <div className="flex items-center gap-2.5">
                     <SecondaryButton size="lg" onClick={handleSkipCurrent} className="flex-1">
@@ -1050,7 +987,6 @@ export function WeeklyQuizFlow({
                     </PrimaryButton>
                   </div>
 
-                  {/* Fill the rest for me shortcut */}
                   {pickedIds.length >= 1 && remainingSlots > 0 && (
                     <SecondaryButton size="md" onClick={handleAutoFillRest} className="w-full">
                       <Wand2 className="h-3.5 w-3.5 stroke-[1.75] text-copper" />
@@ -1061,7 +997,6 @@ export function WeeklyQuizFlow({
                 </div>
               </>
             ) : (
-              /* Deck exhausted state */
               <div className="my-auto rounded-2xl border border-rule bg-ivory p-6 text-center shadow-sm">
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-copper-soft text-ink">
                   <RotateCcw className="h-5 w-5" />
@@ -1090,7 +1025,6 @@ export function WeeklyQuizFlow({
           </div>
         )}
 
-        {/* STAGE 3 — Arrange Mon–Sun & Lock In */}
         {stage === 3 && (
           <div className="flex flex-1 flex-col justify-between space-y-5">
             <div className="space-y-4">
@@ -1104,7 +1038,6 @@ export function WeeklyQuizFlow({
                 </p>
               </div>
 
-              {/* Weekly Recap Card */}
               <div className="grid grid-cols-3 gap-2 rounded-2xl bg-ink p-4 text-ivory shadow-sm">
                 <div>
                   <div className="text-[11px] font-medium text-ivory/70">Weekly total</div>
@@ -1148,7 +1081,6 @@ export function WeeklyQuizFlow({
                 </div>
               )}
 
-              {/* 7-day tap-to-swap list */}
               <div className="space-y-2">
                 {arrangedDays.map((day) => {
                   const meta = weekDays[day.dayIndex];

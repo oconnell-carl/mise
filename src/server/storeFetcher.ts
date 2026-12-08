@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import type {
   Aisle,
   BaseUnit,
@@ -6,19 +7,11 @@ import type {
   StoreId,
   StorePrice,
   StoreProductCandidate,
+  StoreRefreshResult,
 } from '../shared/types.js';
 import { IRISH_STORES } from '../shared/types.js';
 
-export interface StoreRefreshResult {
-  storeId: StoreId;
-  storeName: string;
-  attempted: number;
-  updatedLive: number;
-  nutritionUpdated: number;
-  fallbackLocal: number;
-  status: 'live_updated' | 'fallback_local' | 'local_only_store';
-  message: string;
-}
+export type { StoreRefreshResult };
 
 interface WynshopStoreConfig {
   gatewayBase: string;
@@ -42,10 +35,6 @@ const STORE_HTML_SEARCH_URLS: Partial<Record<StoreId, (query: string) => string>
   'tesco-ie': (q) => `https://www.tesco.ie/groceries/en-IE/search?query=${encodeURIComponent(q)}`,
 };
 
-/**
- * Curated search queries for built-in catalog ingredients so supermarket search returns
- * raw/staple grocery products instead of ready meals or soups.
- */
 const INGREDIENT_SEARCH_QUERIES: Record<string, string> = {
   'chicken-breast': 'irish chicken breast fillets',
   'chicken-thigh': 'boneless chicken thighs',
@@ -226,9 +215,6 @@ interface WynshopProductDetail {
 
 const USER_AGENT = 'mise-local-price-checker/0.2 (personal household meal planner)';
 
-/**
- * Parse a Wynshop product's `nutritionProfiles` into our normalized per-100g / per-100ml `NutritionProfile`.
- */
 export function extractWynshopNutrition(
   profiles: WynshopNutritionProfiles | undefined | null
 ): NutritionProfile | undefined {
@@ -255,7 +241,6 @@ export function extractWynshopNutrition(
     }
   }
   if (!chosenTable) {
-    // Avoid picking "per serving" if we don't know serving weight; only use if labeled 100
     return undefined;
   }
 
@@ -272,7 +257,6 @@ export function extractWynshopNutrition(
 
   let kcal = readNum(['calories', 'energy (kcal)', 'kcal']);
   if (kcal === undefined) {
-    // Fall back to kJ / 4.184
     for (const [k, v] of Object.entries(chosenTable)) {
       if (k.toLowerCase().includes('energy')) {
         const n = Number(v?.size);
@@ -302,10 +286,6 @@ export function extractWynshopNutrition(
   };
 }
 
-/**
- * Parse raw pack size & unit from Wynshop `unitOfSize` and/or product name, then normalize
- * into the catalog ingredient's `baseUnit` so meal cost & shopping list math stays dimensionally exact.
- */
 export function parseAndNormalizePackSize(
   name: string,
   unitOfSize: WynshopSearchItem['unitOfSize'] | undefined,
@@ -346,7 +326,6 @@ export function parseAndNormalizePackSize(
     }
   }
 
-  // Try parsing multipack or weight/volume from name if missing or generic 1 pcs
   if (!rawUnit || (rawUnit === 'pcs' && rawAmount <= 1)) {
     const multiMatch = name.match(/(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b/i);
     if (multiMatch) {
@@ -412,7 +391,6 @@ export function parseAndNormalizePackSize(
   const targetUnit = ingredient.baseUnit;
   const gpp = ingredient.gramsPerPiece > 0 ? ingredient.gramsPerPiece : 100;
 
-  // Special-case garlic: sold as bulbs (e.g. 3-pack) while recipes measure cloves (~8 cloves/bulb)
   if (ingredient.id === 'garlic' && targetUnit === 'pcs') {
     if (rawUnit === 'pcs' && rawAmount <= 6) {
       return { packSize: rawAmount * 8, packUnit: 'pcs', rawSizeLabel };
@@ -422,7 +400,6 @@ export function parseAndNormalizePackSize(
     }
   }
 
-  // Special-case stock cubes/pots: sold as N cubes/pots, each makes ~500ml stock
   if ((ingredient.id === 'chicken-stock' || ingredient.id === 'veg-stock') && targetUnit === 'ml') {
     const cubeCountMatch = name.match(/\b(\d+)\s*(?:pack|pk|cubes?|pots?|x)\b/i);
     if (rawUnit === 'pcs' && rawAmount >= 1 && rawAmount <= 24) {
@@ -494,7 +471,6 @@ function scoreWynshopCandidate(
     }
   }
 
-  // Reward aisle/category match
   if (ingredient) {
     const hints = AISLE_CATEGORY_HINTS[ingredient.aisle] ?? [];
     const breadcrumbs = (item.categories ?? [])
@@ -508,14 +484,12 @@ function scoreWynshopCandidate(
     }
   }
 
-  // Slight preference for typical household pack prices (€0.40 - €12.00)
   if (item.priceNumeric >= 0.4 && item.priceNumeric <= 12) {
     score += 5;
   } else if (item.priceNumeric > 20) {
     score -= 15;
   }
 
-  // Prefer shorter, cleaner staple product titles over multi-ingredient meals
   if (name.length <= 55) score += 4;
 
   return score;
@@ -539,12 +513,10 @@ export async function searchStoreProducts(
   if (!cfg) return [];
 
   const url = `${cfg.gatewayBase}/search?q=${encodeURIComponent(query)}&take=${Math.min(20, Math.max(1, take))}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(url, {
       method: 'GET',
-      signal: controller.signal,
+      signal: AbortSignal.timeout(8000),
       headers: {
         'User-Agent': USER_AGENT,
         Accept: 'application/json',
@@ -583,8 +555,6 @@ export async function searchStoreProducts(
     });
   } catch {
     return [];
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -597,12 +567,10 @@ export async function fetchStoreProductDetail(
   if (!cfg || !sku) return null;
 
   const url = `${cfg.gatewayBase}/products/${encodeURIComponent(sku)}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(url, {
       method: 'GET',
-      signal: controller.signal,
+      signal: AbortSignal.timeout(8000),
       headers: {
         'User-Agent': USER_AGENT,
         Accept: 'application/json',
@@ -634,15 +602,9 @@ export async function fetchStoreProductDetail(
     };
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
-/**
- * Extract a plausible EUR price from public supermarket HTML/JSON-LD without bypassing
- * any anti-bot or CAPTCHA gates (used for Tesco IE polite check).
- */
 export function extractEurPriceFromHtml(html: string): number | null {
   const ldMatches = html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
   for (const m of ldMatches) {
@@ -651,7 +613,7 @@ export function extractEurPriceFromHtml(html: string): number | null {
       const price = findPriceInObject(data);
       if (price !== null && price >= 0.2 && price <= 40) return Math.round(price * 100) / 100;
     } catch {
-      // ignore invalid JSON-LD
+      continue;
     }
   }
 
@@ -686,14 +648,6 @@ function findPriceInObject(obj: unknown): number | null {
   return null;
 }
 
-/**
- * Polite live catalog sync for an Irish supermarket.
- * - Dunnes Stores & SuperValu: queries their public Wynshop JSON storefront gateway for real
- *   brands, EUR prices, pack sizes, product images, and per-100g/ml nutrition labels.
- * - Tesco Ireland: attempts polite read-only fetch and falls back cleanly on HTTP 403/bot gate
- *   without bypassing any protection.
- * - Aldi & Lidl: local editable EUR catalogue only.
- */
 export async function refreshStorePricesLive(
   storeId: StoreId,
   ingredients: IngredientCatalogItem[],
@@ -718,10 +672,8 @@ export async function refreshStorePricesLive(
     };
   }
 
-  // Only query built-in catalogue items (never arbitrary user-imported ingredient text)
   const sample = ingredients.filter((i) => !i.id.startsWith('custom-')).slice(0, limit);
 
-  // 1. Wynshop JSON API stores (Dunnes Stores & SuperValu)
   if (WYNSHOP_STORES[storeId]) {
     let updatedLive = 0;
     let nutritionUpdated = 0;
@@ -736,7 +688,6 @@ export async function refreshStorePricesLive(
           const best = candidates[0];
           if (!best) return;
 
-          // Fetch full product details for real per-100g/ml nutrition table
           const detail = await fetchStoreProductDetail(storeId, best.sku, ing);
           const merged = detail ?? best;
           const nowIso = new Date().toISOString();
@@ -767,7 +718,7 @@ export async function refreshStorePricesLive(
         })
       );
       if (i + CONCURRENCY < sample.length) {
-        await new Promise((r) => setTimeout(r, 100));
+        await delay(100);
       }
     }
 
@@ -796,7 +747,6 @@ export async function refreshStorePricesLive(
     };
   }
 
-  // 2. HTML fallback stores (Tesco Ireland — stops immediately on 403/429/challenge)
   const buildUrl = STORE_HTML_SEARCH_URLS[storeId];
   if (!buildUrl) {
     return {
@@ -818,13 +768,11 @@ export async function refreshStorePricesLive(
 
   for (const ing of htmlSample) {
     const url = buildUrl(INGREDIENT_SEARCH_QUERIES[ing.id] ?? ing.name);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
     try {
       const res = await fetch(url, {
         method: 'GET',
         redirect: 'manual',
-        signal: controller.signal,
+        signal: AbortSignal.timeout(5000),
         headers: {
           'User-Agent': USER_AGENT,
           Accept: 'text/html,application/xhtml+xml',
@@ -862,8 +810,6 @@ export async function refreshStorePricesLive(
     } catch {
       blockedReason = 'network timeout or unreachable';
       break;
-    } finally {
-      clearTimeout(timer);
     }
   }
 

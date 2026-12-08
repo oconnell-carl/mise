@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useDismissableLayers } from '../hooks/useDismissableLayers.js';
+import { useTransientValue } from '../hooks/useTransientValue.js';
 import {
   Check,
   ChevronDown,
@@ -30,43 +32,33 @@ interface Props {
   onOpenEditor: () => void;
 }
 
-/**
- * RecipeTables / Cooking for Engineers nested prep table.
- * Compact bold-quantity ingredients down the left; cooking steps converge
- * left-to-right with true transitive rowSpan merges and progressive column tinting.
- * Tap any ingredient or step cell to mark it done while cooking.
- */
 export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
+  const [prevRecipeId, setPrevRecipeId] = useState(recipe.id);
   const [checkedIngs, setCheckedIngs] = useState<Record<string, boolean>>({});
   const [checkedSteps, setCheckedSteps] = useState<Record<string, boolean>>({});
   const [showExportMenu, setShowExportMenu] = useState(false);
-  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+  const [exportFeedback, flashFeedback] = useTransientValue<string | null>(null, 2200);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  if (prevRecipeId !== recipe.id) {
+    setPrevRecipeId(recipe.id);
+    setCheckedIngs({});
+    setCheckedSteps({});
+  }
 
   const table = useMemo(() => buildCfeTable(recipe, servings), [recipe, servings]);
 
-  useEffect(() => {
-    setCheckedIngs({});
-    setCheckedSteps({});
-  }, [recipe.id]);
-
-  useEffect(() => {
-    if (!showExportMenu) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
-        setShowExportMenu(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowExportMenu(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [showExportMenu]);
+  const dismissLayers = useMemo(
+    () => [
+      {
+        ref: exportMenuRef,
+        open: showExportMenu,
+        onDismiss: () => setShowExportMenu(false),
+      },
+    ],
+    [showExportMenu]
+  );
+  useDismissableLayers(dismissLayers);
 
   const prepSteps = useMemo(
     () => table.unlinkedSteps.filter((s) => s.ingredientIds.length === 0),
@@ -83,11 +75,6 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
 
   const toggleStep = (stepKey: string) => {
     setCheckedSteps((prev) => ({ ...prev, [stepKey]: !prev[stepKey] }));
-  };
-
-  const flashFeedback = (msg: string) => {
-    setExportFeedback(msg);
-    window.setTimeout(() => setExportFeedback(null), 2200);
   };
 
   const baseFilename = `${slugifyFilename(recipe.title)}-recipe-table`;
@@ -139,7 +126,6 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
             </span>
           )}
 
-          {/* Export dropdown */}
           <div className="relative" ref={exportMenuRef}>
             <SecondaryButton
               size="sm"
@@ -210,11 +196,9 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
         </div>
       </div>
 
-      {/* RecipeTables-style border-ruled nested prep matrix */}
       <div className="overflow-x-auto rounded-2xl border border-rule bg-ivory shadow-[var(--shadow-card)]">
         <table className="w-full min-w-[540px] border-collapse text-[13px] leading-snug">
           <tbody>
-            {/* Global upfront prep rows spanning the full matrix width */}
             {prepSteps.map((step) => {
               const stepKey = `prep:${step.id}`;
               const done = Boolean(checkedSteps[stepKey]);
@@ -242,12 +226,10 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
               );
             })}
 
-            {/* Ingredient rows + converging step columns */}
             {table.rows.map((row) => {
               const ingDone = Boolean(checkedIngs[row.ingredient.id]);
               return (
                 <tr key={row.ingredient.id}>
-                  {/* Single compact bold-qty + ingredient cell (sticky on horizontal scroll) */}
                   <td className="sticky left-0 z-10 w-[180px] min-w-[165px] max-w-[230px] border-b border-r border-rule bg-ivory p-0 align-middle">
                     <button
                       type="button"
@@ -269,10 +251,9 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
                     </button>
                   </td>
 
-                  {/* Merged stage step cells & clean blank cells */}
                   {table.stages.map((stage, colIdx) => {
                     const cell = row.cells[colIdx];
-                    if (!cell) return null; // Covered by a vertical rowSpan above
+                    if (!cell) return null;
 
                     if (cell.kind === 'step') {
                       const stepKey = `${cell.stepId ?? stage.stageIndex}:${row.ingredient.id}:${colIdx}`;
@@ -330,7 +311,6 @@ export function CfeTableView({ recipe, servings, onOpenEditor }: Props) {
                       );
                     }
 
-                    // Clean vertically-merged blank cell (no arrows or dashes)
                     return (
                       <td
                         key={stage.stageIndex}

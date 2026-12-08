@@ -109,10 +109,6 @@ function recipeText(recipe: Recipe): string {
   return `${recipe.title} ${recipe.description} ${recipe.sourceUrl ?? ''} ${ingNames}`;
 }
 
-/**
- * Compute how strongly a recipe matches a single weekly craving.
- * Returns a positive boost if it matches, 0 otherwise.
- */
 export function scoreCravingMatch(
   recipe: Recipe,
   metrics: RecipeMetrics,
@@ -164,11 +160,6 @@ export function scoreCravingMatch(
   }
 }
 
-/**
- * Filter eligible recipes (strictly excluding blocked allergens, unavailable
- * appliances, dietary violations, and any excluded IDs) and rank them by
- * this week's cravings + household settings preferences.
- */
 export function buildQuizDeck(
   recipes: Recipe[],
   settings: HouseholdSettings,
@@ -190,19 +181,15 @@ export function buildQuizDeck(
     const metrics = metricsByRecipeId[recipe.id];
     if (!metrics) continue;
 
-    // Hard invariant: never include recipes with unresolved unknown ingredients
     if (metrics.unknownIngredientIds.length > 0) continue;
 
-    // Hard invariant: never include a blocked allergen
     if (metrics.allergens.some((a) => blocked.has(a))) continue;
 
-    // Hard invariant: must satisfy all selected dietary preferences
     if (requiredDiets.length > 0) {
       const tags = new Set(recipe.dietaryTags);
       if (!requiredDiets.every((d) => tags.has(d))) continue;
     }
 
-    // Hard invariant: must only require appliances the household owns
     if (availableAppliances.size > 0 && recipe.appliances.length > 0) {
       if (!recipe.appliances.every((app) => availableAppliances.has(app))) continue;
     }
@@ -238,11 +225,6 @@ export function buildQuizDeck(
   return deck;
 }
 
-/**
- * Hard budget-feasibility guard: guarantees that picking `candidateCost`
- * still leaves enough budget to complete `remainingSlotsAfterPick` dinners
- * using at least the cheapest eligible recipe while staying <= `budgetCap`.
- */
 export function canPickWithinBudget(
   currentSelectedCost: number,
   candidateCost: number,
@@ -265,7 +247,6 @@ export function canPickWithinBudget(
   };
 }
 
-/** Minimum cost of filling every slot with a different recipe from the supplied deck. */
 export function minimumCostForSlots(
   eligibleDeck: QuizDeckItem[],
   slots: number
@@ -280,7 +261,6 @@ export function minimumCostForSlots(
   return round2(cheapest.reduce((sum, cost) => sum + cost, 0));
 }
 
-/** Check a pick against the distinct recipes that remain selectable after that pick. */
 export function canPickFromDeckWithinBudget(
   currentSelectedCost: number,
   candidateCost: number,
@@ -306,10 +286,6 @@ export function canPickFromDeckWithinBudget(
   );
 }
 
-/**
- * Compute how suitable a recipe is for a weekend (Fri–Sun) slot vs a quick weeknight (Mon–Thu).
- * Higher score = more of a weekend/project dish.
- */
 function weekendWeight(recipe: Recipe): number {
   const totalMin = recipe.prepMin + recipe.cookMin;
   let weight = totalMin;
@@ -319,11 +295,6 @@ function weekendWeight(recipe: Recipe): number {
   return weight;
 }
 
-/**
- * Assign selected recipes into the 7-day week (0 = Mon .. 6 = Sun),
- * keeping pre-locked days pinned and placing quicker dishes on Mon–Thu
- * and longer/project dishes on Fri–Sun.
- */
 export function autoAssignDays(
   selectedRecipes: Recipe[],
   lockedDays: MealPlanDay[] = [],
@@ -340,7 +311,6 @@ export function autoAssignDays(
   const openWeekends = [4, 5, 6].filter((i) => !lockedByDay.has(i));
   const openSlotCount = openWeekdays.length + openWeekends.length;
 
-  // Sort selected recipes from quickest weeknight -> most weekend/project-like
   const sorted = [...selectedRecipes].slice(0, openSlotCount).sort((a, b) => {
     const diff = weekendWeight(a) - weekendWeight(b);
     if (diff !== 0) return diff;
@@ -349,7 +319,6 @@ export function autoAssignDays(
 
   const assigned = new Map<number, MealPlanDay>(lockedByDay);
 
-  // Assign quickest dishes to Mon–Thu
   const weekdayPicks = sorted.slice(0, openWeekdays.length);
   openWeekdays.forEach((dayIndex, idx) => {
     const recipe = weekdayPicks[idx];
@@ -362,7 +331,6 @@ export function autoAssignDays(
     });
   });
 
-  // Assign remaining (longer / project) dishes to Fri–Sun
   const weekendPicks = sorted.slice(openWeekdays.length);
   openWeekends.forEach((dayIndex, idx) => {
     const recipe = weekendPicks[idx];
@@ -380,10 +348,6 @@ export function autoAssignDays(
     .filter((d): d is MealPlanDay => d !== undefined);
 }
 
-/**
- * Smart-fill the remaining open dinner slots from the curated eligible deck
- * while strictly staying <= `budgetCap`.
- */
 export function autoFillRemainingDays(
   alreadySelected: Recipe[],
   eligibleDeck: QuizDeckItem[],
@@ -438,7 +402,6 @@ export function autoFillRemainingDays(
   const chosen: Recipe[] = [...alreadySelected];
   let runningCost = round2(currentSelectedCost);
 
-  // Each greedy pick must leave a real, distinct-recipe completion for every later slot.
   for (let i = 0; i < slots; i++) {
     const slotsLeftAfter = slots - i - 1;
     const pick = eligibleDeck.find((item) => {

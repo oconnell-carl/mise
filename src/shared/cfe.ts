@@ -15,24 +15,18 @@ export interface CfeCell {
   rowSpan: number;
   colSpan: number;
   isMerge: boolean;
-  /** If a step still spans non-contiguous rows after dendrogram ordering, links the parts. */
   mergeGroupLabel?: string;
 }
 
 export interface CfeRow {
   ingredient: RecipeIngredient;
   scaledQtyDisplay: string;
-  /** Map from column index (0..stages.length-1) to cell; omitted if covered by an earlier rowspan. */
   cells: Record<number, CfeCell>;
 }
 
 export interface CfeTable {
   stages: CfeStageColumn[];
   rows: CfeRow[];
-  /**
-   * Steps that did not reference any ingredient (rendered as RecipeTables-style top `prep` rows)
-   * or collided in the same stage column (rendered as notes below so nothing is ever lost).
-   */
   unlinkedSteps: RecipeStep[];
 }
 
@@ -45,23 +39,10 @@ interface MergeNode {
   children: MergeNode[];
 }
 
-/**
- * Pure single-source-of-truth projection from a Recipe into RecipeTables / Cooking for Engineers
- * nested Tabular Recipe Notation (TRN).
- *
- * Invariants:
- * 1. Every recipe ingredient appears as exactly one row, ordered by the merge hierarchy
- *    so combined streams stay vertically contiguous.
- * 2. Every recipe step appears in the table (transitively merging previously combined
- *    ingredient streams into a single vertical rowSpan block, or in unlinkedSteps if it
- *    references no ingredients or collides in the same stage).
- * 3. Unoccupied cells are cleanly merged into vertical `blank` blocks (no arrow/dash clutter).
- */
 export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable {
   const safeServings = targetServings && targetServings > 0 ? targetServings : recipe.servings;
   const sortedSteps = [...recipe.steps].sort((a, b) => a.stageIndex - b.stageIndex);
 
-  // Collect distinct ordered stages
   const stageMap = new Map<number, string>();
   for (const step of sortedSteps) {
     if (!stageMap.has(step.stageIndex)) {
@@ -76,7 +57,6 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
   const ingById = new Map(recipe.ingredients.map((i) => [i.id, i]));
   const origIdxById = new Map(recipe.ingredients.map((i, idx) => [i.id, idx]));
 
-  // Track earliest stage/step for each ingredient
   const firstUse = new Map<string, { stage: number; stepOrd: number }>();
   for (const ing of recipe.ingredients) {
     firstUse.set(ing.id, { stage: Number.MAX_SAFE_INTEGER, stepOrd: Number.MAX_SAFE_INTEGER });
@@ -90,7 +70,6 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
     }
   });
 
-  // Union-Find + Merge Tree to track transitive ingredient stream combinations
   const parent = new Map<string, string>();
   const nodeByRoot = new Map<string, MergeNode>();
   const membersByRoot = new Map<string, Set<string>>();
@@ -124,11 +103,8 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
     return cur;
   };
 
-  // Expanded ingredient set per step (snapshot at the stage where the step executes)
   const expandedMembersByStepId = new Map<string, string[]>();
 
-  // Group steps by stage so steps within the same stage don't accidentally pull in each other's
-  // disjoint merges unless they directly share an ingredient.
   const stepsByStage = new Map<number, Array<{ step: RecipeStep; stepOrd: number }>>();
   sortedSteps.forEach((step, stepOrd) => {
     const list = stepsByStage.get(step.stageIndex) ?? [];
@@ -142,14 +118,12 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
       const validIds = Array.from(new Set(step.ingredientIds.filter((id) => ingById.has(id))));
       if (validIds.length === 0) continue;
 
-      // Collect all distinct current roots touched by this step
       const rootSet = new Set<string>();
       for (const id of validIds) {
         rootSet.add(findRoot(id));
       }
       const roots = Array.from(rootSet);
 
-      // Union all touched roots into a single combined stream
       const combinedMembers = new Set<string>();
       const childNodes: MergeNode[] = [];
       for (const r of roots) {
@@ -190,7 +164,6 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
     }
   }
 
-  // Produce contiguous leaf ordering from the final merge forest
   const topNodes = Array.from(nodeByRoot.values()).sort((a, b) => {
     if (a.earliestStage !== b.earliestStage) return a.earliestStage - b.earliestStage;
     if (a.earliestStepOrd !== b.earliestStepOrd) return a.earliestStepOrd - b.earliestStepOrd;
@@ -214,14 +187,12 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
   const orderedIngredients = orderedIngredientIds.map((id) => ingById.get(id)!);
   const rowIndexByIngId = new Map<string, number>(orderedIngredients.map((ing, idx) => [ing.id, idx]));
 
-  // Build rows scaffold
   const rows: CfeRow[] = orderedIngredients.map((ing) => ({
     ingredient: ing,
     scaledQtyDisplay: formatQuantity(scaleQuantity(ing.quantity, recipe.servings, safeServings), ing.unit),
     cells: {},
   }));
 
-  // Track which (row, col) positions are occupied
   const occupied = new Set<string>();
   const keyOf = (r: number, c: number) => `${r}:${c}`;
 
@@ -245,7 +216,6 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
       continue;
     }
 
-    // Group into contiguous unoccupied row runs so HTML rowspan is always valid
     const runs: number[][] = [];
     for (const r of validRowIndices) {
       if (occupied.has(keyOf(r, col))) continue;
@@ -258,8 +228,6 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
     }
 
     if (runs.length === 0) {
-      // Every referenced ingredient row in this stage column is already occupied by an earlier step;
-      // preserve the step in unlinkedSteps so the CFE view never silently drops a step.
       unlinkedSteps.push(step);
       continue;
     }
@@ -287,7 +255,6 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
     }
   }
 
-  // Fill unoccupied positions with vertically merged `blank` cells (matching RecipeTables)
   for (let c = 0; c < stages.length; c++) {
     let r = 0;
     while (r < rows.length) {
@@ -312,10 +279,6 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
   return { stages, rows, unlinkedSteps };
 }
 
-/**
- * Auto-derive Cooking for Engineers structured steps from plain text instructions
- * (used when importing a recipe from a URL or entering standard steps).
- */
 export function deriveCfeStepsFromText(
   ingredients: RecipeIngredient[],
   rawInstructions: string[]
@@ -339,7 +302,6 @@ export function deriveCfeStepsFromText(
     const hits: string[] = [];
 
     for (const ing of ingredients) {
-      // Match full name or significant words (>=4 chars) from ingredient name
       const words = ing.name
         .toLowerCase()
         .replace(/[^a-z0-9\s]/g, ' ')
@@ -363,7 +325,6 @@ export function deriveCfeStepsFromText(
     };
   });
 
-  // Final step acts as the merge/combine step for any unmatched ingredients (and if final step had none, all ingredients)
   const lastStep = steps[steps.length - 1]!;
   const unmatched = ingredients.filter((i) => !matchedIds.has(i.id)).map((i) => i.id);
   if (unmatched.length > 0) {

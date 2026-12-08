@@ -105,8 +105,6 @@ describe('weeklyQuiz domain logic', () => {
   });
 
   it('enforces hard budget feasibility in canPickWithinBudget', () => {
-    // Budget €50, already spent €20, 3 slots left AFTER this pick, cheapest dish is €6
-    // Reserve for remaining 3 slots = €18 -> max allowed for this pick = €12
     const ok = canPickWithinBudget(20, 12, 3, 6, 50);
     expect(ok.allowed).toBe(true);
     expect(ok.maxAllowedCandidateCost).toBe(12);
@@ -117,7 +115,6 @@ describe('weeklyQuiz domain logic', () => {
     expect(blocked.maxAllowedCandidateCost).toBe(12);
     expect(blocked.projectedMinTotal).toBe(50.5);
 
-    // Final slot (0 remaining after pick)
     const lastSlot = canPickWithinBudget(42, 8, 0, 6, 50);
     expect(lastSlot.allowed).toBe(true);
     expect(lastSlot.maxAllowedCandidateCost).toBe(8);
@@ -143,7 +140,6 @@ describe('weeklyQuiz domain logic', () => {
       (item) => ![...picked, candidate].some((used) => used.recipe.id === item.recipe.id)
     );
 
-    // This is the old under-reservation: it reuses aglio e olio for both open slots.
     const repeatedCheapest = Math.min(...deck.map((item) => item.metrics.totalCostEur));
     expect(
       canPickWithinBudget(
@@ -180,12 +176,12 @@ describe('weeklyQuiz domain logic', () => {
 
   it('assigns quicker dishes to Mon–Thu and longer/project dishes to Fri–Sun while preserving locked days', () => {
     const selected = [
-      SEED_RECIPES.find((r) => r.id === 'black-bean-sweet-potato-chilli')!, // 250m slow cooker
-      SEED_RECIPES.find((r) => r.id === 'beef-bolognese')!, // 40m
-      SEED_RECIPES.find((r) => r.id === 'lemon-herb-cod-potatoes')!, // 40m oven
-      SEED_RECIPES.find((r) => r.id === 'mushroom-egg-fried-rice')!, // 17m
-      SEED_RECIPES.find((r) => r.id === 'chickpea-spinach-curry')!, // 23m
-      SEED_RECIPES.find((r) => r.id === 'honey-soy-salmon-bowls')!, // 23m
+      SEED_RECIPES.find((r) => r.id === 'black-bean-sweet-potato-chilli')!,
+      SEED_RECIPES.find((r) => r.id === 'beef-bolognese')!,
+      SEED_RECIPES.find((r) => r.id === 'lemon-herb-cod-potatoes')!,
+      SEED_RECIPES.find((r) => r.id === 'mushroom-egg-fried-rice')!,
+      SEED_RECIPES.find((r) => r.id === 'chickpea-spinach-curry')!,
+      SEED_RECIPES.find((r) => r.id === 'honey-soy-salmon-bowls')!,
     ];
 
     const lockedDays: MealPlanDay[] = [
@@ -196,10 +192,8 @@ describe('weeklyQuiz domain logic', () => {
     expect(days).toHaveLength(7);
     expect(days.map((d) => d.dayIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
 
-    // Wednesday (dayIndex 2) remains locked
     expect(days[2]).toEqual(lockedDays[0]);
 
-    // Quickest dishes placed on Mon, Tue, Thu (indices 0, 1, 3)
     const weekdayRecipes = [days[0]!, days[1]!, days[3]!].map(
       (d) => SEED_RECIPES.find((r) => r.id === d.recipeId)!
     );
@@ -238,7 +232,6 @@ describe('weeklyQuiz domain logic', () => {
       expect(result.totalCostEur).toBeLessThanOrEqual(settings.weeklyBudgetEur + 0.001);
     }
 
-    // Impossible budget returns ok: false
     const impossible = autoFillRemainingDays(
       [firstPick.recipe],
       deck,

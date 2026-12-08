@@ -7,15 +7,24 @@ Locally hosted recipe, budgeting, nutrition, weekly meal planning, and Irish sup
 - `npm run dev` — start API server (`:3847`) and Vite client (`:5173`) concurrently
 - `npm run build` — build production client (`dist/client`) and typecheck
 - `npm start` — run production server on `127.0.0.1:3847` (serves API + built frontend; expose to iPhone over Tailscale with `tailscale serve --bg 3847` or override `HOST`)
-- `npm test` — run Vitest unit & integration suite
+- `npm test` — run Vitest unit, integration, invariant, and property-based suite
 - `npm run typecheck` — run `tsc --noEmit`
+- `npm run lint` — run ESLint 9 flat config + custom `mise` architecture/code-quality guardrails (`eslint-rules/mise-guardrails.mjs`)
+- `npm run verify:runtime` — run ephemeral local server smoke verification across core API/domain flows
 
 ## Architecture
 
-- `src/shared/` — pure domain modules (types, unit conversion, cost/nutrition/shopping list calculations, Cooking for Engineers `buildCfeTable`, weekly meal planner).
-- `src/server/` — Express 5 API, `node:sqlite` persistence (`data/mise.db`), SSRF-safe read-only URL recipe importer, and polite read-only Irish supermarket price fetcher with local fallback.
-- `src/client/` — React 19 + Tailwind CSS v4 mobile-first 4-tab UI (`Plan`, `Recipes`, `Shop`, `Profile`) with original `mise` editorial-kitchen design system (linen/ivory surfaces, espresso ink, burnt copper & dried herb accents, Fraunces + Instrument Sans typography) and shared UI primitives in `src/client/components/ui/`.
-- `tests/` — Vitest unit and integration tests.
+- `src/shared/` — pure domain modules (types, unit conversion, cost/nutrition/shopping list calculations, Cooking for Engineers `buildCfeTable`, weekly meal planner). Cannot import `client` or `server`.
+- `src/server/` — Express 5 API, `node:sqlite` persistence (`data/mise.db`), SSRF-safe read-only URL recipe importer, and polite read-only Irish supermarket price fetcher with local fallback. Cannot import `client`.
+- `src/client/` — React 19 + Tailwind CSS v4 mobile-first 4-tab UI (`Plan`, `Recipes`, `Shop`, `Profile`) with original `mise` editorial-kitchen design system (linen/ivory surfaces, espresso ink, burnt copper & dried herb accents, Fraunces + Instrument Sans typography), shared UI primitives in `src/client/components/ui/`, and lifecycle-safe hooks in `src/client/hooks/`. Cannot import `server`; `useEffect` and raw browser timers are confined to `src/client/hooks/` (and `src/client/download.ts` for blob/print cleanup).
+- `tests/` — Vitest unit, integration, structural invariant (`tests/invariants.test.ts`), and `fast-check` property-based tests (`tests/properties.test.ts`).
+- `docs/feature-map.md` — user-facing feature map and T3 browser preview verification checklist.
+
+## Code Quality Guardrails
+
+- Deterministic checks live in `eslint.config.mjs`, `eslint-rules/mise-guardrails.mjs`, and `tests/invariants.test.ts`.
+- Zero comments across `src/`, `tests/`, and `scripts/` (`mise/no-comments`); express intent through clear names, types, and tests.
+- No `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, or `any` suppressions; fix root causes instead.
 
 ## Invariants
 
