@@ -267,6 +267,9 @@ export const FOOD_PRIORITY_OPTIONS: FoodPriorityOption[] = [
   { id: 'macro-targets', label: 'Macro targets', emoji: '🎯' },
 ];
 
+export const MIN_WEEKLY_BUDGET_EUR = 10;
+export const MAX_WEEKLY_BUDGET_EUR = 1000;
+
 export interface HouseholdSettings {
   servings: number;
   weeklyBudgetEur: number;

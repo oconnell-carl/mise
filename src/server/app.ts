@@ -9,6 +9,8 @@ import {
   ALL_BASE_UNITS,
   ALL_DIETARY_TAGS,
   IRISH_STORES,
+  MAX_WEEKLY_BUDGET_EUR,
+  MIN_WEEKLY_BUDGET_EUR,
   type Aisle,
   type Allergen,
   type Appliance,
@@ -207,8 +209,8 @@ export function createApp(db: MiseDb) {
       weeklyBudgetEur:
         typeof body.weeklyBudgetEur === 'number' &&
         Number.isFinite(body.weeklyBudgetEur) &&
-        body.weeklyBudgetEur >= 10 &&
-        body.weeklyBudgetEur <= 1000
+        body.weeklyBudgetEur >= MIN_WEEKLY_BUDGET_EUR &&
+        body.weeklyBudgetEur <= MAX_WEEKLY_BUDGET_EUR
           ? Math.round(body.weeklyBudgetEur * 100) / 100
           : current.weeklyBudgetEur,
       selectedStoreId:

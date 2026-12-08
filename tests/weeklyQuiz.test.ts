@@ -1,4 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  WeeklyQuizFlow,
+  getQuizBudgetSliderPct,
+  stepQuizBudget,
+} from '../src/client/components/WeeklyQuizFlow.js';
 import {
   autoAssignDays,
   autoFillRemainingDays,
@@ -15,6 +22,8 @@ import {
 } from '../src/server/seedData.js';
 import {
   ALL_APPLIANCES,
+  MAX_WEEKLY_BUDGET_EUR,
+  MIN_WEEKLY_BUDGET_EUR,
   type HouseholdSettings,
   type MealPlanDay,
   type RecipeMetrics,
@@ -271,5 +280,60 @@ describe('weeklyQuiz domain logic', () => {
 
     const deck = buildQuizDeck(allRecipes, settings, ['quick-weeknights'], metricsMap);
     expect(deck.some((item) => item.recipe.id === unknownRecipe.id)).toBe(false);
+  });
+});
+
+describe('WeeklyQuizFlow budget bounds', () => {
+  it.each([10, 12.5, 25, 250, 1000])(
+    'renders €10–€1000 slider bounds and preserves saved weeklyBudgetEur of €%s without clamping',
+    (savedBudget) => {
+      const settings: HouseholdSettings = {
+        ...DEFAULT_SETTINGS,
+        weeklyBudgetEur: savedBudget,
+      };
+      const metricsMap = computeMetricsMap(settings);
+
+      const html = renderToStaticMarkup(
+        createElement(WeeklyQuizFlow, {
+          weekStart: '2026-12-07',
+          weekRangeLabel: '7–13 Dec',
+          settings,
+          recipes: SEED_RECIPES,
+          metricsByRecipeId: metricsMap,
+          existingPlan: null,
+          onUpdateSettings: async () => {},
+          onSavePlan: async () => {},
+          onClose: () => {},
+        })
+      );
+
+      expect(html).toContain(`min="${MIN_WEEKLY_BUDGET_EUR}"`);
+      expect(html).toContain(`max="${MAX_WEEKLY_BUDGET_EUR}"`);
+      expect(html).toContain(`value="${savedBudget}"`);
+      expect(html).toContain(`€${savedBudget.toFixed(2)}`);
+    }
+  );
+
+  it('steps budget within shared €10–€1000 bounds without jumping into the old €30–€200 range', () => {
+    expect(MIN_WEEKLY_BUDGET_EUR).toBe(10);
+    expect(MAX_WEEKLY_BUDGET_EUR).toBe(1000);
+
+    expect(stepQuizBudget(10, -5)).toBe(10);
+    expect(stepQuizBudget(12.5, -5)).toBe(10);
+    expect(stepQuizBudget(25, -5)).toBe(20);
+    expect(stepQuizBudget(25, 5)).toBe(30);
+    expect(stepQuizBudget(250, -5)).toBe(245);
+    expect(stepQuizBudget(250, 5)).toBe(255);
+    expect(stepQuizBudget(998, 5)).toBe(1000);
+    expect(stepQuizBudget(1000, 5)).toBe(1000);
+  });
+
+  it('computes slider fill percentage across €10–€1000', () => {
+    expect(getQuizBudgetSliderPct(10)).toBe(0);
+    expect(getQuizBudgetSliderPct(1000)).toBe(100);
+    expect(getQuizBudgetSliderPct(25)).toBeGreaterThan(0);
+    expect(getQuizBudgetSliderPct(25)).toBeLessThan(5);
+    expect(getQuizBudgetSliderPct(250)).toBeGreaterThan(20);
+    expect(getQuizBudgetSliderPct(250)).toBeLessThan(30);
   });
 });
