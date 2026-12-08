@@ -412,7 +412,7 @@ export function RecipeDetail({
                   {metrics.unknownIngredientIds.length === 1 ? 'ingredient' : 'ingredients'}
                 </div>
                 <p className="text-umber">
-                  Allergens and cost are unknown for{' '}
+                  Allergens, nutrition, and cost are unknown for{' '}
                   {unresolvedIngredients.map((u) => `"${u.name}"`).join(', ')}. This recipe is held
                   out of auto-generated meal plans until matched or added to your local catalog.
                 </p>

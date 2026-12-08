@@ -16,6 +16,20 @@ export interface CatalogMatchCandidate {
 }
 
 /**
+ * Physical and Irish retail plausibility ceilings shared by ingredient creation and store price routes:
+ * - Pure dietary fat is ~900 kcal/100g (Atwater), so 1000 kcal/100g is a generous physical ceiling.
+ * - Individual macronutrients per 100g cannot exceed 100g.
+ * - Retail grocery pack ceilings prevent accidental unit/typo entries while covering bulk packs.
+ */
+export const INGREDIENT_BOUNDS = {
+  maxKcalPer100: 1000,
+  maxMacroGPer100: 100,
+  maxGramsPerPiece: 10000,
+  maxStorePriceEur: 500,
+  maxPackSize: 100000,
+} as const;
+
+/**
  * Convert an ingredient name into a safe lowercase kebab-case catalog ID slug.
  */
 export function slugifyIngredientId(name: string): string {

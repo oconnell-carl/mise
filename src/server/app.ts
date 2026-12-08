@@ -29,7 +29,10 @@ import {
   calculateRecipeMetrics,
   priceKey,
 } from '../shared/calculations.js';
-import { slugifyIngredientId } from '../shared/ingredientResolution.js';
+import {
+  INGREDIENT_BOUNDS,
+  slugifyIngredientId,
+} from '../shared/ingredientResolution.js';
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
 import { round2 } from '../shared/units.js';
 import { MiseDb } from './db.js';
@@ -620,6 +623,26 @@ export function createApp(db: MiseDb) {
       : candidates[Math.floor(Math.random() * candidates.length)];
 
     if (!chosen) {
+      if (recipeId) {
+        const requested = recipes.find((r) => r.id === recipeId);
+        if (requested) {
+          const reqMetrics = calculateRecipeMetrics(
+            requested,
+            settings.servings,
+            settings.selectedStoreId,
+            catalogMap,
+            priceMap
+          );
+          if (reqMetrics.unknownIngredientIds.length > 0) {
+            res.status(422).json({
+              error: `"${requested.title}" has unresolved ingredient(s) (${reqMetrics.unknownIngredientIds.join(', ')}). Match or create them in your catalog before adding to a week.`,
+              recipeId: requested.id,
+              unknownIngredientIds: reqMetrics.unknownIngredientIds,
+            });
+            return;
+          }
+        }
+      }
       res.status(422).json({
         error: 'Selected swap recipe exceeds budget cap or violates dietary/allergen filters.',
       });
@@ -677,11 +700,7 @@ export function createApp(db: MiseDb) {
     res.json({ ok: true, itemKey, checked });
   });
 
-  // Local ingredient catalog read & creation
-  app.get('/api/ingredients', (_req, res) => {
-    res.json({ ingredients: db.getIngredients() });
-  });
-
+  // Local ingredient catalog creation
   app.post('/api/ingredients', (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const rawName = typeof body.name === 'string' ? body.name.trim() : '';
@@ -727,12 +746,18 @@ export function createApp(db: MiseDb) {
 
     let gramsPerPiece = 100;
     if (body.gramsPerPiece !== undefined) {
-      const n = Number(body.gramsPerPiece);
-      if (!Number.isFinite(n) || n <= 0 || n > 10000) {
-        res.status(400).json({ error: 'gramsPerPiece must be a finite number between 0 and 10000.' });
+      if (
+        typeof body.gramsPerPiece !== 'number' ||
+        !Number.isFinite(body.gramsPerPiece) ||
+        body.gramsPerPiece <= 0 ||
+        body.gramsPerPiece > INGREDIENT_BOUNDS.maxGramsPerPiece
+      ) {
+        res.status(400).json({
+          error: `gramsPerPiece must be greater than 0 and at most ${INGREDIENT_BOUNDS.maxGramsPerPiece}.`,
+        });
         return;
       }
-      gramsPerPiece = Math.round(n * 100) / 100;
+      gramsPerPiece = Math.round(body.gramsPerPiece * 100) / 100;
     }
 
     let nutritionPer100: NutritionProfile = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0 };
@@ -743,15 +768,14 @@ export function createApp(db: MiseDb) {
       }
       const rawNutr = body.nutritionPer100 as Record<string, unknown>;
       const parseNutr = (val: unknown, max: number): number | null => {
-        const n = Number(val);
-        if (!Number.isFinite(n) || n < 0 || n > max) return null;
-        return Math.round(n * 10) / 10;
+        if (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > max) return null;
+        return Math.round(val * 10) / 10;
       };
-      const kcal = parseNutr(rawNutr.kcal, 1000);
-      const proteinG = parseNutr(rawNutr.proteinG, 100);
-      const carbsG = parseNutr(rawNutr.carbsG, 100);
-      const fatG = parseNutr(rawNutr.fatG, 100);
-      const fiberG = parseNutr(rawNutr.fiberG, 100);
+      const kcal = parseNutr(rawNutr.kcal, INGREDIENT_BOUNDS.maxKcalPer100);
+      const proteinG = parseNutr(rawNutr.proteinG, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const carbsG = parseNutr(rawNutr.carbsG, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const fatG = parseNutr(rawNutr.fatG, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const fiberG = parseNutr(rawNutr.fiberG, INGREDIENT_BOUNDS.maxMacroGPer100);
       if (kcal === null || proteinG === null || carbsG === null || fatG === null || fiberG === null) {
         res.status(400).json({ error: 'nutritionPer100 fields must be finite non-negative numbers within valid per-100g bounds.' });
         return;
@@ -791,16 +815,30 @@ export function createApp(db: MiseDb) {
         res.status(400).json({ error: 'initialPrice.storeId must be a valid Irish store.' });
         return;
       }
-      const priceEur = Number(rawPrice.priceEur);
-      const packSize = Number(rawPrice.packSize);
-      if (!Number.isFinite(priceEur) || priceEur < 0 || priceEur > 500) {
-        res.status(400).json({ error: 'initialPrice.priceEur must be between 0 and 500.' });
+      if (
+        typeof rawPrice.priceEur !== 'number' ||
+        !Number.isFinite(rawPrice.priceEur) ||
+        rawPrice.priceEur < 0 ||
+        rawPrice.priceEur > INGREDIENT_BOUNDS.maxStorePriceEur
+      ) {
+        res.status(400).json({
+          error: `initialPrice.priceEur must be a number between 0 and ${INGREDIENT_BOUNDS.maxStorePriceEur}.`,
+        });
         return;
       }
-      if (!Number.isFinite(packSize) || packSize <= 0 || packSize > 100000) {
-        res.status(400).json({ error: 'initialPrice.packSize must be > 0 and <= 100000.' });
+      if (
+        typeof rawPrice.packSize !== 'number' ||
+        !Number.isFinite(rawPrice.packSize) ||
+        rawPrice.packSize <= 0 ||
+        rawPrice.packSize > INGREDIENT_BOUNDS.maxPackSize
+      ) {
+        res.status(400).json({
+          error: `initialPrice.packSize must be greater than 0 and at most ${INGREDIENT_BOUNDS.maxPackSize}.`,
+        });
         return;
       }
+      const priceEur = rawPrice.priceEur;
+      const packSize = rawPrice.packSize;
       const packUnit =
         rawPrice.packUnit !== undefined
           ? typeof rawPrice.packUnit === 'string' && validBaseUnitSet.has(rawPrice.packUnit)
@@ -872,8 +910,17 @@ export function createApp(db: MiseDb) {
     }
     const priceEur = Number(req.body?.priceEur);
     const packSize = Number(req.body?.packSize);
-    if (!Number.isFinite(priceEur) || priceEur < 0 || !Number.isFinite(packSize) || packSize <= 0) {
-      res.status(400).json({ error: 'Valid priceEur (>= 0) and packSize (> 0) are required.' });
+    if (
+      !Number.isFinite(priceEur) ||
+      priceEur < 0 ||
+      priceEur > INGREDIENT_BOUNDS.maxStorePriceEur ||
+      !Number.isFinite(packSize) ||
+      packSize <= 0 ||
+      packSize > INGREDIENT_BOUNDS.maxPackSize
+    ) {
+      res.status(400).json({
+        error: `Valid priceEur (0–${INGREDIENT_BOUNDS.maxStorePriceEur}) and packSize (> 0 and <= ${INGREDIENT_BOUNDS.maxPackSize}) are required.`,
+      });
       return;
     }
     const existing = db.getStorePrices(storeId).find((p) => p.ingredientId === ingredientId);

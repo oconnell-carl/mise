@@ -23,6 +23,7 @@ import {
   type StoreProductCandidate,
 } from '../../shared/types.js';
 import {
+  INGREDIENT_BOUNDS,
   inferBaseUnitFromRecipeUnit,
   rankCatalogMatches,
 } from '../../shared/ingredientResolution.js';
@@ -109,6 +110,11 @@ export function ResolveIngredientSheet({
   const [selectedAllergens, setSelectedAllergens] = useState<Allergen[]>([]);
   const [priceEurText, setPriceEurText] = useState('');
   const [packSizeText, setPackSizeText] = useState('');
+  const [kcalText, setKcalText] = useState('');
+  const [proteinText, setProteinText] = useState('');
+  const [carbsText, setCarbsText] = useState('');
+  const [fatText, setFatText] = useState('');
+  const [fiberText, setFiberText] = useState('');
   const [linkedProduct, setLinkedProduct] = useState<StoreProductCandidate | null>(null);
   const [storeSearchResults, setStoreSearchResults] = useState<StoreProductCandidate[]>([]);
   const [searchingStore, setSearchingStore] = useState(false);
@@ -129,6 +135,11 @@ export function ResolveIngredientSheet({
     setSelectedAllergens([]);
     setPriceEurText('');
     setPackSizeText('');
+    setKcalText('');
+    setProteinText('');
+    setCarbsText('');
+    setFatText('');
+    setFiberText('');
     setLinkedProduct(null);
     setStoreSearchResults([]);
     setStoreSearchDone(false);
@@ -198,6 +209,13 @@ export function ResolveIngredientSheet({
     setBaseUnit(prod.packUnit);
     setPriceEurText(prod.priceEur.toFixed(2));
     setPackSizeText(String(prod.packSize));
+    if (prod.nutritionPer100) {
+      setKcalText(String(prod.nutritionPer100.kcal));
+      setProteinText(String(prod.nutritionPer100.proteinG));
+      setCarbsText(String(prod.nutritionPer100.carbsG));
+      setFatText(String(prod.nutritionPer100.fatG));
+      setFiberText(String(prod.nutritionPer100.fiberG));
+    }
     setStoreSearchResults([]);
     setStoreSearchDone(false);
   };
@@ -215,16 +233,34 @@ export function ResolveIngredientSheet({
     }
 
     let initialPrice: CreateIngredientPayload['initialPrice'];
-    const hasPriceInput = priceEurText.trim() !== '' || packSizeText.trim() !== '';
+    const trimmedPrice = priceEurText.trim();
+    const trimmedPack = packSizeText.trim();
+    const hasPriceInput = trimmedPrice !== '' || trimmedPack !== '';
     if (hasPriceInput) {
-      const parsedPrice = Number(priceEurText);
-      const parsedPack = Number(packSizeText);
-      if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || parsedPrice > 500) {
-        setError('Enter a valid pack price (€0.00 – €500.00), or leave both price fields blank.');
+      if (trimmedPrice === '' || trimmedPack === '') {
+        setError('Enter both pack price and pack size, or leave both blank.');
         return;
       }
-      if (!Number.isFinite(parsedPack) || parsedPack <= 0 || parsedPack > 100000) {
-        setError('Enter a valid pack size (> 0), or leave both price fields blank.');
+      const parsedPrice = Number(trimmedPrice);
+      const parsedPack = Number(trimmedPack);
+      if (
+        !Number.isFinite(parsedPrice) ||
+        parsedPrice < 0 ||
+        parsedPrice > INGREDIENT_BOUNDS.maxStorePriceEur
+      ) {
+        setError(
+          `Enter a valid pack price (€0.00 – €${INGREDIENT_BOUNDS.maxStorePriceEur}), or leave both price fields blank.`
+        );
+        return;
+      }
+      if (
+        !Number.isFinite(parsedPack) ||
+        parsedPack <= 0 ||
+        parsedPack > INGREDIENT_BOUNDS.maxPackSize
+      ) {
+        setError(
+          `Enter a valid pack size (> 0 and ≤ ${INGREDIENT_BOUNDS.maxPackSize}), or leave both price fields blank.`
+        );
         return;
       }
       const sameProduct =
@@ -247,7 +283,30 @@ export function ResolveIngredientSheet({
       };
     }
 
-    const nutritionPer100: NutritionProfile | undefined = linkedProduct?.nutritionPer100;
+    let nutritionPer100: NutritionProfile | undefined;
+    const nutrInputs = [kcalText, proteinText, carbsText, fatText, fiberText].map((s) => s.trim());
+    if (nutrInputs.some((s) => s !== '')) {
+      const parseOptionalField = (raw: string, max: number): number | null => {
+        if (raw === '') return 0;
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n < 0 || n > max) return null;
+        return Math.round(n * 10) / 10;
+      };
+      const kcal = parseOptionalField(nutrInputs[0]!, INGREDIENT_BOUNDS.maxKcalPer100);
+      const proteinG = parseOptionalField(nutrInputs[1]!, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const carbsG = parseOptionalField(nutrInputs[2]!, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const fatG = parseOptionalField(nutrInputs[3]!, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const fiberG = parseOptionalField(nutrInputs[4]!, INGREDIENT_BOUNDS.maxMacroGPer100);
+      if (kcal === null || proteinG === null || carbsG === null || fatG === null || fiberG === null) {
+        setError(
+          `Nutrition per 100 must be valid numbers (0–${INGREDIENT_BOUNDS.maxKcalPer100} kcal, 0–${INGREDIENT_BOUNDS.maxMacroGPer100}g macros).`
+        );
+        return;
+      }
+      nutritionPer100 = { kcal: Math.round(kcal), proteinG, carbsG, fatG, fiberG };
+    } else if (linkedProduct?.nutritionPer100) {
+      nutritionPer100 = linkedProduct.nutritionPer100;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -588,7 +647,7 @@ export function ResolveIngredientSheet({
                     type="number"
                     step="0.01"
                     min={0}
-                    max={500}
+                    max={INGREDIENT_BOUNDS.maxStorePriceEur}
                     value={priceEurText}
                     onChange={(e) => {
                       setPriceEurText(e.target.value);
@@ -603,8 +662,8 @@ export function ResolveIngredientSheet({
                   <input
                     type="number"
                     step="any"
-                    min={0.1}
-                    max={100000}
+                    min={0}
+                    max={INGREDIENT_BOUNDS.maxPackSize}
                     value={packSizeText}
                     onChange={(e) => {
                       setPackSizeText(e.target.value);
@@ -616,6 +675,83 @@ export function ResolveIngredientSheet({
                 </label>
               </div>
             </div>
+
+            {/* Optional nutrition per 100g / 100ml */}
+            <details className="rounded-2xl border border-rule bg-ivory px-4 py-3">
+              <summary className="cursor-pointer select-none font-semibold text-ink">
+                Optional nutrition per 100{baseUnit === 'ml' ? 'ml' : 'g'}
+              </summary>
+              <p className="mt-1 text-[11px] text-umber">
+                Leave blank if unknown (defaults to 0 until linked to a store product in Profile).
+              </p>
+              <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                <label className="space-y-1">
+                  <span className="text-[11px] font-medium text-umber">kcal</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min={0}
+                    max={INGREDIENT_BOUNDS.maxKcalPer100}
+                    value={kcalText}
+                    onChange={(e) => setKcalText(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-rule bg-linen px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-medium text-umber">Protein (g)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min={0}
+                    max={INGREDIENT_BOUNDS.maxMacroGPer100}
+                    value={proteinText}
+                    onChange={(e) => setProteinText(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-rule bg-linen px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-medium text-umber">Carbs (g)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min={0}
+                    max={INGREDIENT_BOUNDS.maxMacroGPer100}
+                    value={carbsText}
+                    onChange={(e) => setCarbsText(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-rule bg-linen px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-medium text-umber">Fat (g)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min={0}
+                    max={INGREDIENT_BOUNDS.maxMacroGPer100}
+                    value={fatText}
+                    onChange={(e) => setFatText(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-rule bg-linen px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-medium text-umber">Fibre (g)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min={0}
+                    max={INGREDIENT_BOUNDS.maxMacroGPer100}
+                    value={fiberText}
+                    onChange={(e) => setFiberText(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-rule bg-linen px-2.5 py-1.5 text-xs tabular-nums text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                  />
+                </label>
+              </div>
+            </details>
 
             <div className="flex items-center justify-between gap-3 pt-1">
               <span className="text-[11px] text-ash">Saved locally in SQLite</span>
