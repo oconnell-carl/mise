@@ -19,6 +19,7 @@ import {
 import type { EligibleRecipe } from '../shared/planner.js';
 import { formatEur } from '../shared/units.js';
 import { api, type BootstrapPayload } from './api.js';
+import { safeExternalUrl } from './recipeDisplay.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
 import { ProfileTab } from './components/ProfileTab.js';
@@ -730,10 +731,11 @@ export function App() {
                   onClick={() => handleLinkStoreProduct(prod.sku)}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 hover:bg-ivory disabled:opacity-50"
                 >
-                  {prod.imageUrl && (
+                  {safeExternalUrl(prod.imageUrl) && (
                     <img
-                      src={prod.imageUrl}
+                      src={safeExternalUrl(prod.imageUrl)!}
                       alt=""
+                      referrerPolicy="no-referrer"
                       className="h-10 w-10 shrink-0 rounded-lg border border-rule bg-white object-contain p-0.5"
                     />
                   )}

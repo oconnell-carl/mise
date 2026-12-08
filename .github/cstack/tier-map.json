@@ -26,5 +26,9 @@
     ],
     "D": []
   },
-  "claims": []
+  "claims": [
+    "src/shared/calculations.ts",
+    "src/shared/planner.ts",
+    "src/shared/weeklyQuiz.ts"
+  ]
 }
