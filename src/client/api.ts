@@ -1,8 +1,12 @@
 import type {
+  Aisle,
+  Allergen,
+  BaseUnit,
   HouseholdSettings,
   IngredientCatalogItem,
   MealPlan,
   MealPlanDay,
+  NutritionProfile,
   NutritionTargets,
   Recipe,
   RecipeMetrics,
@@ -50,6 +54,29 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
 export type SettingsPatch = Partial<Omit<HouseholdSettings, 'nutritionTargets'>> & {
   nutritionTargets?: NutritionTargets | null;
 };
+
+export interface CreateIngredientPayload {
+  id?: string;
+  name: string;
+  aisle: Aisle;
+  baseUnit: BaseUnit;
+  gramsPerPiece?: number;
+  nutritionPer100?: NutritionProfile;
+  allergens: Allergen[];
+  initialPrice?: {
+    storeId: StoreId;
+    priceEur: number;
+    packSize: number;
+    packUnit?: BaseUnit;
+    productName?: string;
+    brand?: string;
+    sku?: string;
+    imageUrl?: string;
+    pricePerUnit?: string;
+    productUrl?: string;
+    source?: 'live' | 'local';
+  };
+}
 
 export const api = {
   bootstrap: () => jsonFetch<BootstrapPayload>('/api/bootstrap'),
@@ -112,6 +139,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ itemKey, checked }),
     }),
+  createIngredient: (payload: CreateIngredientPayload) =>
+    jsonFetch<{ ingredient: IngredientCatalogItem; storePrice: StorePrice | null }>(
+      '/api/ingredients',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
   updateStorePrice: (
     storeId: StoreId,
     ingredientId: string,

@@ -23,6 +23,8 @@ export const AISLE_ORDER: Aisle[] = [
 
 export type BaseUnit = 'g' | 'ml' | 'pcs';
 
+export const ALL_BASE_UNITS: BaseUnit[] = ['g', 'ml', 'pcs'];
+
 export type Unit =
   | 'g'
   | 'kg'
@@ -211,6 +213,7 @@ export interface RecipeMetrics {
   nutritionPerServing: NutritionProfile;
   allergens: Allergen[];
   missingPriceIngredientIds: string[];
+  unknownIngredientIds: string[];
 }
 
 export interface NutritionTargets {

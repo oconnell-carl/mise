@@ -85,6 +85,7 @@ export function WeeklyQuizFlow({
       const recipe = recipesById.get(d.recipeId);
       const metrics = metricsByRecipeId[d.recipeId];
       if (!recipe || !metrics) return false;
+      if (metrics.unknownIngredientIds.length > 0) return false;
       if (metrics.allergens.some((a) => blocked.has(a))) return false;
       if (requiredDiets.length > 0) {
         const tags = new Set(recipe.dietaryTags);

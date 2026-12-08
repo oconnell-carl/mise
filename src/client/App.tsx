@@ -17,8 +17,9 @@ import {
   type StoreProductCandidate,
 } from '../shared/types.js';
 import type { EligibleRecipe } from '../shared/planner.js';
+import { replaceUnknownIngredientInRecipe } from '../shared/ingredientResolution.js';
 import { formatEur } from '../shared/units.js';
-import { api, type BootstrapPayload } from './api.js';
+import { api, type BootstrapPayload, type CreateIngredientPayload } from './api.js';
 import { safeExternalUrl } from './recipeDisplay.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
@@ -332,6 +333,40 @@ export function App() {
     await loadAll(selectedWeek);
   };
 
+  const handleResolveMatch = async (
+    recipe: Recipe,
+    targetIngredientId: string,
+    matched: IngredientCatalogItem
+  ) => {
+    setError(null);
+    const updatedIngredients = replaceUnknownIngredientInRecipe(
+      recipe,
+      targetIngredientId,
+      matched
+    );
+    await api.updateRecipe(recipe.id, { ingredients: updatedIngredients });
+    await loadAll(selectedWeek);
+    setNotice(`Linked ingredient to "${matched.name}" in "${recipe.title}".`);
+  };
+
+  const handleResolveCreate = async (
+    recipe: Recipe,
+    targetIngredientId: string,
+    payload: CreateIngredientPayload
+  ) => {
+    setError(null);
+    const { ingredient } = await api.createIngredient(payload);
+    const updatedIngredients = replaceUnknownIngredientInRecipe(
+      recipe,
+      targetIngredientId,
+      ingredient,
+      { updateDisplayName: true }
+    );
+    await api.updateRecipe(recipe.id, { ingredients: updatedIngredients });
+    await loadAll(selectedWeek);
+    setNotice(`Added "${ingredient.name}" to your local catalog and updated "${recipe.title}".`);
+  };
+
   const handleCompleteOnboarding = async (nextSettings: HouseholdSettings) => {
     if (!data) return;
     const week = selectedWeek || data.currentWeek;
@@ -504,6 +539,7 @@ export function App() {
             defaultServings={data.settings.servings}
             storeId={data.settings.selectedStoreId}
             storeName={selectedStore?.name ?? data.settings.selectedStoreId}
+            supportsLiveStoreSearch={Boolean(selectedStore?.supportsLiveFetch)}
             ingredientsCatalog={data.ingredients}
             prices={data.prices}
             onBack={() => setSelectedRecipeId(null)}
@@ -516,6 +552,8 @@ export function App() {
               await loadAll(selectedWeek);
             }}
             onAddToWeek={handleOpenAddToWeek}
+            onResolveMatch={handleResolveMatch}
+            onResolveCreate={handleResolveCreate}
           />
         ) : (
           <>

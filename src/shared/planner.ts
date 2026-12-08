@@ -53,6 +53,9 @@ export function filterEligibleRecipes(
       priceMap
     );
 
+    // Must never include recipes with unresolved unknown ingredients (cost & allergens are unknown)
+    if (metrics.unknownIngredientIds.length > 0) continue;
+
     // Must never include a blocked allergen
     if (metrics.allergens.some((a) => blocked.has(a))) continue;
 
@@ -235,7 +238,7 @@ export function generateWeeklyPlan(
     if (!match) {
       return {
         ok: false,
-        reason: `Locked meal on day ${d.dayIndex + 1} violates current allergen, dietary, or appliance filters.`,
+        reason: `Locked meal on day ${d.dayIndex + 1} has unresolved ingredients or violates current allergen, dietary, or appliance filters.`,
         eligibleCount: eligible.length,
       };
     }

@@ -42,35 +42,39 @@ export function calculateRecipeMetrics(
     fiberG: 0,
   };
   const allergenSet = new Set<Allergen>();
-  const missingPriceIngredientIds: string[] = [];
+  const missingPriceIngredientIdSet = new Set<string>();
+  const unknownIngredientIdSet = new Set<string>();
 
   for (const ing of recipe.ingredients) {
     const scaledQty = scaleQuantity(ing.quantity, recipe.servings, safeServings);
     const catalogItem = catalogMap.get(ing.ingredientId);
-    const base = toBaseQuantity(scaledQty, ing.unit, catalogItem);
 
+    if (!catalogItem) {
+      unknownIngredientIdSet.add(ing.ingredientId);
+      continue;
+    }
+
+    const base = toBaseQuantity(scaledQty, ing.unit, catalogItem);
     const price = priceMap.get(priceKey(storeId, ing.ingredientId));
 
-    if (catalogItem) {
-      for (const a of catalogItem.allergens) {
-        allergenSet.add(a);
-      }
-      const gramsEq = toGramsEquivalent(base.amount, base.unit, catalogItem.gramsPerPiece);
-      const factor = gramsEq / 100;
-      const nutr = price?.nutritionPer100 ?? catalogItem.nutritionPer100;
-      nutritionTotal.kcal += nutr.kcal * factor;
-      nutritionTotal.proteinG += nutr.proteinG * factor;
-      nutritionTotal.carbsG += nutr.carbsG * factor;
-      nutritionTotal.fatG += nutr.fatG * factor;
-      nutritionTotal.fiberG += nutr.fiberG * factor;
+    for (const a of catalogItem.allergens) {
+      allergenSet.add(a);
     }
+    const gramsEq = toGramsEquivalent(base.amount, base.unit, catalogItem.gramsPerPiece);
+    const factor = gramsEq / 100;
+    const nutr = price?.nutritionPer100 ?? catalogItem.nutritionPer100;
+    nutritionTotal.kcal += nutr.kcal * factor;
+    nutritionTotal.proteinG += nutr.proteinG * factor;
+    nutritionTotal.carbsG += nutr.carbsG * factor;
+    nutritionTotal.fatG += nutr.fatG * factor;
+    nutritionTotal.fiberG += nutr.fiberG * factor;
 
     if (price && price.packSize > 0) {
       // Proportional ingredient cost for the meal
       const unitCost = price.priceEur / price.packSize;
       totalCostEur += base.amount * unitCost;
     } else {
-      missingPriceIngredientIds.push(ing.ingredientId);
+      missingPriceIngredientIdSet.add(ing.ingredientId);
     }
   }
 
@@ -95,7 +99,8 @@ export function calculateRecipeMetrics(
     },
     nutritionPerServing,
     allergens: Array.from(allergenSet).sort(),
-    missingPriceIngredientIds,
+    missingPriceIngredientIds: Array.from(missingPriceIngredientIdSet),
+    unknownIngredientIds: Array.from(unknownIngredientIdSet),
   };
 }
 

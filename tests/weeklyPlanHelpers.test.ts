@@ -57,6 +57,7 @@ describe('WeeklyPlanView date and pill helpers', () => {
       nutritionPerServing: { kcal: 500, proteinG: 35, carbsG: 45, fatG: 15, fiberG: 5 },
       allergens: [],
       missingPriceIngredientIds: [],
+      unknownIngredientIds: [],
     };
     expect(deriveRecipePills(baseRecipe, baseMetrics)).toEqual(['Quick prep', 'High protein']);
 

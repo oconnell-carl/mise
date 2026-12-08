@@ -144,4 +144,108 @@ describe('generateWeeklyPlan', () => {
       }
     }
   });
+
+  it('excludes recipes with unresolved unknown ingredient IDs from plans and swaps until resolved', () => {
+    const unknownRecipe = {
+      ...recipes[0]!,
+      id: 'hand-crafted-mystery',
+      title: 'Hand-crafted Mystery Satay',
+      dietaryTags: [],
+      appliances: ['hob' as const],
+      ingredients: [
+        {
+          id: 'ing-1',
+          ingredientId: 'mystery-satay-sauce',
+          name: 'Mystery satay sauce',
+          quantity: 120,
+          unit: 'g' as const,
+          orderIndex: 0,
+        },
+      ],
+      steps: [],
+    };
+
+    // Excluded even when blockedAllergens is configured AND when blockedAllergens is empty (€0 cost guard)
+    for (const blockedAllergens of [['peanuts' as const], []]) {
+      const settings: HouseholdSettings = {
+        ...baseSettings,
+        weeklyBudgetEur: 120,
+        blockedAllergens,
+      };
+      const eligible = filterEligibleRecipes(
+        [unknownRecipe, ...recipes],
+        settings,
+        catalogMap,
+        priceMap
+      );
+      expect(eligible.some((e) => e.recipe.id === unknownRecipe.id)).toBe(false);
+
+      const gen = generateWeeklyPlan(
+        [unknownRecipe],
+        settings,
+        catalogMap,
+        priceMap,
+        [],
+        42
+      );
+      expect(gen.ok).toBe(false);
+    }
+
+    // Locked day referencing an unresolved recipe is rejected
+    const lockedGen = generateWeeklyPlan(
+      [unknownRecipe, ...recipes],
+      { ...baseSettings, weeklyBudgetEur: 120, blockedAllergens: ['peanuts'] },
+      catalogMap,
+      priceMap,
+      [{ dayIndex: 0, recipeId: unknownRecipe.id, servings: 4, locked: true }],
+      42
+    );
+    expect(lockedGen.ok).toBe(false);
+
+    // Swap candidates exclude unresolved recipes
+    const validPlan = generateWeeklyPlan(recipes, baseSettings, catalogMap, priceMap, [], 12);
+    expect(validPlan.ok).toBe(true);
+    if (validPlan.ok) {
+      const swaps = findSwapCandidates(
+        validPlan.days,
+        0,
+        [unknownRecipe, ...recipes],
+        baseSettings,
+        catalogMap,
+        priceMap
+      );
+      expect(swaps.some((s) => s.recipe.id === unknownRecipe.id)).toBe(false);
+    }
+
+    // Once added to catalogMap with peanuts allergen, blockedAllergens=['peanuts'] still excludes it,
+    // while empty blockedAllergens admits it as a normal recipe.
+    const resolvedCatalog = new Map(catalogMap);
+    resolvedCatalog.set('mystery-satay-sauce', {
+      id: 'mystery-satay-sauce',
+      name: 'Satay sauce',
+      aisle: 'Spices & Oils',
+      baseUnit: 'g',
+      gramsPerPiece: 100,
+      nutritionPer100: { kcal: 210, proteinG: 7, carbsG: 14, fatG: 14, fiberG: 2 },
+      allergens: ['peanuts', 'soy'],
+    });
+
+    expect(
+      filterEligibleRecipes(
+        [unknownRecipe],
+        { ...baseSettings, blockedAllergens: ['peanuts'] },
+        resolvedCatalog,
+        priceMap
+      )
+    ).toHaveLength(0);
+
+    expect(
+      filterEligibleRecipes(
+        [unknownRecipe],
+        { ...baseSettings, blockedAllergens: [] },
+        resolvedCatalog,
+        priceMap
+      )
+    ).toHaveLength(1);
+  });
 });
