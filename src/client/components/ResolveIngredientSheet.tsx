@@ -286,17 +286,20 @@ export function ResolveIngredientSheet({
     let nutritionPer100: NutritionProfile | undefined;
     const nutrInputs = [kcalText, proteinText, carbsText, fatText, fiberText].map((s) => s.trim());
     if (nutrInputs.some((s) => s !== '')) {
-      const parseOptionalField = (raw: string, max: number): number | null => {
-        if (raw === '') return 0;
+      if (nutrInputs.some((s) => s === '')) {
+        setError('Enter all 5 nutrition fields (kcal, protein, carbs, fat, fibre), or leave them all blank.');
+        return;
+      }
+      const parseNutrField = (raw: string, max: number): number | null => {
         const n = Number(raw);
         if (!Number.isFinite(n) || n < 0 || n > max) return null;
         return Math.round(n * 10) / 10;
       };
-      const kcal = parseOptionalField(nutrInputs[0]!, INGREDIENT_BOUNDS.maxKcalPer100);
-      const proteinG = parseOptionalField(nutrInputs[1]!, INGREDIENT_BOUNDS.maxMacroGPer100);
-      const carbsG = parseOptionalField(nutrInputs[2]!, INGREDIENT_BOUNDS.maxMacroGPer100);
-      const fatG = parseOptionalField(nutrInputs[3]!, INGREDIENT_BOUNDS.maxMacroGPer100);
-      const fiberG = parseOptionalField(nutrInputs[4]!, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const kcal = parseNutrField(nutrInputs[0]!, INGREDIENT_BOUNDS.maxKcalPer100);
+      const proteinG = parseNutrField(nutrInputs[1]!, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const carbsG = parseNutrField(nutrInputs[2]!, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const fatG = parseNutrField(nutrInputs[3]!, INGREDIENT_BOUNDS.maxMacroGPer100);
+      const fiberG = parseNutrField(nutrInputs[4]!, INGREDIENT_BOUNDS.maxMacroGPer100);
       if (kcal === null || proteinG === null || carbsG === null || fatG === null || fiberG === null) {
         setError(
           `Nutrition per 100 must be valid numbers (0–${INGREDIENT_BOUNDS.maxKcalPer100} kcal, 0–${INGREDIENT_BOUNDS.maxMacroGPer100}g macros).`
@@ -662,7 +665,6 @@ export function ResolveIngredientSheet({
                   <input
                     type="number"
                     step="any"
-                    min={0}
                     max={INGREDIENT_BOUNDS.maxPackSize}
                     value={packSizeText}
                     onChange={(e) => {

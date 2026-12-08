@@ -570,7 +570,7 @@ describe('mise API integration', () => {
     });
     expect(mismatchUnitRes.status).toBe(400);
 
-    // 5. Create new local catalog ingredient with allergens + optional store price (and unsafe URL stripped)
+    // 5. Create new local catalog ingredient with allergens, nutrition & optional store price (and unsafe URL stripped)
     const createIngRes = await fetch(`${baseUrl}/api/ingredients`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -580,6 +580,7 @@ describe('mise API integration', () => {
         aisle: 'Spices & Oils',
         baseUnit: 'g',
         allergens: ['peanuts', 'soy'],
+        nutritionPer100: { kcal: 240, proteinG: 10, carbsG: 16, fatG: 14, fiberG: 4 },
         initialPrice: {
           storeId: 'tesco-ie',
           priceEur: 2.5,
@@ -654,12 +655,28 @@ describe('mise API integration', () => {
 
     const afterRecipesRes = await fetch(`${baseUrl}/api/recipes`);
     const afterRecipes = (await afterRecipesRes.json()) as {
-      metricsByRecipeId: Record<string, { unknownIngredientIds: string[]; allergens: string[]; totalCostEur: number }>;
+      metricsByRecipeId: Record<
+        string,
+        {
+          unknownIngredientIds: string[];
+          allergens: string[];
+          totalCostEur: number;
+          nutritionPerServing: { kcal: number; proteinG: number; carbsG: number; fatG: number; fiberG: number };
+        }
+      >;
     };
     const resolvedMetrics = afterRecipes.metricsByRecipeId[createdRecipe.id]!;
     expect(resolvedMetrics.unknownIngredientIds).toEqual([]);
     expect(resolvedMetrics.allergens).toEqual(['peanuts', 'soy']);
     expect(resolvedMetrics.totalCostEur).toBeCloseTo(1.25, 2);
+    // 100g across 2 servings -> 120 kcal, 5g P, 8g C, 7g F, 2g fiber per serving
+    expect(resolvedMetrics.nutritionPerServing).toEqual({
+      kcal: 120,
+      proteinG: 5,
+      carbsG: 8,
+      fatG: 7,
+      fiberG: 2,
+    });
 
     // Now PUT /api/plans/:weekStart rejects it specifically for the blocked peanut allergen
     const peanutRejectRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
