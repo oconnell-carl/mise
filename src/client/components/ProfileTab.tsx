@@ -26,6 +26,7 @@ import {
   type StorePrice,
 } from '../../shared/types.js';
 import { formatEur } from '../../shared/units.js';
+import { safeExternalUrl } from '../recipeDisplay.js';
 import {
   CurvedHeader,
   InkButton,
@@ -417,10 +418,11 @@ export function ProfileTab({
                   <tr key={ing.id} className="hover:bg-linen/60">
                     <td className="px-3.5 py-2.5">
                       <div className="flex items-center gap-2.5">
-                        {p?.imageUrl && (
+                        {safeExternalUrl(p?.imageUrl) && (
                           <img
-                            src={p.imageUrl}
+                            src={safeExternalUrl(p?.imageUrl)!}
                             alt=""
+                            referrerPolicy="no-referrer"
                             className="h-9 w-9 shrink-0 rounded-lg border border-rule bg-white object-contain p-0.5"
                             loading="lazy"
                           />

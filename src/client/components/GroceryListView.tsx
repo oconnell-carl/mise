@@ -50,6 +50,7 @@ import {
   openPrintableHtml,
 } from '../download.js';
 import { CurvedHeader, InkButton } from './ui/index.js';
+import { safeExternalUrl } from '../recipeDisplay.js';
 
 const AISLE_ICONS: Record<Aisle, typeof Carrot> = {
   Produce: Carrot,
@@ -509,10 +510,11 @@ export function GroceryListView({
                               </span>
 
                               {/* Optional Crisp Product Thumbnail */}
-                              {item.imageUrl && (
+                              {safeExternalUrl(item.imageUrl) && (
                                 <img
-                                  src={item.imageUrl}
+                                  src={safeExternalUrl(item.imageUrl)!}
                                   alt=""
+                                  referrerPolicy="no-referrer"
                                   className={`h-9 w-9 shrink-0 rounded-lg border border-rule bg-white object-contain p-0.5 transition-opacity duration-150 ${
                                     item.checked ? 'opacity-45 grayscale' : ''
                                   }`}

@@ -8,6 +8,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import type { Recipe } from '../../shared/types.js';
+import { safeExternalUrl } from '../recipeDisplay.js';
 
 interface RecipeThumbnailProps {
   recipe: Pick<Recipe, 'id' | 'title' | 'imageUrl' | 'dietaryTags'>;
@@ -53,11 +54,13 @@ export function RecipeThumbnail({
     setFailed(false);
   }, [recipe.imageUrl]);
 
-  if (recipe.imageUrl && !failed) {
+  const safeSrc = safeExternalUrl(recipe.imageUrl);
+
+  if (safeSrc && !failed) {
     return (
       <div className={`relative overflow-hidden border border-rule bg-stone ${className}`}>
         <img
-          src={recipe.imageUrl}
+          src={safeSrc}
           alt={recipe.title}
           loading="lazy"
           referrerPolicy="no-referrer"
