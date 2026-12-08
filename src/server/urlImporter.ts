@@ -381,7 +381,7 @@ const INGREDIENT_STOP_WORDS = new Set([
   'range', 'organic', 'large', 'medium', 'small', 'lean', 'baby', 'soft',
   'smooth', 'extra', 'virgin', 'light', 'full', 'clear', 'brown', 'white',
   'green', 'mixed', 'mature', 'boneless', 'firm', 'flat', 'split', 'double',
-  'concentrated', 'sweet', 'style', 'natural', 'whole', 'raw', 'cooked',
+  'concentrated', 'style', 'natural', 'whole', 'raw', 'cooked',
   'plain', 'fine', 'finely', 'coarse', 'fat', 'root', 'garden', 'toasted',
   // Packaging / form nouns that do not change ingredient identity
   'fillet', 'fillets', 'bulb', 'bulbs', 'clove', 'cloves', 'leaf', 'leaves',
