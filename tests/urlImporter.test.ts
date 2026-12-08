@@ -102,6 +102,49 @@ describe('urlImporter SSRF & parsing', () => {
     expect(matchCatalogIngredient('tomato ketchup', SEED_INGREDIENTS)?.id).toBe('ketchup');
   });
 
+  it('matches singular and plural sweet potato without colliding with regular potatoes', () => {
+    expect(matchCatalogIngredient('sweet potato', SEED_INGREDIENTS)?.id).toBe('sweet-potato');
+    expect(matchCatalogIngredient('sweet potatoes', SEED_INGREDIENTS)?.id).toBe('sweet-potato');
+    expect(matchCatalogIngredient('diced sweet potato', SEED_INGREDIENTS)?.id).toBe('sweet-potato');
+    expect(matchCatalogIngredient('potato', SEED_INGREDIENTS)?.id).toBe('potatoes');
+    expect(matchCatalogIngredient('potatoes', SEED_INGREDIENTS)?.id).toBe('potatoes');
+    expect(matchCatalogIngredient('rooster potatoes', SEED_INGREDIENTS)?.id).toBe('potatoes');
+  });
+
+  it('preserves stop-word-prefixed and sweet-prefixed catalog matches', () => {
+    expect(matchCatalogIngredient('orange', SEED_INGREDIENTS)?.id).toBe('orange');
+    expect(matchCatalogIngredient('sweet orange', SEED_INGREDIENTS)?.id).toBe('orange');
+    expect(matchCatalogIngredient('sweet oranges', SEED_INGREDIENTS)?.id).toBe('orange');
+    expect(matchCatalogIngredient('basil', SEED_INGREDIENTS)?.id).toBe('basil');
+    expect(matchCatalogIngredient('fresh basil', SEED_INGREDIENTS)?.id).toBe('basil');
+    expect(matchCatalogIngredient('fresh sweet basil', SEED_INGREDIENTS)?.id).toBe('basil');
+    expect(matchCatalogIngredient('sweet onion', SEED_INGREDIENTS)?.id).toBe('onion');
+    expect(matchCatalogIngredient('sweet bell pepper', SEED_INGREDIENTS)?.id).toBe('bell-pepper');
+  });
+
+  it('imports sweet potato and regular potatoes distinctly without dropping or duplicating', () => {
+    const html = `
+      <html><head>
+        <script type="application/ld+json">
+        {
+          "@type": "Recipe",
+          "name": "Roasted Potatoes & Sweet Potato",
+          "recipeYield": "4 servings",
+          "recipeIngredient": ["1 sweet potato, cubed", "500g potatoes, halved"],
+          "recipeInstructions": ["Roast sweet potato and potatoes for 30 minutes."]
+        }
+        </script>
+      </head></html>
+    `;
+    const { recipe, newCatalogItems } = parseRecipeFromHtml(
+      html,
+      'https://example.com/roast',
+      SEED_INGREDIENTS
+    );
+    expect(newCatalogItems).toHaveLength(0);
+    expect(recipe.ingredients.map((i) => i.ingredientId)).toEqual(['sweet-potato', 'potatoes']);
+  });
+
   it('infers common allergens for novel imported ingredients (F3 regression)', () => {
     expect(inferAllergensFromName('raw king prawns')).toContain('shellfish');
     expect(inferAllergensFromName('chopped walnuts')).toContain('nuts');

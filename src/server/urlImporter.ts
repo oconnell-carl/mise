@@ -402,7 +402,7 @@ function stemToken(w: string): string {
   return w;
 }
 
-function coreTokens(s: string, keepOil = false): Set<string> {
+function coreTokens(s: string, keepOil = false, keepSweet = false): Set<string> {
   const words = s
     .toLowerCase()
     .replace(/[^a-z\s]/g, ' ')
@@ -413,6 +413,10 @@ function coreTokens(s: string, keepOil = false): Set<string> {
   for (const raw of words) {
     if (raw === 'oil' && keepOil) {
       result.add('oil');
+      continue;
+    }
+    if (raw === 'sweet' && keepSweet) {
+      result.add('sweet');
       continue;
     }
     if (raw.length < 3 && !KEEP_SHORT_WORDS.has(raw)) continue;
@@ -429,6 +433,31 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
     if (!b.has(item)) return false;
   }
   return true;
+}
+
+function matchByCoreTokens(
+  lower: string,
+  catalog: IngredientCatalogItem[],
+  keepSweet: boolean
+): IngredientCatalogItem | null {
+  const queryHasOil = /\boil\b/.test(lower);
+  const queryTokens = coreTokens(lower, queryHasOil, keepSweet);
+  if (queryTokens.size === 0) return null;
+
+  for (const item of catalog) {
+    const itemNameLower = item.name.toLowerCase();
+    const itemKeepOil = /\boil\b/.test(itemNameLower) && !/\bin oil\b/.test(itemNameLower);
+    const nameTokens = coreTokens(itemNameLower, itemKeepOil, keepSweet);
+    if (setsEqual(queryTokens, nameTokens)) {
+      return item;
+    }
+    const idTokens = coreTokens(item.id.replace(/-/g, ' '), item.id.includes('oil'), keepSweet);
+    if (setsEqual(queryTokens, idTokens)) {
+      return item;
+    }
+  }
+
+  return null;
 }
 
 export function matchCatalogIngredient(
@@ -449,24 +478,15 @@ export function matchCatalogIngredient(
   // Requires EVERY core token on both sides to match so single shared words
   // (e.g. "beef stock" vs "beef mince", "black pepper" vs "bell pepper",
   // "plain flour" vs "flour tortilla wraps") never falsely cross-match.
-  const queryHasOil = /\boil\b/.test(lower);
-  const queryTokens = coreTokens(lower, queryHasOil);
-  if (queryTokens.size === 0) return null;
-
-  for (const item of catalog) {
-    const itemNameLower = item.name.toLowerCase();
-    const itemKeepOil = /\boil\b/.test(itemNameLower) && !/\bin oil\b/.test(itemNameLower);
-    const nameTokens = coreTokens(itemNameLower, itemKeepOil);
-    if (setsEqual(queryTokens, nameTokens)) {
-      return item;
-    }
-    const idTokens = coreTokens(item.id.replace(/-/g, ' '), item.id.includes('oil'));
-    if (setsEqual(queryTokens, idTokens)) {
-      return item;
-    }
+  // When "sweet" appears in the query, prefer a match that preserves "sweet"
+  // (e.g. "sweet potato" -> sweet-potato) before falling back to stop-word
+  // stripping for generic sweet-prefixed produce (e.g. "sweet onion" -> onion).
+  if (/\bsweet\b/.test(lower)) {
+    const sweetMatch = matchByCoreTokens(lower, catalog, true);
+    if (sweetMatch) return sweetMatch;
   }
 
-  return null;
+  return matchByCoreTokens(lower, catalog, false);
 }
 
 const ALLERGEN_PATTERNS: Array<{ allergen: Allergen; pattern: RegExp }> = [
