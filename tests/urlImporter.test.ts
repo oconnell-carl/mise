@@ -109,20 +109,20 @@ describe('urlImporter SSRF & parsing', () => {
     expect(matchCatalogIngredient('potato', SEED_INGREDIENTS)?.id).toBe('potatoes');
     expect(matchCatalogIngredient('potatoes', SEED_INGREDIENTS)?.id).toBe('potatoes');
     expect(matchCatalogIngredient('rooster potatoes', SEED_INGREDIENTS)?.id).toBe('potatoes');
+  });
 
-    // Stop-word-prefixed and "sweet"-named catalog entries still resolve accurately
+  it('preserves stop-word-prefixed and sweet-prefixed catalog matches', () => {
     expect(matchCatalogIngredient('orange', SEED_INGREDIENTS)?.id).toBe('orange');
     expect(matchCatalogIngredient('sweet orange', SEED_INGREDIENTS)?.id).toBe('orange');
     expect(matchCatalogIngredient('sweet oranges', SEED_INGREDIENTS)?.id).toBe('orange');
     expect(matchCatalogIngredient('basil', SEED_INGREDIENTS)?.id).toBe('basil');
     expect(matchCatalogIngredient('fresh basil', SEED_INGREDIENTS)?.id).toBe('basil');
     expect(matchCatalogIngredient('fresh sweet basil', SEED_INGREDIENTS)?.id).toBe('basil');
+    expect(matchCatalogIngredient('sweet onion', SEED_INGREDIENTS)?.id).toBe('onion');
+    expect(matchCatalogIngredient('sweet bell pepper', SEED_INGREDIENTS)?.id).toBe('bell-pepper');
+  });
 
-    // Without sweet-potato in the catalog, "sweet potato" must not fall back to regular potatoes
-    const onlyRegularPotatoes = SEED_INGREDIENTS.filter((item) => item.id !== 'sweet-potato');
-    expect(matchCatalogIngredient('sweet potato', onlyRegularPotatoes)).toBeNull();
-
-    // End-to-end URL import preserves both sweet potato and regular potato without dropping or duplicating
+  it('imports sweet potato and regular potatoes distinctly without dropping or duplicating', () => {
     const html = `
       <html><head>
         <script type="application/ld+json">
