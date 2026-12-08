@@ -12,4 +12,4 @@ These paths must never change silently. They are guarded by `CODEOWNERS` and (fo
 - `docs/protected-paths.md` — this list.
 - `.env*` — local secrets and environment configuration (never committed).
 
-Calculators (cost, nutrition, scaling, budgeting) are intentionally left outside protected paths until v1 stabilizes; revisit once the domain model settles.
+Core calculation and planning modules (`src/shared/calculations.ts`, `src/shared/planner.ts`, `src/shared/weeklyQuiz.ts`) are tracked under `claims` in `.github/cstack/tier-map.json` so changes trigger a domain pass.

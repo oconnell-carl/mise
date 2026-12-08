@@ -14,6 +14,7 @@ or the Cooking for Engineers tabular recipe view drops or misorders steps and in
 
 - Cost-per-meal, nutrition, and portion-scaling calculations against the underlying ingredient and store unit prices.
 - Shopping list aggregation across a week's planned meals (no dropped items, no double-counting, correct unit conversion and aisle grouping).
+- Plan-mutation freshness: any route or client action that mutates a week's meal plan (`generate`, `save`, `swap`, `lock`) returns/refreshes the updated shopping list and prunes stale checked keys.
 - Budget cap enforcement and dietary/allergen filtering during meal plan generation or swaps.
 - Cooking for Engineers tabular recipe view fidelity (every ingredient and step preserved in chronological/dependency order with accurate cell merges).
 - Protected paths (`CODEOWNERS`, `holdout/`, `.github/`, `docs/intent.md`).
@@ -21,7 +22,6 @@ or the Cooking for Engineers tabular recipe view drops or misorders steps and in
 ## Skip
 
 - Generated files, lockfiles and vendored code.
-- Style and formatting the linter already checks.
 
 ## Nits
 

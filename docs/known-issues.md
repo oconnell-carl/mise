@@ -6,7 +6,10 @@ this file.
 
 | Found | Defect | Where | Evidence | Status |
 |---|---|---|---|---|
-| | | `file:line` | <!-- review report link or eval case --> | open, fixed in <PR>, or accepted |
+| 2026-12-07 | Remote store product `<img>` tags rendered without `safeExternalUrl` or `referrerPolicy="no-referrer"` | `src/client/App.tsx`, `src/client/components/GroceryListView.tsx`, `src/client/components/ProfileTab.tsx` | PR #8 (`S1`), PR #9 (`S2`) | fixed in #22 |
+| 2026-12-07 | Hand-crafted recipes referencing unknown ingredient IDs evaluate to €0 cost and empty allergen list | `src/shared/calculations.ts` | PR #18 (`S1`) | open |
+| 2026-12-07 | Singular `"sweet potato"` maps to `potatoes` in `matchCatalogIngredient` because `"sweet"` is stripped as a stop-word | `src/server/urlImporter.ts` | PR #2 (review follow-up nit) | open |
+| 2026-12-07 | Weekly Dinner Quiz budget slider bounds (€30–€200) are narrower than server settings bounds (€10–€1000) | `src/client/components/WeeklyQuizFlow.tsx` | PR #18 (`F4`) | open |
 
 ## Rules
 
