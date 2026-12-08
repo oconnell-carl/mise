@@ -9,10 +9,6 @@ interface Props {
   onClose: () => void;
 }
 
-/**
- * Separate modal/drawer for editing Cooking for Engineers steps & ingredient merges
- * so the main cooking table stays clean and clutter-free.
- */
 export function CfeEditModal({ recipe, onSave, onClose }: Props) {
   const [steps, setSteps] = useState<RecipeStep[]>(() =>
     recipe.steps.map((s) => ({ ...s, ingredientIds: [...s.ingredientIds] }))

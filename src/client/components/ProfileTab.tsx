@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Wallet,
   Utensils,
@@ -71,14 +71,16 @@ export function ProfileTab({
   onSavePrice,
   onRestartOnboarding,
 }: ProfileTabProps) {
+  const [prevBudgetEur, setPrevBudgetEur] = useState(settings.weeklyBudgetEur);
   const [budgetDraft, setBudgetDraft] = useState(settings.weeklyBudgetEur);
   const [storeSearch, setStoreSearch] = useState('');
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [priceDraft, setPriceDraft] = useState({ priceEur: '', packSize: '' });
 
-  useEffect(() => {
+  if (prevBudgetEur !== settings.weeklyBudgetEur) {
+    setPrevBudgetEur(settings.weeklyBudgetEur);
     setBudgetDraft(settings.weeklyBudgetEur);
-  }, [settings.weeklyBudgetEur]);
+  }
 
   const commitBudget = (value: number) => {
     const clamped = Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, Math.round(value)));
@@ -104,7 +106,6 @@ export function ProfileTab({
 
   return (
     <div className="space-y-5">
-      {/* Editorial Espresso-Ink Profile Summary Header */}
       <CurvedHeader>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
@@ -136,14 +137,12 @@ export function ProfileTab({
         </div>
       </CurvedHeader>
 
-      {/* Card 1: Household Budget & Servings */}
       <SettingsCard
         title="Household budget & servings"
         subtitle="Weekly meal plans never silently exceed your EUR budget cap."
         icon={<Wallet className="h-5 w-5 stroke-[1.5]" />}
       >
         <div className="grid gap-4 md:grid-cols-2">
-          {/* Budget Slider + Numeric Input */}
           <div className="space-y-4 rounded-xl border border-rule bg-linen/70 p-4">
             <div className="flex items-baseline justify-between gap-3">
               <div>
@@ -195,7 +194,6 @@ export function ProfileTab({
             </div>
           </div>
 
-          {/* Servings Stepper */}
           <div className="flex flex-col justify-between gap-4 rounded-xl border border-rule bg-linen/70 p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -247,7 +245,6 @@ export function ProfileTab({
         </div>
       </SettingsCard>
 
-      {/* Card 2: Dietary & Allergens */}
       <SettingsCard
         title="Dietary & allergens"
         subtitle="Shape your meal plans and strictly block any allergens."
@@ -306,7 +303,6 @@ export function ProfileTab({
         </div>
       </SettingsCard>
 
-      {/* Card 3: Kitchen Appliances */}
       <SettingsCard
         title="Kitchen appliances"
         subtitle="Only recipes compatible with your available equipment are suggested."
@@ -333,7 +329,6 @@ export function ProfileTab({
         </div>
       </SettingsCard>
 
-      {/* Card 4: Irish Supermarket & Live Price Sync */}
       <SettingsCard
         title="Irish supermarket & live price sync"
         subtitle={
@@ -355,7 +350,6 @@ export function ProfileTab({
           </PrimaryButton>
         }
       >
-        {/* Store Selector */}
         <div className="flex flex-wrap gap-2">
           {stores.map((s) => {
             const active = s.id === settings.selectedStoreId;
@@ -385,7 +379,6 @@ export function ProfileTab({
           })}
         </div>
 
-        {/* Ingredient Search */}
         <div className="relative">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 stroke-[1.5] text-ash" />
           <input
@@ -396,7 +389,6 @@ export function ProfileTab({
           />
         </div>
 
-        {/* Price Catalogue Table */}
         <div className="overflow-x-auto rounded-xl border border-rule">
           <table className="w-full text-left text-xs">
             <thead>
@@ -544,7 +536,6 @@ export function ProfileTab({
         </div>
       </SettingsCard>
 
-      {/* Card 5: Onboarding & Setup */}
       <SettingsCard
         title="Guided setup"
         subtitle="Walk through your weekly budget, dietary goals, kitchen appliances, and supermarket again."

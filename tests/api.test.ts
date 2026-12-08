@@ -41,7 +41,6 @@ describe('mise API integration', () => {
     expect(data.plans.length).toBeGreaterThanOrEqual(1);
     expect(data.plans[0]!.days).toHaveLength(7);
 
-    // Shopping list returns aisle-grouped items and allows checking off
     const shopRes = await fetch(`${baseUrl}/api/shopping-list/${data.currentWeek}`);
     expect(shopRes.status).toBe(200);
     const shop = (await shopRes.json()) as { items: Array<{ key: string }>; totalCount: number };
@@ -172,7 +171,6 @@ describe('mise API integration', () => {
     expect(planData.plan.storeId).toBe('dunnes');
     expect(planData.totalCostEur).toBeLessThanOrEqual(75);
 
-    // Clearing nutritionTargets with null persists cleanly
     const clearRes = await fetch(`${baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -192,7 +190,6 @@ describe('mise API integration', () => {
       seeded.every((r) => typeof r.imageUrl === 'string' && r.imageUrl.startsWith('/api/recipe-images/'))
     ).toBe(true);
 
-    // Verify bundled image asset is served locally with image/jpeg
     const imgRes = await fetch(`${baseUrl}${seeded[0]!.imageUrl}`);
     expect(imgRes.status).toBe(200);
     expect(imgRes.headers.get('content-type')).toMatch(/^image\/jpeg/);
@@ -209,7 +206,6 @@ describe('mise API integration', () => {
     const created = (await createRes.json()) as { id: string; imageUrl?: string };
     expect(created.imageUrl).toBeUndefined();
 
-    // Private/loopback/tailnet image URLs must be rejected (S1 regression)
     const privateRes = await fetch(`${baseUrl}/api/recipes/${created.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -230,7 +226,6 @@ describe('mise API integration', () => {
   });
 
   it('PUT /api/plans/:weekStart saves valid custom weeks and rejects over-budget or allergen-violating plans with 422', async () => {
-    // Configure known settings with dairy blocked and €60 budget cap for 4 servings
     const settingsRes = await fetch(`${baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -265,7 +260,6 @@ describe('mise API integration', () => {
     expect(dairyFreeRecipes.length).toBeGreaterThanOrEqual(7);
     expect(dairyRecipe).toBeDefined();
 
-    // 1. Valid 7-day plan under €60 and dairy-free succeeds
     const validDays = dairyFreeRecipes.slice(0, 7).map((r, idx) => ({
       dayIndex: idx,
       recipeId: r.id,
@@ -288,7 +282,6 @@ describe('mise API integration', () => {
     expect(okData.totalCostEur).toBeLessThanOrEqual(60);
     expect(okData.remainingBudgetEur).toBeGreaterThanOrEqual(0);
 
-    // 2. Plan containing a blocked allergen (dairy) is rejected with 422
     const allergenDays = validDays.map((d, idx) =>
       idx === 3 ? { ...d, recipeId: dairyRecipe!.id } : d
     );
@@ -302,7 +295,6 @@ describe('mise API integration', () => {
     expect(allergenErr.error).toMatch(/blocked allergen/i);
     expect(allergenErr.offendingAllergens).toContain('dairy');
 
-    // 3. Plan exceeding weeklyBudgetEur is rejected with 422
     await fetch(`${baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -317,7 +309,6 @@ describe('mise API integration', () => {
     const overBudgetErr = (await overBudgetRes.json()) as { error: string };
     expect(overBudgetErr.error).toMatch(/exceeds your weekly budget cap/i);
 
-    // 4. Non-existent recipeId is rejected with 422
     const missingRecipeRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -327,7 +318,6 @@ describe('mise API integration', () => {
     });
     expect(missingRecipeRes.status).toBe(422);
 
-    // 5. Malformed payload (wrong day count) is rejected with 400
     const badRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -335,7 +325,6 @@ describe('mise API integration', () => {
     });
     expect(badRes.status).toBe(400);
 
-    // Restore default household settings so later tests are isolated
     await fetch(`${baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -354,7 +343,6 @@ describe('mise API integration', () => {
     expect(bootRes.headers.get('cache-control')).toBe('no-store');
     const boot = (await bootRes.json()) as { currentWeek: string };
 
-    // Generate initial unlocked plan
     const gen1Res = await fetch(`${baseUrl}/api/plans/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -367,7 +355,6 @@ describe('mise API integration', () => {
     };
     expect(gen1.shoppingList.totalCount).toBeGreaterThan(0);
 
-    // Check off an item on the list
     const firstKey = gen1.shoppingList.items[0]!.key;
     await fetch(`${baseUrl}/api/shopping-list/${boot.currentWeek}/check`, {
       method: 'POST',
@@ -375,7 +362,6 @@ describe('mise API integration', () => {
       body: JSON.stringify({ itemKey: firstKey, checked: true }),
     });
 
-    // Regenerate -> should pick fresh recipes, return updated shopping list, and reset checks
     const gen2Res = await fetch(`${baseUrl}/api/plans/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -393,7 +379,6 @@ describe('mise API integration', () => {
     expect(overlap.length).toBeLessThan(set1.size);
     expect(gen2.shoppingList.checkedCount).toBe(0);
 
-    // GET /api/shopping-list/:weekStart matches the returned shoppingList and sets no-store
     const shopRes = await fetch(`${baseUrl}/api/shopping-list/${boot.currentWeek}`);
     expect(shopRes.headers.get('cache-control')).toBe('no-store');
     const shop = (await shopRes.json()) as { totalCount: number; items: Array<{ key: string }> };
@@ -402,7 +387,6 @@ describe('mise API integration', () => {
   });
 
   it('flags unknown ingredient IDs, blocks unresolved recipes from plans, and supports local catalog creation with allergens & price', async () => {
-    // 1. Create a hand-crafted recipe with an unknown ingredient ID — must save without crashing
     const createRecipeRes = await fetch(`${baseUrl}/api/recipes`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -439,7 +423,6 @@ describe('mise API integration', () => {
       ingredients: Array<{ id: string; ingredientId: string; name: string; quantity: number; unit: string; orderIndex: number }>;
     };
 
-    // 2. GET /api/recipes surfaces unknownIngredientIds explicitly
     const recipesRes = await fetch(`${baseUrl}/api/recipes`);
     const recipesPayload = (await recipesRes.json()) as {
       metricsByRecipeId: Record<string, { unknownIngredientIds: string[]; allergens: string[]; totalCostEur: number }>;
@@ -448,7 +431,6 @@ describe('mise API integration', () => {
       'custom-unregistered-satay',
     ]);
 
-    // 3. PUT /api/plans/:weekStart refuses a plan containing an unresolved recipe (422)
     const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
     const boot = (await bootRes.json()) as { currentWeek: string; recipes: Array<{ id: string }> };
     const safeRecipeId = boot.recipes.find((r) => r.id !== createdRecipe.id)!.id;
@@ -471,7 +453,6 @@ describe('mise API integration', () => {
     const rejectBody = (await rejectPlanRes.json()) as { unknownIngredientIds?: string[] };
     expect(rejectBody.unknownIngredientIds).toEqual(['custom-unregistered-satay']);
 
-    // POST /api/plans/:weekStart/swap also returns a specific unresolved-ingredient error
     const rejectSwapRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}/swap`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -485,7 +466,6 @@ describe('mise API integration', () => {
     expect(rejectSwapBody.unknownIngredientIds).toEqual(['custom-unregistered-satay']);
     expect(rejectSwapBody.error).toMatch(/unresolved ingredient/i);
 
-    // 4. POST /api/ingredients validates allergens array, aisle, baseUnit, numeric bounds, null coercion, packUnit match, and duplicate IDs
     const missingAllergensRes = await fetch(`${baseUrl}/api/ingredients`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -570,7 +550,6 @@ describe('mise API integration', () => {
     });
     expect(mismatchUnitRes.status).toBe(400);
 
-    // 5. Create new local catalog ingredient with allergens, nutrition & optional store price (and unsafe URL stripped)
     const createIngRes = await fetch(`${baseUrl}/api/ingredients`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -602,7 +581,6 @@ describe('mise API integration', () => {
     expect(createdIng.storePrice?.imageUrl).toBeUndefined();
     expect(createdIng.storePrice?.productUrl).toBeUndefined();
 
-    // Duplicate explicit ID returns 409 Conflict
     const dupRes = await fetch(`${baseUrl}/api/ingredients`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -616,7 +594,6 @@ describe('mise API integration', () => {
     });
     expect(dupRes.status).toBe(409);
 
-    // Explicit empty allergens ("No allergens") works and auto-generates unique slug
     const noAllergenRes = await fetch(`${baseUrl}/api/ingredients`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -634,7 +611,6 @@ describe('mise API integration', () => {
     expect(noAllergenData.ingredient.id).toBe('smoked-sea-salt');
     expect(noAllergenData.ingredient.allergens).toEqual([]);
 
-    // 6. Link the recipe to the newly created ingredient and verify metrics & allergen enforcement
     await fetch(`${baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -669,7 +645,6 @@ describe('mise API integration', () => {
     expect(resolvedMetrics.unknownIngredientIds).toEqual([]);
     expect(resolvedMetrics.allergens).toEqual(['peanuts', 'soy']);
     expect(resolvedMetrics.totalCostEur).toBeCloseTo(1.25, 2);
-    // 100g across 2 servings -> 120 kcal, 5g P, 8g C, 7g F, 2g fiber per serving
     expect(resolvedMetrics.nutritionPerServing).toEqual({
       kcal: 120,
       proteinG: 5,
@@ -678,7 +653,6 @@ describe('mise API integration', () => {
       fiberG: 2,
     });
 
-    // Now PUT /api/plans/:weekStart rejects it specifically for the blocked peanut allergen
     const peanutRejectRes = await fetch(`${baseUrl}/api/plans/${boot.currentWeek}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

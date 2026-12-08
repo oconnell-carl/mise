@@ -46,7 +46,6 @@ import {
 } from './storeFetcher.js';
 
 export function getMondayIso(date = new Date()): string {
-  // Compute local calendar date in Europe/Dublin so IST summer midnight does not drift
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Dublin',
     year: 'numeric',
@@ -79,11 +78,9 @@ export function createApp(db: MiseDb) {
     res.json({ ok: true, app: 'mise', timestamp: new Date().toISOString() });
   });
 
-  // Locally bundled recipe photos (zero runtime third-party requests)
   const recipeImagesDir = path.resolve(import.meta.dirname, 'assets/recipes');
   app.use('/api/recipe-images', express.static(recipeImagesDir, { maxAge: '7d' }));
 
-  // Prevent browsers / reverse proxies (e.g. Safari over Tailscale) from caching dynamic API state
   app.use('/api', (req, res, next) => {
     if (!req.path.startsWith('/recipe-images')) {
       res.setHeader('Cache-Control', 'no-store');
@@ -108,7 +105,6 @@ export function createApp(db: MiseDb) {
     );
   };
 
-  // Full initial state for the UI
   app.get('/api/bootstrap', (_req, res) => {
     const settings = db.getSettings();
     const { ingredients, prices, catalogMap, priceMap } = buildMaps();
@@ -116,7 +112,6 @@ export function createApp(db: MiseDb) {
     let plans = db.getMealPlans();
     const currentWeek = getMondayIso();
 
-    // Auto-create an initial week plan on first launch so the app is immediately useful
     if (!plans.some((p) => p.weekStart === currentWeek)) {
       const gen = generateWeeklyPlan(recipes, settings, catalogMap, priceMap, [], 42);
       if (gen.ok) {
@@ -152,7 +147,6 @@ export function createApp(db: MiseDb) {
     });
   });
 
-  // Update household settings (servings, budget cap, store, dietary, allergens, appliances, nutrition, priorities, onboarding)
   app.put('/api/settings', (req, res) => {
     const current = db.getSettings();
     const body = (req.body ?? {}) as Partial<HouseholdSettings> & {
@@ -239,7 +233,6 @@ export function createApp(db: MiseDb) {
     res.json(updated);
   });
 
-  // Recipes CRUD
   app.get('/api/recipes', (_req, res) => {
     const settings = db.getSettings();
     const { catalogMap, priceMap } = buildMaps();
@@ -355,7 +348,6 @@ export function createApp(db: MiseDb) {
     res.json({ ok: true });
   });
 
-  // External recipe URL import (read-only public fetch with SSRF protection)
   app.post('/api/recipes/import', async (req, res) => {
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     if (!url) {
@@ -377,7 +369,6 @@ export function createApp(db: MiseDb) {
     }
   });
 
-  // Weekly Meal Planner
   app.post('/api/plans/generate', (req, res) => {
     const settings = db.getSettings();
     const { catalogMap, priceMap } = buildMaps();
@@ -686,7 +677,6 @@ export function createApp(db: MiseDb) {
     res.json({ plan: updatedPlan, shoppingList });
   });
 
-  // Shopping list
   app.get('/api/shopping-list/:weekStart', (req, res) => {
     res.json(buildShoppingListForWeek(req.params.weekStart));
   });
@@ -702,7 +692,6 @@ export function createApp(db: MiseDb) {
     res.json({ ok: true, itemKey, checked });
   });
 
-  // Local ingredient catalog creation
   app.post('/api/ingredients', (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const rawName = typeof body.name === 'string' ? body.name.trim() : '';
@@ -902,7 +891,6 @@ export function createApp(db: MiseDb) {
     res.status(201).json({ ingredient, storePrice: storePrice ?? null });
   });
 
-  // Store prices edit + live refresh
   app.put('/api/stores/:storeId/prices/:ingredientId', (req, res) => {
     const storeId = req.params.storeId as StoreId;
     const ingredientId = req.params.ingredientId;
@@ -1033,7 +1021,6 @@ export function createApp(db: MiseDb) {
     res.json(result);
   });
 
-  // Serve built frontend in production (so one process works over Tailscale too)
   const cwdClientDist = path.resolve(process.cwd(), 'dist/client');
   const localClientDist = path.resolve(import.meta.dirname, '../../dist/client');
   const clientDist = fs.existsSync(cwdClientDist) ? cwdClientDist : localClientDist;
@@ -1044,7 +1031,6 @@ export function createApp(db: MiseDb) {
     });
   }
 
-  // JSON error handler so unexpected errors never drop connections or return raw HTML
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error('[mise] Unhandled route error:', err);
     if (res.headersSent) return;

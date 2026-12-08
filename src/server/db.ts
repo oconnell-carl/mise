@@ -93,7 +93,6 @@ export class MiseDb {
       );
     `);
 
-    // Idempotent column migration for existing databases
     const cols = new Set(
       (this.db.prepare('PRAGMA table_info(store_prices)').all() as Array<{ name: string }>).map((c) => c.name)
     );
@@ -117,8 +116,6 @@ export class MiseDb {
       const verRow = this.db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined;
       let userVersion = verRow?.user_version ?? 0;
 
-      // One-time migration (PRAGMA user_version < 1): backfill bundled local imageUrl on
-      // previously seeded recipes without overwriting user edits or future intentional clears.
       if (userVersion < 1) {
         const updateStmt = this.db.prepare('UPDATE recipes SET data_json = ? WHERE id = ?');
         const existingRows = this.db.prepare('SELECT id, data_json FROM recipes').all() as Array<{
@@ -135,17 +132,13 @@ export class MiseDb {
               updateStmt.run(JSON.stringify(parsed), row.id);
             }
           } catch {
-            // Skip malformed row rather than aborting startup
+            continue;
           }
         }
         this.db.exec('PRAGMA user_version = 1');
         userVersion = 1;
       }
 
-      // One-time migration (PRAGMA user_version < 2): insert missing expanded seed ingredients,
-      // missing store prices (never overwriting live-synced or user-edited prices), and missing
-      // seeded recipes (never overwriting user edits or custom/imported recipes), plus backfill
-      // cuisine/inspiredBy metadata on existing seeded recipes.
       if (userVersion < 2) {
         const nowIso = new Date().toISOString();
         this.db.exec('BEGIN');
@@ -215,7 +208,7 @@ export class MiseDb {
                 updateRecipeJson.run(JSON.stringify(parsed), seedRecipe.id);
               }
             } catch {
-              // Skip malformed row rather than aborting startup
+              continue;
             }
           }
 
@@ -228,8 +221,6 @@ export class MiseDb {
         }
       }
 
-      // One-time migration (PRAGMA user_version < 3): insert newly added seeded recipes (44 -> 60)
-      // without touching existing recipes, user edits, or live store prices.
       if (userVersion < 3) {
         const nowIso = new Date().toISOString();
         this.db.exec('BEGIN');

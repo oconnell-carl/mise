@@ -9,9 +9,6 @@ interface SettingsCardProps {
   className?: string;
 }
 
-/**
- * Porcelain-ivory grouped settings card on warm linen canvas.
- */
 export function SettingsCard({
   title,
   subtitle,

@@ -54,11 +54,6 @@ export const SORT_OPTIONS: ReadonlyArray<readonly [RecipeSortOption, string]> = 
 const HIGH_PROTEIN_MIN_G = 30;
 const BUDGET_MAX_COST_PP_EUR = 2.5;
 
-/**
- * Validates that a recipe image or external source URL is either a safe local
- * bundled recipe image path (`/api/recipe-images/...`) or an http(s) URL
- * before rendering it in an <a> href or <img> src.
- */
 export function safeExternalUrl(raw?: string): string | null {
   if (!raw) return null;
   if (raw.startsWith('/api/recipe-images/') && !raw.includes('..') && !raw.includes('\\')) {
@@ -82,10 +77,6 @@ export interface MacroSegments {
   hasMacros: boolean;
 }
 
-/**
- * Computes proportional percentages for the 3-segment macro bar (Protein / Carbs / Fat)
- * based on gram weights.
- */
 export function computeMacroSegments(
   proteinG: number,
   carbsG: number,
@@ -116,10 +107,6 @@ function normalizeText(raw?: string): string {
     .toLowerCase();
 }
 
-/**
- * Formats an optional chef attribution string into a clean badge label
- * (e.g. "Joshua Weissman" -> "Inspired by Joshua Weissman"), avoiding double prefixes.
- */
 export function formatChefAttribution(inspiredBy?: string): string | null {
   const trimmed = inspiredBy?.trim();
   if (!trimmed) return null;
@@ -129,9 +116,6 @@ export function formatChefAttribution(inspiredBy?: string): string | null {
   return `Inspired by ${trimmed}`;
 }
 
-/**
- * Extracts unique, trimmed, alphabetically sorted cuisine names present in a recipe list.
- */
 export function extractCuisines(recipes: Recipe[]): string[] {
   const seen = new Map<string, string>();
   for (const r of recipes) {
@@ -191,9 +175,6 @@ export function matchesQuickFilter(
   }
 }
 
-/**
- * Filters and sorts recipes by Chef Collection, quick filters, cuisine, search query, and sort order.
- */
 export function queryRecipes(
   recipes: Recipe[],
   options: RecipeQueryOptions,
@@ -264,9 +245,6 @@ export function queryRecipes(
   });
 }
 
-/**
- * Filters recipes by segmented library tab ('all' | 'favorites' | 'imported') and search query.
- */
 export function filterRecipes(
   recipes: Recipe[],
   filterTab: RecipeFilterTab,

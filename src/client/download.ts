@@ -1,7 +1,3 @@
-/**
- * Client-side helpers for downloading exported files, opening printable views,
- * and copying text to clipboard with graceful fallback.
- */
 
 export function downloadTextFile(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
@@ -27,12 +23,11 @@ export function openPrintableHtml(html: string, fallbackFilename: string): void 
       try {
         win.print();
       } catch {
-        // user can print manually from the opened tab
+        return;
       }
     }, 250);
     return;
   }
-  // Popup blocked (e.g. mobile Safari): fall back to downloading the standalone HTML file
   downloadTextFile(fallbackFilename, html, 'text/html;charset=utf-8');
 }
 

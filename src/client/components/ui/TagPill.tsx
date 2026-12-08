@@ -15,7 +15,6 @@ const VARIANT_CLASSES: Record<TagVariant, string> = {
   neutral: 'bg-stone text-umber',
   ink: 'bg-ink text-ivory',
   danger: 'bg-danger-soft text-danger',
-  // Legacy compatibility mappings
   lime: 'bg-herb-soft text-herb',
   forest: 'bg-ink text-ivory',
 };
@@ -38,10 +37,6 @@ interface ToggleChipProps {
   prefix?: ReactNode;
 }
 
-/**
- * Tactile selectable preference chip with hairline border when idle
- * and deep ink or danger fill when active.
- */
 export function ToggleChip({
   label,
   active,

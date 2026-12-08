@@ -9,12 +9,10 @@ describe('Cooking for Engineers (buildCfeTable)', () => {
     const tuscan = recipes.find((r) => r.id === 'tuscan-chicken-pasta')!;
     const table = buildCfeTable(tuscan, 4);
 
-    // Every ingredient appears exactly once
     expect(table.rows).toHaveLength(tuscan.ingredients.length);
     const rowIds = new Set(table.rows.map((r) => r.ingredient.id));
     expect(rowIds).toEqual(new Set(tuscan.ingredients.map((i) => i.id)));
 
-    // Every step appears in either cells or unlinkedSteps
     const renderedStepIds = new Set<string>();
     let hasMergeCell = false;
     for (const row of table.rows) {
@@ -94,7 +92,6 @@ describe('Cooking for Engineers (buildCfeTable)', () => {
     const aglio = recipes.find((r) => r.id === 'babish-aglio-e-olio')!;
     const table = buildCfeTable(aglio, 4);
 
-    // Final stage (col 2: Finish) should converge all 6 rows into a single rowSpan=6 cell
     const finalColIdx = table.stages.length - 1;
     const finalStepCells = table.rows
       .map((r) => r.cells[finalColIdx])
@@ -104,7 +101,6 @@ describe('Cooking for Engineers (buildCfeTable)', () => {
     expect(finalStepCells[0]!.rowSpan).toBe(aglio.ingredients.length);
     expect(finalStepCells[0]!.mergeGroupLabel).toBeUndefined();
 
-    // Unoccupied cells in earlier columns should be cleanly merged `blank` cells
     const col0Blanks = table.rows
       .map((r) => r.cells[0])
       .filter((c) => c && c.kind === 'blank');

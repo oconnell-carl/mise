@@ -21,7 +21,6 @@ describe('calculateRecipeMetrics', () => {
 
     expect(m4.totalCostEur).toBeGreaterThan(5);
     expect(m4.missingPriceIngredientIds).toEqual([]);
-    // Scaling from 4 to 2 halves total cost & total kcal while keeping per-serving equal
     expect(m2.totalCostEur).toBeCloseTo(m4.totalCostEur / 2, 1);
     expect(m2.costPerServingEur).toBeCloseTo(m4.costPerServingEur, 2);
     expect(m2.nutritionPerServing.kcal).toBe(m4.nutritionPerServing.kcal);
@@ -62,7 +61,6 @@ describe('calculateRecipeMetrics', () => {
       ],
     };
 
-    // Even if an orphaned store price exists in priceMap, an unknown catalog ID must still be flagged and ignored
     const priceMapWithOrphan = new Map(priceMap);
     priceMapWithOrphan.set(priceKey('tesco-ie', 'mystery-satay-paste'), {
       storeId: 'tesco-ie',
@@ -89,7 +87,6 @@ describe('calculateRecipeMetrics', () => {
     expect(unknownMetrics.missingPriceIngredientIds).toEqual([]);
     expect(unknownMetrics.totalCostEur).toBe(baseMetrics.totalCostEur);
 
-    // Shopping list aggregation still handles an existing saved recipe with an unknown ID without crashing
     const shop = aggregateShoppingList(
       '2026-12-07',
       [{ dayIndex: 0, recipeId: withUnknown.id, servings: 4, locked: false }],
@@ -123,14 +120,12 @@ describe('aggregateShoppingList', () => {
       priceMap
     );
 
-    // Baby spinach appears in both Tuscan (120g) and Dahl (100g) -> 220g total (2 packs of 200g)
     const spinachItems = summary.items.filter((i) => i.ingredientId === 'baby-spinach');
     expect(spinachItems).toHaveLength(1);
     expect(spinachItems[0]!.totalBaseQty).toBe(220);
     expect(spinachItems[0]!.packsNeeded).toBe(2);
     expect(spinachItems[0]!.sourceRecipes).toHaveLength(2);
 
-    // Every unique ingredientId from both recipes is present
     const expectedIds = new Set([
       ...tuscan.ingredients.map((i) => i.ingredientId),
       ...dahl.ingredients.map((i) => i.ingredientId),
@@ -138,7 +133,6 @@ describe('aggregateShoppingList', () => {
     const actualIds = new Set(summary.items.map((i) => i.ingredientId));
     expect(actualIds).toEqual(expectedIds);
     expect(summary.totalBasketCostEur).toBeGreaterThanOrEqual(summary.mealProportionalCostEur);
-    // Proportional item costs are computed consistently and never exceed full pack cost
     for (const item of summary.items) {
       expect(item.proportionalCostEur).toBeGreaterThanOrEqual(0);
       expect(item.estimatedCostEur).toBeGreaterThanOrEqual(item.proportionalCostEur);

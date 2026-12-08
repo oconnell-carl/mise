@@ -127,7 +127,6 @@ describe('ingredientResolution helpers', () => {
       name: 'Satay paste',
     });
 
-    // Cooking for Engineers table still links both rows to step-1 cleanly
     const cfe = buildCfeTable({ ...recipe, ingredients: nextIngredients }, 2);
     expect(cfe.rows).toHaveLength(2);
     expect(cfe.unlinkedSteps).toHaveLength(0);

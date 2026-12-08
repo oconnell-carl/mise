@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useMountTask, useSyncValue } from './hooks/useLifecycleEffects.js';
 import {
   CalendarDays,
   BookOpen,
@@ -52,26 +53,21 @@ export function App() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showWeeklyQuiz, setShowWeeklyQuiz] = useState(false);
 
-  // Shopping list state
   const [shopList, setShopList] = useState<ShoppingListSummary | null>(null);
 
-  // Recipes tab modals
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [showImportSheet, setShowImportSheet] = useState(false);
   const [showNewRecipe, setShowNewRecipe] = useState(false);
 
-  // Swap modal state
   const [swapDayIndex, setSwapDayIndex] = useState<number | null>(null);
   const [swapCandidates, setSwapCandidates] = useState<EligibleRecipe[]>([]);
   const [regeneratingPlan, setRegeneratingPlan] = useState(false);
 
-  // Add-to-week day-picker sheet state (from RecipesView / RecipeDetail)
   const [addToWeekRecipe, setAddToWeekRecipe] = useState<Recipe | null>(null);
   const [addingToWeekDay, setAddingToWeekDay] = useState<number | null>(null);
   const [addToWeekError, setAddToWeekError] = useState<string | null>(null);
 
-  // Store refresh & product picker state
   const [refreshingStore, setRefreshingStore] = useState(false);
   const [pickingIngredient, setPickingIngredient] = useState<IngredientCatalogItem | null>(null);
   const [productQuery, setProductQuery] = useState('');
@@ -95,9 +91,11 @@ export function App() {
     }
   }, []);
 
-  useEffect(() => {
+  const loadInitialData = useCallback(() => {
     void loadAll();
   }, [loadAll]);
+
+  useMountTask(loadInitialData);
 
   const loadShoppingList = useCallback(async (weekStart: string) => {
     if (!weekStart) return;
@@ -105,15 +103,20 @@ export function App() {
       const list = await api.getShoppingList(weekStart);
       setShopList(list);
     } catch {
-      // ignore transient
+      return;
     }
   }, []);
 
-  useEffect(() => {
-    if (selectedWeek && shopList && shopList.weekStart !== selectedWeek) {
-      void loadShoppingList(selectedWeek);
-    }
-  }, [selectedWeek, shopList, loadShoppingList]);
+  const syncShoppingListWeek = useCallback(
+    (weekStart: string) => {
+      void loadShoppingList(weekStart);
+    },
+    [loadShoppingList]
+  );
+
+  const staleShopWeek =
+    selectedWeek && shopList && shopList.weekStart !== selectedWeek ? selectedWeek : null;
+  useSyncValue(staleShopWeek, syncShoppingListWeek);
 
   const currentPlan = useMemo(
     () => data?.plans.find((p) => p.weekStart === selectedWeek) ?? null,
@@ -236,7 +239,6 @@ export function App() {
 
   const handleToggleCheck = async (itemKey: string, checked: boolean) => {
     if (!selectedWeek) return;
-    // Optimistic update
     setShopList((prev) => {
       if (!prev) return prev;
       const items = prev.items.map((i) => (i.key === itemKey ? { ...i, checked } : i));
@@ -480,7 +482,6 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-linen pb-28 text-ink sm:pb-12">
-      {/* Desktop Top Navigation Bar */}
       <header className="sticky top-0 z-30 hidden border-b border-rule bg-ivory/95 backdrop-blur-md sm:block">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-6">
           <div className="flex items-center gap-4">
@@ -532,7 +533,6 @@ export function App() {
         {error && <NoticeBanner tone="error" message={error} onDismiss={() => setError(null)} />}
         {notice && <NoticeBanner tone="success" message={notice} onDismiss={() => setNotice(null)} />}
 
-        {/* Recipe Detail View (accessible from Plan or Recipes tab) */}
         {selectedRecipe ? (
           <RecipeDetail
             recipe={selectedRecipe}
@@ -557,7 +557,6 @@ export function App() {
           />
         ) : (
           <>
-            {/* PLAN TAB */}
             {tab === 'plan' && (
               <WeeklyPlanView
                 selectedWeek={selectedWeek}
@@ -583,7 +582,6 @@ export function App() {
               />
             )}
 
-            {/* RECIPES TAB */}
             {tab === 'recipes' && (
               <RecipesView
                 recipes={data.recipes}
@@ -601,7 +599,6 @@ export function App() {
               />
             )}
 
-            {/* SHOP TAB */}
             {tab === 'shop' && shopList && (
               <GroceryListView
                 shopList={shopList}
@@ -618,7 +615,6 @@ export function App() {
               />
             )}
 
-            {/* PROFILE & SETTINGS TAB */}
             {tab === 'profile' && (
               <ProfileTab
                 settings={data.settings}
@@ -638,7 +634,6 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile Floating Porcelain Bottom Nav */}
       <nav
         aria-label="Mobile navigation"
         className="fixed inset-x-4 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-2xl border border-rule bg-ivory/95 p-1.5 shadow-[var(--shadow-floating)] backdrop-blur-xl sm:hidden"
@@ -673,7 +668,6 @@ export function App() {
         })}
       </nav>
 
-      {/* Add-to-Week Day-Picker Bottom Sheet */}
       {addToWeekRecipe && (
         <AddToWeekSheet
           recipe={addToWeekRecipe}
@@ -692,7 +686,6 @@ export function App() {
         />
       )}
 
-      {/* Swap Meal Bottom Sheet */}
       {swapDayIndex !== null && (
         <BottomSheet
           title={`Swap ${DAY_NAMES[swapDayIndex]} dinner`}
@@ -730,7 +723,6 @@ export function App() {
         </BottomSheet>
       )}
 
-      {/* Store Product Picker Bottom Sheet */}
       {pickingIngredient && (
         <BottomSheet
           title={`Pick ${selectedStore?.name} product`}

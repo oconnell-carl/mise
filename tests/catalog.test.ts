@@ -113,7 +113,6 @@ describe('expanded recipe catalog', () => {
 
       const buf = fs.readFileSync(filePath);
       expect(buf.length, `bundled image too small: ${filePath}`).toBeGreaterThan(5000);
-      // JPEG SOI magic bytes: FF D8 FF
       expect(buf[0]).toBe(0xff);
       expect(buf[1]).toBe(0xd8);
       expect(buf[2]).toBe(0xff);
@@ -127,9 +126,6 @@ describe('MiseDb idempotent v2 catalog migration', () => {
     const dbPath = path.join(tmpDir, 'mise.db');
 
     try {
-      // Seed a simulated pre-v2 database (user_version = 1) with legacy schema,
-      // live-synced Dunnes price, user-edited Aldi price, user-edited seeded recipe,
-      // and a custom imported recipe.
       const raw = new DatabaseSync(dbPath);
       raw.exec(`
         CREATE TABLE ingredients (
@@ -195,7 +191,6 @@ describe('MiseDb idempotent v2 catalog migration', () => {
           JSON.stringify(chicken.allergens)
         );
 
-      // Live-synced Dunnes price (must NEVER be overwritten)
       raw
         .prepare(
           `INSERT INTO store_prices (store_id, ingredient_id, pack_size, pack_unit, price_eur, product_name, brand, sku, source, updated_at)
@@ -214,7 +209,6 @@ describe('MiseDb idempotent v2 catalog migration', () => {
           '2026-12-01T10:00:00.000Z'
         );
 
-      // User-edited Aldi price (must NEVER be overwritten)
       raw
         .prepare(
           `INSERT INTO store_prices (store_id, ingredient_id, pack_size, pack_unit, price_eur, product_name, source, updated_at)
@@ -231,7 +225,6 @@ describe('MiseDb idempotent v2 catalog migration', () => {
           '2026-12-01T10:00:00.000Z'
         );
 
-      // User-edited existing seeded recipe (without cuisine/inspiredBy)
       const editedClassic: Recipe = {
         id: 'tuscan-chicken-pasta',
         title: 'Carl’s Extra-Garlic Tuscan Chicken Pasta',
@@ -252,7 +245,6 @@ describe('MiseDb idempotent v2 catalog migration', () => {
         .prepare('INSERT INTO recipes (id, data_json, updated_at) VALUES (?, ?, ?)')
         .run(editedClassic.id, JSON.stringify(editedClassic), editedClassic.updatedAt);
 
-      // Custom imported recipe
       const customRecipe: Recipe = {
         id: 'custom-family-stew',
         title: 'Grandma’s Irish Stew',
@@ -275,18 +267,15 @@ describe('MiseDb idempotent v2 catalog migration', () => {
       raw.exec('PRAGMA user_version = 1');
       raw.close();
 
-      // Open with MiseDb -> triggers v2 + v3 migrations
       const migrated = new MiseDb(dbPath);
       const ver = migrated.db.prepare('PRAGMA user_version').get() as { user_version: number };
       expect(ver.user_version).toBe(3);
 
-      // All expanded ingredients inserted, existing custom name preserved
       const ingredients = migrated.getIngredients();
       expect(ingredients.length).toBe(SEED_INGREDIENTS.length);
       expect(ingredients.find((i) => i.id === 'chicken-breast')?.name).toBe('Custom Organic Chicken Breast');
       expect(ingredients.find((i) => i.id === 'gochujang')).toBeDefined();
 
-      // Live Dunnes price & user-edited Aldi price preserved; new store prices inserted
       const dunnesPrices = migrated.getStorePrices('dunnes');
       const dunnesChicken = dunnesPrices.find((p) => p.ingredientId === 'chicken-breast')!;
       expect(dunnesChicken.priceEur).toBe(6.25);
@@ -297,21 +286,18 @@ describe('MiseDb idempotent v2 catalog migration', () => {
       const aldiChicken = migrated.getStorePrices('aldi-ie').find((p) => p.ingredientId === 'chicken-breast')!;
       expect(aldiChicken.priceEur).toBe(4.15);
 
-      // User-edited seeded recipe preserved, with cuisine & inspiredBy backfilled
       const tuscan = migrated.getRecipe('tuscan-chicken-pasta')!;
       expect(tuscan.title).toBe('Carl’s Extra-Garlic Tuscan Chicken Pasta');
       expect(tuscan.description).toBe('Edited by Carl');
       expect(tuscan.cuisine).toBe('Italian');
       expect(tuscan.inspiredBy).toBe('Mise Classics');
 
-      // Custom recipe preserved and all new seeded recipes added (44 seeded + 1 custom = 45)
       expect(migrated.getRecipe('custom-family-stew')?.title).toBe('Grandma’s Irish Stew');
       expect(migrated.getRecipe('babish-spaghetti-carbonara')).toBeDefined();
       expect(migrated.getRecipe('weissman-crispy-orange-chicken')).toBeDefined();
       expect(migrated.getRecipe('ba-miso-butter-mushroom-pasta')).toBeDefined();
       expect(migrated.getRecipes().length).toBe(buildSeedRecipes('2026-12-07T00:00:00.000Z').length + 1);
 
-      // Deleting a seeded recipe after v2 migration should NOT be re-inserted on next startup
       expect(migrated.deleteRecipe('babish-cacio-e-pepe')).toBe(true);
       migrated.close();
 

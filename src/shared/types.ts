@@ -125,9 +125,7 @@ export interface IngredientCatalogItem {
   name: string;
   aisle: Aisle;
   baseUnit: BaseUnit;
-  /** Weight in grams per 1 piece (used when baseUnit is 'pcs' or converting pcs <-> g). */
   gramsPerPiece: number;
-  /** Nutrition per 100g (or per 100ml for liquids). */
   nutritionPer100: NutritionProfile;
   allergens: Allergen[];
 }
@@ -284,7 +282,7 @@ export interface HouseholdSettings {
 }
 
 export interface MealPlanDay {
-  dayIndex: number; // 0 = Mon .. 6 = Sun
+  dayIndex: number;
   recipeId: string;
   servings: number;
   locked: boolean;
@@ -292,7 +290,7 @@ export interface MealPlanDay {
 
 export interface MealPlan {
   id: string;
-  weekStart: string; // ISO YYYY-MM-DD (Monday)
+  weekStart: string;
   storeId: StoreId;
   budgetCapEur: number;
   days: MealPlanDay[];
@@ -330,4 +328,15 @@ export interface ShoppingListSummary {
   mealProportionalCostEur: number;
   checkedCount: number;
   totalCount: number;
+}
+
+export interface StoreRefreshResult {
+  storeId: StoreId;
+  storeName: string;
+  attempted: number;
+  updatedLive: number;
+  nutritionUpdated: number;
+  fallbackLocal: number;
+  status: 'live_updated' | 'fallback_local' | 'local_only_store';
+  message: string;
 }

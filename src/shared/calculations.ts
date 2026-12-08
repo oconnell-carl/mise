@@ -70,7 +70,6 @@ export function calculateRecipeMetrics(
     nutritionTotal.fiberG += nutr.fiberG * factor;
 
     if (price && price.packSize > 0) {
-      // Proportional ingredient cost for the meal
       const unitCost = price.priceEur / price.packSize;
       totalCostEur += base.amount * unitCost;
     } else {
@@ -192,7 +191,6 @@ export function aggregateShoppingList(
     });
   }
 
-  // Sort by aisle walking order, then alphabetically by name
   const aisleRank = new Map(AISLE_ORDER.map((a, i) => [a, i]));
   items.sort((a, b) => {
     const diff = (aisleRank.get(a.aisle) ?? 99) - (aisleRank.get(b.aisle) ?? 99);

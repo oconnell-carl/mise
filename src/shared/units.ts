@@ -13,9 +13,6 @@ export function scaleQuantity(quantity: number, baseServings: number, targetServ
   return (quantity * targetServings) / baseServings;
 }
 
-/**
- * Convert a recipe ingredient quantity+unit into the catalog item's base unit ('g' | 'ml' | 'pcs').
- */
 export function toBaseQuantity(
   quantity: number,
   unit: Unit,
@@ -24,7 +21,6 @@ export function toBaseQuantity(
   const gramsPerPiece = item?.gramsPerPiece && item.gramsPerPiece > 0 ? item.gramsPerPiece : 100;
   const targetBase: BaseUnit = item?.baseUnit ?? inferBaseUnit(unit);
 
-  // First convert to intermediate canonical mass/volume/count
   let grams: number | null = null;
   let ml: number | null = null;
   let pcs: number | null = null;
@@ -85,7 +81,6 @@ export function toBaseQuantity(
     return { amount: (pcs ?? quantity) * gramsPerPiece, unit: 'ml' };
   }
 
-  // targetBase === 'pcs'
   if (pcs !== null) return { amount: pcs, unit: 'pcs' };
   if (grams !== null) return { amount: grams / gramsPerPiece, unit: 'pcs' };
   if (ml !== null) return { amount: ml / gramsPerPiece, unit: 'pcs' };
@@ -98,9 +93,6 @@ export function inferBaseUnit(unit: Unit): BaseUnit {
   return 'g';
 }
 
-/**
- * Convert a quantity in baseUnit to grams/ml equivalent for nutrition-per-100 calculation.
- */
 export function toGramsEquivalent(
   baseAmount: number,
   baseUnit: BaseUnit,

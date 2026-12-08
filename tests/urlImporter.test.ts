@@ -78,7 +78,6 @@ describe('urlImporter SSRF & parsing', () => {
   });
 
   it('does not falsely match novel ingredients or single-token lookalikes (F1 & F4 regressions)', () => {
-    // Novel ingredients must return null (never cross-match on partial/generic tokens)
     expect(matchCatalogIngredient('walnuts', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('ripe bananas', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('raw prawns', SEED_INGREDIENTS)).toBeNull();
@@ -89,7 +88,6 @@ describe('urlImporter SSRF & parsing', () => {
     expect(matchCatalogIngredient('tomato chutney', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('cream cheese', SEED_INGREDIENTS)).toBeNull();
 
-    // Legitimate phrasings must still match accurately (including newly seeded staples)
     expect(matchCatalogIngredient('chicken breast', SEED_INGREDIENTS)?.id).toBe('chicken-breast');
     expect(matchCatalogIngredient('garlic cloves', SEED_INGREDIENTS)?.id).toBe('garlic');
     expect(matchCatalogIngredient('olive oil', SEED_INGREDIENTS)?.id).toBe('olive-oil');

@@ -49,10 +49,6 @@ function parseIsoDateUtc(isoDate: string): Date | null {
   return d;
 }
 
-/**
- * Formats a Monday ISO week start (`YYYY-MM-DD`) into a concise range label
- * like `This week · Dec 7 – 13` or `Nov 30 – Dec 6`.
- */
 export function formatWeekRangeLabel(weekStart: string, currentWeek: string): string {
   const start = parseIsoDateUtc(weekStart);
   if (!start) return weekStart;
@@ -98,10 +94,6 @@ export function getDisplayItemQty(item: ShoppingListItem, storePacks: boolean): 
   return storePacks ? formatPackCount(item.packsNeeded) : item.displayQty;
 }
 
-/**
- * Generates a clean plain-text aisle-grouped grocery checklist suitable for
- * copying to clipboard or sharing to Notes / WhatsApp / Reminders.
- */
 export function formatShoppingListText(
   summary: ShoppingListSummary,
   storeName: string,
