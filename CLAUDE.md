@@ -9,7 +9,7 @@ Locally hosted recipe, budgeting, nutrition, weekly meal planning, and Irish sup
 - `npm start` — run production server on `127.0.0.1:3847` (serves API + built frontend; expose to iPhone over Tailscale with `tailscale serve --bg 3847` or override `HOST`)
 - `npm test` — run Vitest unit, integration, invariant, and property-based suite
 - `npm run typecheck` — run `tsc --noEmit`
-- `npm run lint` — run ESLint 9 flat config + custom `mise` architecture/code-quality guardrails (`eslint-rules/mise-guardrails.mjs`)
+- `npm run lint` — run ESLint flat config + custom `mise` architecture/code-quality guardrails (`eslint-rules/mise-guardrails.mjs`)
 - `npm run verify:runtime` — run ephemeral local server smoke verification across core API/domain flows
 
 ## Architecture

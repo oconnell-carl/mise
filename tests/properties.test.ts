@@ -6,6 +6,15 @@ import {
   priceKey,
 } from '../src/shared/calculations.js';
 import { buildCfeTable } from '../src/shared/cfe.js';
+import {
+  formatPackCount,
+  formatShoppingListText,
+  formatWeekRangeLabel,
+  getDisplayItemName,
+  getDisplayItemPrice,
+  getDisplayItemQty,
+  getPricingModeLabel,
+} from '../src/shared/groceryList.js';
 import { generateWeeklyPlan } from '../src/shared/planner.js';
 import type {
   Allergen,
@@ -292,7 +301,7 @@ describe('Domain property-based invariants', () => {
           }
 
           expect(result.days).toHaveLength(7);
-          expect(result.totalCostEur).toBeLessThanOrEqual(weeklyBudgetEur + 0.01);
+          expect(result.totalCostEur).toBeLessThanOrEqual(weeklyBudgetEur + 0.001);
 
           const blockedSet = new Set(blockedAllergens);
           const applianceSet = new Set(availableAppliances);
@@ -308,6 +317,7 @@ describe('Domain property-based invariants', () => {
               seedCatalogMap,
               seedPriceMap
             );
+            expect(metrics.unknownIngredientIds).toEqual([]);
             for (const allergen of metrics.allergens) {
               expect(blockedSet.has(allergen)).toBe(false);
             }
@@ -380,6 +390,67 @@ describe('Domain property-based invariants', () => {
         }
       ),
       { numRuns: 100 }
+    );
+  });
+
+  it('groceryList formatters preserve every shopping list item, checked state, and pricing mode invariants', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: SEED_RECIPES.length - 1 }), {
+          minLength: 1,
+          maxLength: 5,
+        }),
+        fc.integer({ min: 1, max: 4 }),
+        fc.boolean(),
+        fc.integer({ min: 1, max: 12 }),
+        fc.integer({ min: 1, max: 28 }),
+        (recipeIndices, servings, storePacks, month, day) => {
+          const isoWeek = `2026-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          const weekLabel = formatWeekRangeLabel(isoWeek, isoWeek);
+          expect(weekLabel.startsWith('This week · ')).toBe(true);
+          expect(formatWeekRangeLabel(isoWeek, '2020-01-01').startsWith('This week · ')).toBe(false);
+
+          const days: MealPlanDay[] = recipeIndices.map((recipeIdx, dayIndex) => ({
+            dayIndex,
+            recipeId: SEED_RECIPES[recipeIdx]!.id,
+            servings,
+            locked: false,
+          }));
+          const recipesMap = new Map(SEED_RECIPES.map((r) => [r.id, r]));
+          const summary = aggregateShoppingList(
+            isoWeek,
+            days,
+            recipesMap,
+            'dunnes',
+            seedCatalogMap,
+            seedPriceMap
+          );
+
+          const pricingLabel = getPricingModeLabel(summary.items);
+          expect(['Everyday prices', 'Live prices', 'Live & everyday prices']).toContain(
+            pricingLabel
+          );
+
+          const text = formatShoppingListText(summary, 'Dunnes Stores', storePacks);
+          expect(text).toContain(`Week of ${isoWeek}`);
+          expect(text).toContain(`${summary.checkedCount}/${summary.totalCount} in trolley`);
+
+          for (const item of summary.items) {
+            const displayName = getDisplayItemName(item);
+            const displayPrice = getDisplayItemPrice(item, storePacks);
+            const displayQty = getDisplayItemQty(item, storePacks);
+            expect(displayName.length).toBeGreaterThan(0);
+            expect(displayPrice).toBe(
+              storePacks ? item.estimatedCostEur : item.proportionalCostEur
+            );
+            expect(displayQty).toBe(
+              storePacks ? formatPackCount(item.packsNeeded) : item.displayQty
+            );
+            expect(text).toContain(displayName);
+          }
+        }
+      ),
+      { numRuns: 80 }
     );
   });
 });
