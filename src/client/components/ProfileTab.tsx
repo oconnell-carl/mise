@@ -25,6 +25,7 @@ import {
   type StoreInfo,
   type StorePrice,
 } from '../../shared/types.js';
+import { INGREDIENT_BOUNDS } from '../../shared/ingredientResolution.js';
 import { formatEur } from '../../shared/units.js';
 import { safeExternalUrl } from '../recipeDisplay.js';
 import {
@@ -58,6 +59,49 @@ interface ProfileTabProps {
 const MIN_BUDGET = 15;
 const MAX_BUDGET = 500;
 
+export type StorePriceDraftResult =
+  | { ok: true; priceEur: number; packSize: number }
+  | { ok: false; error: string };
+
+export function parseStorePriceDraft(draft: {
+  priceEur: string;
+  packSize: string;
+}): StorePriceDraftResult {
+  const trimmedPrice = draft.priceEur.trim();
+  const trimmedPack = draft.packSize.trim();
+  if (!trimmedPrice || !trimmedPack) {
+    return {
+      ok: false,
+      error: 'Enter both a price above €0.00 and a positive pack size.',
+    };
+  }
+  const rawPriceEur = Number(trimmedPrice);
+  const packSize = Number(trimmedPack);
+  const roundedPriceEur = Math.round(rawPriceEur * 100) / 100;
+  if (
+    !Number.isFinite(rawPriceEur) ||
+    rawPriceEur <= 0 ||
+    roundedPriceEur <= 0 ||
+    rawPriceEur > INGREDIENT_BOUNDS.maxStorePriceEur
+  ) {
+    return {
+      ok: false,
+      error: `Price must be between €0.01 and €${INGREDIENT_BOUNDS.maxStorePriceEur}.`,
+    };
+  }
+  if (
+    !Number.isFinite(packSize) ||
+    packSize <= 0 ||
+    packSize > INGREDIENT_BOUNDS.maxPackSize
+  ) {
+    return {
+      ok: false,
+      error: `Pack size must be greater than 0 and at most ${INGREDIENT_BOUNDS.maxPackSize}.`,
+    };
+  }
+  return { ok: true, priceEur: roundedPriceEur, packSize };
+}
+
 export function ProfileTab({
   settings,
   stores,
@@ -76,6 +120,15 @@ export function ProfileTab({
   const [storeSearch, setStoreSearch] = useState('');
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [priceDraft, setPriceDraft] = useState({ priceEur: '', packSize: '' });
+  const [priceError, setPriceError] = useState<string | null>(null);
+  const [savingPrice, setSavingPrice] = useState(false);
+
+  const activeDraftValidation =
+    editingPriceId !== null ? parseStorePriceDraft(priceDraft) : null;
+  const displayedPriceError =
+    editingPriceId !== null
+      ? priceError ?? (activeDraftValidation && !activeDraftValidation.ok ? activeDraftValidation.error : null)
+      : null;
 
   if (prevBudgetEur !== settings.weeklyBudgetEur) {
     setPrevBudgetEur(settings.weeklyBudgetEur);
@@ -357,7 +410,11 @@ export function ProfileTab({
               <button
                 key={s.id}
                 type="button"
-                onClick={() => void onUpdateSettings({ selectedStoreId: s.id })}
+                onClick={() => {
+                  setEditingPriceId(null);
+                  setPriceError(null);
+                  void onUpdateSettings({ selectedStoreId: s.id });
+                }}
                 className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors duration-150 ${
                   active
                     ? 'border-ink bg-ink text-ivory'
@@ -388,6 +445,15 @@ export function ProfileTab({
             className="h-10 w-full rounded-xl border border-rule bg-linen pl-10 pr-4 text-xs text-ink placeholder:text-ash focus:border-ink focus:bg-ivory focus:outline-none"
           />
         </div>
+
+        {displayedPriceError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2 text-xs font-medium text-danger"
+          >
+            {displayedPriceError}
+          </div>
+        )}
 
         <div className="overflow-x-auto rounded-xl border border-rule">
           <table className="w-full text-left text-xs">
@@ -441,10 +507,16 @@ export function ProfileTab({
                       {isEditing ? (
                         <input
                           type="number"
+                          min="0.01"
+                          max={INGREDIENT_BOUNDS.maxPackSize}
+                          step="any"
+                          required
+                          aria-label={`Pack size for ${ing.name}`}
                           value={priceDraft.packSize}
-                          onChange={(e) =>
-                            setPriceDraft((d) => ({ ...d, packSize: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            setPriceError(null);
+                            setPriceDraft((d) => ({ ...d, packSize: e.target.value }));
+                          }}
                           className="w-20 rounded-lg border border-rule bg-linen px-2 py-1 text-xs font-medium tabular-nums text-ink focus:border-ink focus:outline-none"
                         />
                       ) : (
@@ -460,11 +532,16 @@ export function ProfileTab({
                       {isEditing ? (
                         <input
                           type="number"
+                          min="0.01"
+                          max={INGREDIENT_BOUNDS.maxStorePriceEur}
                           step="0.01"
+                          required
+                          aria-label={`Price in EUR for ${ing.name}`}
                           value={priceDraft.priceEur}
-                          onChange={(e) =>
-                            setPriceDraft((d) => ({ ...d, priceEur: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            setPriceError(null);
+                            setPriceDraft((d) => ({ ...d, priceEur: e.target.value }));
+                          }}
                           className="w-20 rounded-lg border border-rule bg-linen px-2 py-1 text-xs font-medium tabular-nums text-ink focus:border-ink focus:outline-none"
                         />
                       ) : p ? (
@@ -480,27 +557,49 @@ export function ProfileTab({
                     </td>
                     <td className="space-x-2.5 whitespace-nowrap px-3.5 py-2.5 text-right">
                       {isEditing ? (
-                        <InkButton
-                          size="sm"
-                          onClick={async () => {
-                            const priceEur = Number(priceDraft.priceEur);
-                            const packSize = Number(priceDraft.packSize);
-                            if (
-                              !Number.isFinite(priceEur) ||
-                              !Number.isFinite(packSize) ||
-                              packSize <= 0
-                            ) {
-                              return;
-                            }
-                            await onSavePrice(settings.selectedStoreId, ing.id, {
-                              priceEur,
-                              packSize,
-                            });
-                            setEditingPriceId(null);
-                          }}
-                        >
-                          Save
-                        </InkButton>
+                        <>
+                          <InkButton
+                            size="sm"
+                            disabled={savingPrice || !activeDraftValidation?.ok}
+                            onClick={async () => {
+                              const parsed = parseStorePriceDraft(priceDraft);
+                              if (!parsed.ok) {
+                                setPriceError(parsed.error);
+                                return;
+                              }
+                              setSavingPrice(true);
+                              setPriceError(null);
+                              try {
+                                await onSavePrice(settings.selectedStoreId, ing.id, {
+                                  priceEur: parsed.priceEur,
+                                  packSize: parsed.packSize,
+                                });
+                                setEditingPriceId(null);
+                              } catch (err) {
+                                setPriceError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Could not save store price.'
+                                );
+                              } finally {
+                                setSavingPrice(false);
+                              }
+                            }}
+                          >
+                            Save
+                          </InkButton>
+                          <button
+                            type="button"
+                            disabled={savingPrice}
+                            onClick={() => {
+                              setEditingPriceId(null);
+                              setPriceError(null);
+                            }}
+                            className="font-medium text-umber transition-colors duration-150 hover:text-ink disabled:opacity-40"
+                          >
+                            Cancel
+                          </button>
+                        </>
                       ) : (
                         <>
                           {canPickLive && (
@@ -516,6 +615,7 @@ export function ProfileTab({
                             type="button"
                             onClick={() => {
                               setEditingPriceId(ing.id);
+                              setPriceError(null);
                               setPriceDraft({
                                 priceEur: String(p?.priceEur ?? 1.5),
                                 packSize: String(p?.packSize ?? 100),

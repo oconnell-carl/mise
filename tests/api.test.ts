@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import { MiseDb } from '../src/server/db.js';
 import { createApp } from '../src/server/app.js';
+import { parseStorePriceDraft } from '../src/client/components/ProfileTab.js';
 
 let db: MiseDb;
 let server: Server;
@@ -76,9 +77,149 @@ describe('mise API integration', () => {
       body: JSON.stringify({ priceEur: 4.49, packSize: 500 }),
     });
     expect(res.status).toBe(200);
-    const updated = (await res.json()) as { priceEur: number; source: string };
+    const updated = (await res.json()) as { priceEur: number; packSize: number; source: string };
     expect(updated.priceEur).toBe(4.49);
+    expect(updated.packSize).toBe(500);
     expect(updated.source).toBe('local');
+  });
+
+  it('rejects empty, null, non-numeric, zero, negative, and out-of-bounds store price edits without overwriting stored prices', async () => {
+    const validRes = await fetch(`${baseUrl}/api/stores/aldi-ie/prices/chicken-breast`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ priceEur: 4.75, packSize: 500 }),
+    });
+    expect(validRes.status).toBe(200);
+
+    const invalidPayloads: Array<Record<string, unknown>> = [
+      { priceEur: '', packSize: 500 },
+      { priceEur: '   ', packSize: 500 },
+      { priceEur: null, packSize: 500 },
+      { packSize: 500 },
+      { priceEur: 'abc', packSize: 500 },
+      { priceEur: '4.75', packSize: 500 },
+      { priceEur: false, packSize: 500 },
+      { priceEur: true, packSize: 500 },
+      { priceEur: 0, packSize: 500 },
+      { priceEur: -2.5, packSize: 500 },
+      { priceEur: 0.001, packSize: 500 },
+      { priceEur: 500.01, packSize: 500 },
+      { priceEur: 4.75, packSize: '' },
+      { priceEur: 4.75, packSize: null },
+      { priceEur: 4.75 },
+      { priceEur: 4.75, packSize: '500' },
+      { priceEur: 4.75, packSize: 'abc' },
+      { priceEur: 4.75, packSize: 0 },
+      { priceEur: 4.75, packSize: -100 },
+      { priceEur: 4.75, packSize: 100001 },
+    ];
+
+    for (const payload of invalidPayloads) {
+      const res = await fetch(`${baseUrl}/api/stores/aldi-ie/prices/chicken-breast`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      expect(res.status, `expected 400 for ${JSON.stringify(payload)}`).toBe(400);
+    }
+
+    const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
+    expect(bootRes.status).toBe(200);
+    const boot = (await bootRes.json()) as {
+      prices: Array<{ storeId: string; ingredientId: string; priceEur: number; packSize: number }>;
+    };
+    const stored = boot.prices.find(
+      (p) => p.storeId === 'aldi-ie' && p.ingredientId === 'chicken-breast'
+    );
+    expect(stored).toBeDefined();
+    expect(stored?.priceEur).toBe(4.75);
+    expect(stored?.packSize).toBe(500);
+
+    const unpricedIngRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'saffron-threads-test',
+        name: 'Saffron threads',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: [],
+      }),
+    });
+    expect(unpricedIngRes.status).toBe(201);
+
+    for (const payload of [
+      { priceEur: '', packSize: 10 },
+      { priceEur: null, packSize: 10 },
+      { priceEur: 0, packSize: 10 },
+      { priceEur: 'free', packSize: 10 },
+    ]) {
+      const res = await fetch(`${baseUrl}/api/stores/tesco-ie/prices/saffron-threads-test`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      expect(res.status).toBe(400);
+    }
+
+    const recipeRes = await fetch(`${baseUrl}/api/recipes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Saffron Broth Test',
+        servings: 2,
+        ingredients: [
+          {
+            id: 'ing-saffron',
+            ingredientId: 'saffron-threads-test',
+            name: 'Saffron threads',
+            quantity: 2,
+            unit: 'g',
+            orderIndex: 0,
+          },
+        ],
+        steps: [
+          {
+            id: 'step-saffron',
+            stageIndex: 0,
+            stageLabel: 'Simmer',
+            instruction: 'Steep saffron threads.',
+            ingredientIds: ['ing-saffron'],
+          },
+        ],
+      }),
+    });
+    expect(recipeRes.status).toBe(201);
+    const saffronRecipe = (await recipeRes.json()) as { id: string };
+
+    const recipesRes = await fetch(`${baseUrl}/api/recipes`);
+    const recipesData = (await recipesRes.json()) as {
+      metricsByRecipeId: Record<string, { missingPriceIngredientIds: string[] }>;
+    };
+    expect(recipesData.metricsByRecipeId[saffronRecipe.id]?.missingPriceIngredientIds).toEqual([
+      'saffron-threads-test',
+    ]);
+  });
+
+  it('validates ProfileTab store price drafts strictly before submission', () => {
+    expect(parseStorePriceDraft({ priceEur: '', packSize: '500' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '   ', packSize: '500' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '0', packSize: '500' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '0.00', packSize: '500' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '0.001', packSize: '500' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '-1.25', packSize: '500' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: 'abc', packSize: '500' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '500.01', packSize: '500' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '3.50', packSize: '' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '3.50', packSize: '0' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '3.50', packSize: '-5' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '3.50', packSize: 'abc' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: '3.50', packSize: '100001' }).ok).toBe(false);
+    expect(parseStorePriceDraft({ priceEur: ' 4.49 ', packSize: ' 500 ' })).toEqual({
+      ok: true,
+      priceEur: 4.49,
+      packSize: 500,
+    });
   });
 
   it('strips non-http sourceUrl on manual recipe create (S6 regression)', async () => {
