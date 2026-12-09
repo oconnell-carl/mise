@@ -898,34 +898,61 @@ export function createApp(db: MiseDb) {
       res.status(400).json({ error: 'Unknown storeId.' });
       return;
     }
-    const priceEur = Number(req.body?.priceEur);
-    const packSize = Number(req.body?.packSize);
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+    const rawPriceEur = body.priceEur;
+    const rawPackSize = body.packSize;
     if (
-      !Number.isFinite(priceEur) ||
-      priceEur < 0 ||
-      priceEur > INGREDIENT_BOUNDS.maxStorePriceEur ||
-      !Number.isFinite(packSize) ||
-      packSize <= 0 ||
-      packSize > INGREDIENT_BOUNDS.maxPackSize
+      typeof rawPriceEur !== 'number' ||
+      !Number.isFinite(rawPriceEur) ||
+      rawPriceEur <= 0 ||
+      rawPriceEur > INGREDIENT_BOUNDS.maxStorePriceEur
     ) {
       res.status(400).json({
-        error: `Valid priceEur (0–${INGREDIENT_BOUNDS.maxStorePriceEur}) and packSize (> 0 and <= ${INGREDIENT_BOUNDS.maxPackSize}) are required.`,
+        error: `priceEur must be a number greater than 0 and at most ${INGREDIENT_BOUNDS.maxStorePriceEur}.`,
       });
       return;
     }
+    const roundedPriceEur = Math.round(rawPriceEur * 100) / 100;
+    if (roundedPriceEur <= 0) {
+      res.status(400).json({
+        error: `priceEur must be at least €0.01 and at most €${INGREDIENT_BOUNDS.maxStorePriceEur}.`,
+      });
+      return;
+    }
+    if (
+      typeof rawPackSize !== 'number' ||
+      !Number.isFinite(rawPackSize) ||
+      rawPackSize <= 0 ||
+      rawPackSize > INGREDIENT_BOUNDS.maxPackSize
+    ) {
+      res.status(400).json({
+        error: `packSize must be a number greater than 0 and at most ${INGREDIENT_BOUNDS.maxPackSize}.`,
+      });
+      return;
+    }
+    const validBaseUnitSet = new Set<string>(ALL_BASE_UNITS);
     const existing = db.getStorePrices(storeId).find((p) => p.ingredientId === ingredientId);
+    const packUnit: BaseUnit =
+      typeof body.packUnit === 'string' && validBaseUnitSet.has(body.packUnit)
+        ? (body.packUnit as BaseUnit)
+        : existing?.packUnit ?? 'g';
     const updated: StorePrice = {
       storeId,
       ingredientId,
-      packSize,
-      packUnit: req.body?.packUnit ?? existing?.packUnit ?? 'g',
-      priceEur: Math.round(priceEur * 100) / 100,
-      productName: typeof req.body?.productName === 'string' && req.body.productName.trim()
-        ? req.body.productName.trim()
-        : existing?.productName ?? ingredientId,
-      brand: typeof req.body?.brand === 'string' && req.body.brand.trim()
-        ? req.body.brand.trim()
-        : existing?.brand,
+      packSize: rawPackSize,
+      packUnit,
+      priceEur: roundedPriceEur,
+      productName:
+        typeof body.productName === 'string' && body.productName.trim()
+          ? body.productName.trim()
+          : existing?.productName ?? ingredientId,
+      brand:
+        typeof body.brand === 'string' && body.brand.trim()
+          ? body.brand.trim()
+          : existing?.brand,
       sku: existing?.sku,
       imageUrl: existing?.imageUrl,
       pricePerUnit: existing?.pricePerUnit,
