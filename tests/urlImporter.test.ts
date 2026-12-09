@@ -1,13 +1,18 @@
-import { describe, it, expect } from 'vitest';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, afterEach, beforeAll, describe, it, expect } from 'vitest';
 import {
   assertSafePublicUrl,
   extractRecipeImageUrl,
+  fetchPublicHtml,
   inferAllergensFromName,
   isBlockedIp,
   isHttpUrl,
   matchCatalogIngredient,
   parseIngredientLine,
   parseRecipeFromHtml,
+  type PinnedHttpRequest,
+  type PublicDnsLookup,
 } from '../src/server/urlImporter.js';
 import { extractEurPriceFromHtml } from '../src/server/storeFetcher.js';
 import { SEED_INGREDIENTS } from '../src/server/seedData.js';
@@ -205,5 +210,470 @@ describe('storeFetcher price extraction', () => {
 
   it('extracts EUR price from HTML text fallback', () => {
     expect(extractEurPriceFromHtml('<span class="price">€2.79</span>')).toBe(2.79);
+  });
+});
+
+interface ObservedLookup {
+  hostname: string;
+  pinnedAll: Array<{ address: string; family: number }>;
+  pinnedSingle: { address: string; family: number };
+}
+
+function createLoopbackMockTransport(serverPort: number): {
+  observedLookups: ObservedLookup[];
+  requestedUrls: string[];
+  requests: http.ClientRequest[];
+  requestHttp: PinnedHttpRequest;
+} {
+  const observedLookups: ObservedLookup[] = [];
+  const requestedUrls: string[] = [];
+  const requests: http.ClientRequest[] = [];
+
+  const requestHttp: PinnedHttpRequest = (options, callback) => {
+    const hostname = String(options.hostname ?? '');
+    const path = String(options.path ?? '/');
+    requestedUrls.push(`${hostname}${path}`);
+
+    if (options.lookup) {
+      let pinnedAll: Array<{ address: string; family: number }> = [];
+      let pinnedSingle = { address: '', family: 0 };
+
+      options.lookup(hostname, { all: true }, (_err, addresses) => {
+        if (Array.isArray(addresses)) {
+          pinnedAll = addresses.map((entry) => ({
+            address: entry.address,
+            family: entry.family,
+          }));
+        }
+      });
+
+      options.lookup(hostname, { all: false }, (_err, address, family) => {
+        if (typeof address === 'string') {
+          pinnedSingle = { address, family: family ?? 0 };
+        }
+      });
+
+      observedLookups.push({ hostname, pinnedAll, pinnedSingle });
+    }
+
+    const req = http.request(
+      {
+        ...options,
+        port: serverPort,
+        lookup: (_host, opts, cb) => {
+          if (opts?.all) {
+            cb(null, [{ address: '127.0.0.1', family: 4 }]);
+            return;
+          }
+          cb(null, '127.0.0.1', 4);
+        },
+      },
+      callback
+    );
+    requests.push(req);
+    return req;
+  };
+
+  return { observedLookups, requestedUrls, requests, requestHttp };
+}
+
+describe('fetchPublicHtml HTTP, redirect, SSRF, 2 MB cap, and timeout handling', () => {
+  const TWO_MEGABYTES = 2 * 1024 * 1024;
+  let server: http.Server;
+  let serverPort: number;
+  let activeHandler: (req: http.IncomingMessage, res: http.ServerResponse) => void = (_req, res) => {
+    res.writeHead(404);
+    res.end('Not found');
+  };
+  const openResponses = new Set<http.ServerResponse>();
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      openResponses.add(res);
+      res.on('close', () => {
+        openResponses.delete(res);
+      });
+      activeHandler(req, res);
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => {
+        serverPort = (server.address() as AddressInfo).port;
+        resolve();
+      });
+    });
+  });
+
+  afterEach(() => {
+    for (const res of openResponses) {
+      res.destroy();
+    }
+    openResponses.clear();
+  });
+
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('follows valid public redirects and pins the validated IP against DNS rebinding', async () => {
+    activeHandler = (req, res) => {
+      if (req.url === '/start') {
+        res.writeHead(302, { Location: '/step-2' });
+        res.end();
+        return;
+      }
+      if (req.url === '/step-2') {
+        res.writeHead(301, { Location: `http://cdn.example:${serverPort}/final` });
+        res.end();
+        return;
+      }
+      if (req.url === '/final') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><body>Pinned Recipe</body></html>');
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    };
+
+    const transport = createLoopbackMockTransport(serverPort);
+    let recipesLookupCount = 0;
+    let dnsReboundAttempted = false;
+    const lookupDns: PublicDnsLookup = async (hostname) => {
+      if (hostname === 'recipes.example') {
+        recipesLookupCount += 1;
+        if (recipesLookupCount === 1) {
+          return [{ address: '198.51.100.10', family: 4 }];
+        }
+        if (recipesLookupCount === 2) {
+          return [{ address: '192.0.2.25', family: 4 }];
+        }
+        dnsReboundAttempted = true;
+        return [{ address: '127.0.0.1', family: 4 }];
+      }
+      if (hostname === 'cdn.example') {
+        return [{ address: '203.0.113.20', family: 4 }];
+      }
+      throw new Error(`Unexpected hostname lookup: ${hostname}`);
+    };
+
+    const result = await fetchPublicHtml(
+      `http://recipes.example:${serverPort}/start`,
+      undefined,
+      undefined,
+      { lookupDns, requestHttp: transport.requestHttp }
+    );
+
+    expect(result).toEqual({
+      html: '<html><body>Pinned Recipe</body></html>',
+      finalUrl: `http://cdn.example:${serverPort}/final`,
+    });
+    expect(dnsReboundAttempted).toBe(false);
+    expect(recipesLookupCount).toBe(2);
+    expect(transport.observedLookups).toEqual([
+      {
+        hostname: 'recipes.example',
+        pinnedAll: [{ address: '198.51.100.10', family: 4 }],
+        pinnedSingle: { address: '198.51.100.10', family: 4 },
+      },
+      {
+        hostname: 'recipes.example',
+        pinnedAll: [{ address: '192.0.2.25', family: 4 }],
+        pinnedSingle: { address: '192.0.2.25', family: 4 },
+      },
+      {
+        hostname: 'cdn.example',
+        pinnedAll: [{ address: '203.0.113.20', family: 4 }],
+        pinnedSingle: { address: '203.0.113.20', family: 4 },
+      },
+    ]);
+  });
+
+  it.each([
+    { label: 'IPv4 loopback', target: 'http://127.0.0.1:8080/admin' },
+    { label: 'IPv6 loopback', target: 'http://[::1]:8080/admin' },
+    { label: 'localhost hostname', target: 'http://localhost:8080/admin' },
+    { label: 'RFC 1918 10/8', target: 'http://10.0.0.1/internal' },
+    { label: 'RFC 1918 172.16/12', target: 'http://172.16.0.1/internal' },
+    { label: 'RFC 1918 192.168/16', target: 'http://192.168.0.1/internal' },
+    { label: 'link-local metadata', target: 'http://169.254.169.254/latest/meta-data/' },
+    { label: 'CGNAT / Tailscale IP', target: 'http://100.64.0.1/service' },
+    { label: 'Tailscale .ts.net domain', target: 'https://node.example.ts.net/recipe' },
+    { label: 'non-HTTP scheme', target: 'file:///etc/passwd' },
+  ])('rejects redirects from a public target to $label', async ({ target }) => {
+    activeHandler = (_req, res) => {
+      res.writeHead(302, { Location: target });
+      res.end();
+    };
+
+    const transport = createLoopbackMockTransport(serverPort);
+    const lookupDns: PublicDnsLookup = async (hostname) => {
+      if (hostname === 'recipes.example') {
+        return [{ address: '198.51.100.10', family: 4 }];
+      }
+      throw new Error(`Unexpected hostname lookup: ${hostname}`);
+    };
+
+    await expect(
+      fetchPublicHtml(`http://recipes.example:${serverPort}/entry`, undefined, undefined, {
+        lookupDns,
+        requestHttp: transport.requestHttp,
+      })
+    ).rejects.toThrow(/not allowed|Only http:\/\/ and https:\/\//);
+
+    expect(transport.requestedUrls).toEqual(['recipes.example/entry']);
+  });
+
+  it.each([
+    {
+      label: 'loopback IP via DNS',
+      records: [{ address: '127.0.0.1', family: 4 }],
+    },
+    {
+      label: 'RFC 1918 IP via DNS',
+      records: [{ address: '10.0.0.5', family: 4 }],
+    },
+    {
+      label: 'link-local IP via DNS',
+      records: [{ address: '169.254.169.254', family: 4 }],
+    },
+    {
+      label: 'CGNAT / Tailscale IP via DNS',
+      records: [{ address: '100.64.0.2', family: 4 }],
+    },
+    {
+      label: 'IPv4-mapped loopback IPv6 via DNS',
+      records: [{ address: '::ffff:127.0.0.1', family: 6 }],
+    },
+    {
+      label: 'mixed public and private records via DNS',
+      records: [
+        { address: '203.0.113.5', family: 4 },
+        { address: '172.16.0.9', family: 4 },
+      ],
+    },
+  ])('rejects redirects to a hostname resolving to $label', async ({ records }) => {
+    activeHandler = (_req, res) => {
+      res.writeHead(302, { Location: `http://rebind.example:${serverPort}/secret` });
+      res.end();
+    };
+
+    const transport = createLoopbackMockTransport(serverPort);
+    const lookupDns: PublicDnsLookup = async (hostname) => {
+      if (hostname === 'recipes.example') {
+        return [{ address: '198.51.100.10', family: 4 }];
+      }
+      if (hostname === 'rebind.example') {
+        return records;
+      }
+      throw new Error(`Unexpected hostname lookup: ${hostname}`);
+    };
+
+    await expect(
+      fetchPublicHtml(`http://recipes.example:${serverPort}/start`, undefined, undefined, {
+        lookupDns,
+        requestHttp: transport.requestHttp,
+      })
+    ).rejects.toThrow('URL resolves to a private or loopback IP address.');
+
+    expect(transport.requestedUrls).toEqual(['recipes.example/start']);
+  });
+
+  it('allows up to MAX_REDIRECTS (5) hops and rejects chains exceeding MAX_REDIRECTS or looping', async () => {
+    activeHandler = (req, res) => {
+      const hopMatch = req.url?.match(/^\/hop\/(\d+)$/);
+      if (hopMatch) {
+        const current = Number(hopMatch[1]);
+        if (current < 5) {
+          res.writeHead(302, { Location: `/hop/${current + 1}` });
+          res.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><body>Hop 5 OK</body></html>');
+        return;
+      }
+
+      const chainMatch = req.url?.match(/^\/chain\/(\d+)$/);
+      if (chainMatch) {
+        const current = Number(chainMatch[1]);
+        res.writeHead(302, { Location: `/chain/${current + 1}` });
+        res.end();
+        return;
+      }
+
+      if (req.url === '/loop') {
+        res.writeHead(302, { Location: '/loop' });
+        res.end();
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
+    };
+
+    const lookupDns: PublicDnsLookup = async () => [{ address: '198.51.100.10', family: 4 }];
+
+    const okTransport = createLoopbackMockTransport(serverPort);
+    const okResult = await fetchPublicHtml(
+      `http://recipes.example:${serverPort}/hop/0`,
+      undefined,
+      undefined,
+      { lookupDns, requestHttp: okTransport.requestHttp }
+    );
+    expect(okResult).toEqual({
+      html: '<html><body>Hop 5 OK</body></html>',
+      finalUrl: `http://recipes.example:${serverPort}/hop/5`,
+    });
+    expect(okTransport.requestedUrls).toHaveLength(6);
+
+    const tooManyTransport = createLoopbackMockTransport(serverPort);
+    await expect(
+      fetchPublicHtml(`http://recipes.example:${serverPort}/chain/0`, undefined, undefined, {
+        lookupDns,
+        requestHttp: tooManyTransport.requestHttp,
+      })
+    ).rejects.toThrow('Recipe URL exceeded maximum redirect limit.');
+    expect(tooManyTransport.requestedUrls).toHaveLength(6);
+
+    const loopTransport = createLoopbackMockTransport(serverPort);
+    await expect(
+      fetchPublicHtml(`http://recipes.example:${serverPort}/loop`, undefined, undefined, {
+        lookupDns,
+        requestHttp: loopTransport.requestHttp,
+      })
+    ).rejects.toThrow('Recipe URL exceeded maximum redirect limit.');
+    expect(loopTransport.requestedUrls).toHaveLength(6);
+  });
+
+  it('rejects responses whose Content-Length header exceeds the 2 MB cap', async () => {
+    let resolveServerClosed!: () => void;
+    const serverClosed = new Promise<void>((resolve) => {
+      resolveServerClosed = resolve;
+    });
+
+    activeHandler = (_req, res) => {
+      res.on('close', () => {
+        resolveServerClosed();
+      });
+      res.writeHead(200, {
+        'Content-Type': 'text/html',
+        'Content-Length': String(TWO_MEGABYTES + 1),
+      });
+      res.write('<html><body>partial');
+    };
+
+    const transport = createLoopbackMockTransport(serverPort);
+    const lookupDns: PublicDnsLookup = async () => [{ address: '198.51.100.10', family: 4 }];
+
+    await expect(
+      fetchPublicHtml(`http://recipes.example:${serverPort}/too-large-header`, undefined, undefined, {
+        lookupDns,
+        requestHttp: transport.requestHttp,
+      })
+    ).rejects.toThrow('Recipe page exceeded the 2 MB size limit.');
+
+    expect(transport.requests[0]?.destroyed).toBe(true);
+    await serverClosed;
+  });
+
+  it('aborts and rejects chunked responses exceeding the 2 MB streaming cap without Content-Length', async () => {
+    const chunk = Buffer.alloc(64 * 1024, 'a');
+    const totalChunks = 64;
+    let chunksAttempted = 0;
+    let resolveServerClosed!: () => void;
+    const serverClosed = new Promise<void>((resolve) => {
+      resolveServerClosed = resolve;
+    });
+
+    activeHandler = (_req, res) => {
+      res.writeHead(200, {
+        'Content-Type': 'text/html',
+        'Transfer-Encoding': 'chunked',
+      });
+      const writeNext = () => {
+        if (res.destroyed || res.writableEnded) {
+          return;
+        }
+        if (chunksAttempted >= totalChunks) {
+          res.end();
+          return;
+        }
+        chunksAttempted += 1;
+        res.write(chunk, () => {
+          setImmediate(writeNext);
+        });
+      };
+      res.on('close', () => {
+        resolveServerClosed();
+      });
+      writeNext();
+    };
+
+    const transport = createLoopbackMockTransport(serverPort);
+    const lookupDns: PublicDnsLookup = async () => [{ address: '198.51.100.10', family: 4 }];
+
+    await expect(
+      fetchPublicHtml(`http://recipes.example:${serverPort}/too-large-chunked`, undefined, undefined, {
+        lookupDns,
+        requestHttp: transport.requestHttp,
+      })
+    ).rejects.toThrow('Recipe page exceeded the 2 MB size limit.');
+
+    expect(transport.requests[0]?.destroyed).toBe(true);
+    await serverClosed;
+    expect(chunksAttempted).toBeLessThan(totalChunks);
+  });
+
+  it('accepts chunked responses within the 2 MB cap and rejects non-2xx HTTP status codes', async () => {
+    activeHandler = (req, res) => {
+      if (req.url === '/ok-chunked') {
+        res.writeHead(200, {
+          'Content-Type': 'text/html',
+          'Transfer-Encoding': 'chunked',
+        });
+        res.write('<html><body>');
+        res.write('Chunked Recipe');
+        res.end('</body></html>');
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Missing');
+    };
+
+    const transport = createLoopbackMockTransport(serverPort);
+    const lookupDns: PublicDnsLookup = async () => [{ address: '198.51.100.10', family: 4 }];
+
+    const ok = await fetchPublicHtml(
+      `http://recipes.example:${serverPort}/ok-chunked`,
+      undefined,
+      undefined,
+      { lookupDns, requestHttp: transport.requestHttp }
+    );
+    expect(ok.html).toBe('<html><body>Chunked Recipe</body></html>');
+
+    await expect(
+      fetchPublicHtml(`http://recipes.example:${serverPort}/missing`, undefined, undefined, {
+        lookupDns,
+        requestHttp: transport.requestHttp,
+      })
+    ).rejects.toThrow('Recipe URL returned HTTP 404.');
+  });
+
+  it('rejects stalled requests when the request timeout elapses', async () => {
+    activeHandler = (_req, _res) => {
+      return;
+    };
+
+    const transport = createLoopbackMockTransport(serverPort);
+    const lookupDns: PublicDnsLookup = async () => [{ address: '198.51.100.10', family: 4 }];
+
+    await expect(
+      fetchPublicHtml(`http://recipes.example:${serverPort}/slow`, undefined, undefined, {
+        timeoutMs: 80,
+        lookupDns,
+        requestHttp: transport.requestHttp,
+      })
+    ).rejects.toThrow('Recipe URL request timed out.');
   });
 });

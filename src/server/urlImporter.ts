@@ -55,7 +55,32 @@ export interface ValidatedPublicTarget {
   family: 4 | 6;
 }
 
-export async function assertSafePublicUrl(rawUrl: string): Promise<ValidatedPublicTarget> {
+export type PublicDnsLookup = (
+  hostname: string
+) => Promise<Array<{ address: string; family: number }>>;
+
+export type PinnedHttpRequest = (
+  options: http.RequestOptions,
+  callback: (res: http.IncomingMessage) => void
+) => http.ClientRequest;
+
+export interface FetchPublicHtmlOptions {
+  timeoutMs?: number;
+  lookupDns?: PublicDnsLookup;
+  requestHttp?: PinnedHttpRequest;
+  requestHttps?: PinnedHttpRequest;
+}
+
+async function defaultDnsLookup(
+  hostname: string
+): Promise<Array<{ address: string; family: number }>> {
+  return dns.lookup(hostname, { all: true });
+}
+
+export async function assertSafePublicUrl(
+  rawUrl: string,
+  lookupDns: PublicDnsLookup = defaultDnsLookup
+): Promise<ValidatedPublicTarget> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
@@ -85,7 +110,7 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<ValidatedPubl
     return { url: parsed, address: host, family: ipVer };
   }
 
-  const records = await dns.lookup(host, { all: true });
+  const records = await lookupDns(host);
   if (records.length === 0) {
     throw new Error('Could not resolve hostname.');
   }
@@ -149,13 +174,14 @@ export function isSafeRecipeImageUrl(raw?: string, allowLocalAsset = true): bool
 export async function fetchPublicHtml(
   rawUrl: string,
   maxRedirects = MAX_REDIRECTS,
-  maxBytes = MAX_HTML_BYTES
+  maxBytes = MAX_HTML_BYTES,
+  options?: FetchPublicHtmlOptions
 ): Promise<{ html: string; finalUrl: string }> {
   let currentUrl = rawUrl;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const target = await assertSafePublicUrl(currentUrl);
-    const response = await requestPinnedOnce(target, maxBytes);
+    const target = await assertSafePublicUrl(currentUrl, options?.lookupDns);
+    const response = await requestPinnedOnce(target, maxBytes, options);
 
     if (
       response.statusCode >= 300 &&
@@ -181,20 +207,31 @@ export async function fetchPublicHtml(
 
 function requestPinnedOnce(
   target: ValidatedPublicTarget,
-  maxBytes: number
+  maxBytes: number,
+  options?: FetchPublicHtmlOptions
 ): Promise<{ statusCode: number; location?: string; body: string }> {
   return new Promise((resolve, reject) => {
     const isHttps = target.url.protocol === 'https:';
-    const mod = isHttps ? https : http;
-    const req = mod.request(
+    const requestFn = isHttps
+      ? (options?.requestHttps ?? https.request)
+      : (options?.requestHttp ?? http.request);
+    const timeoutMs =
+      options?.timeoutMs !== undefined && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+        ? options.timeoutMs
+        : FETCH_TIMEOUT_MS;
+    const req = requestFn(
       {
         protocol: target.url.protocol,
         hostname: target.url.hostname,
         port: target.url.port || (isHttps ? 443 : 80),
         path: `${target.url.pathname}${target.url.search}`,
         method: 'GET',
-        timeout: FETCH_TIMEOUT_MS,
-        lookup: (_host, _opts, cb) => {
+        timeout: timeoutMs,
+        lookup: (_host, opts, cb) => {
+          if (opts?.all) {
+            cb(null, [{ address: target.address, family: target.family }]);
+            return;
+          }
           cb(null, target.address, target.family);
         },
         headers: {
