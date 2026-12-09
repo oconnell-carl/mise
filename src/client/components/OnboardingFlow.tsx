@@ -21,6 +21,8 @@ import {
   ALL_APPLIANCES,
   ALL_DIETARY_TAGS,
   FOOD_PRIORITY_OPTIONS,
+  MAX_WEEKLY_BUDGET_EUR,
+  MIN_WEEKLY_BUDGET_EUR,
   type Allergen,
   type Appliance,
   type DietaryTag,
@@ -43,8 +45,13 @@ interface OnboardingFlowProps {
 }
 
 const TOTAL_STEPS = 7;
-const MIN_BUDGET = 30;
-const MAX_BUDGET = 200;
+
+export function resolveInitialOnboardingBudget(savedBudgetEur: number): number {
+  return Math.min(
+    MAX_WEEKLY_BUDGET_EUR,
+    Math.max(MIN_WEEKLY_BUDGET_EUR, savedBudgetEur)
+  );
+}
 
 type NutritionPresetId = 'balanced' | 'high-protein' | 'lighter' | 'custom';
 
@@ -147,7 +154,7 @@ export function OnboardingFlow({
 
   const [selectedStoreId, setSelectedStoreId] = useState<StoreId>(initialSettings.selectedStoreId);
   const [weeklyBudgetEur, setWeeklyBudgetEur] = useState<number>(() =>
-    Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, Math.round(initialSettings.weeklyBudgetEur / 5) * 5))
+    resolveInitialOnboardingBudget(initialSettings.weeklyBudgetEur)
   );
   const [servings, setServings] = useState<number>(initialSettings.servings);
   const [kidFriendly, setKidFriendly] = useState<boolean>(Boolean(initialSettings.kidFriendly));
@@ -186,7 +193,10 @@ export function OnboardingFlow({
     [stores, selectedStoreId]
   );
 
-  const budgetPercent = ((weeklyBudgetEur - MIN_BUDGET) / (MAX_BUDGET - MIN_BUDGET)) * 100;
+  const budgetPercent =
+    ((weeklyBudgetEur - MIN_WEEKLY_BUDGET_EUR) /
+      (MAX_WEEKLY_BUDGET_EUR - MIN_WEEKLY_BUDGET_EUR)) *
+    100;
 
   const togglePriority = (id: string) => {
     setFoodPriorities((prev) =>
@@ -447,8 +457,8 @@ export function OnboardingFlow({
                   <input
                     type="range"
                     aria-label="Weekly grocery budget in EUR"
-                    min={MIN_BUDGET}
-                    max={MAX_BUDGET}
+                    min={MIN_WEEKLY_BUDGET_EUR}
+                    max={MAX_WEEKLY_BUDGET_EUR}
                     step={5}
                     value={weeklyBudgetEur}
                     onChange={(e) => setWeeklyBudgetEur(Number(e.target.value))}
@@ -458,8 +468,8 @@ export function OnboardingFlow({
                     }}
                   />
                   <div className="flex items-center justify-between text-xs tabular-nums text-ash">
-                    <span>€{MIN_BUDGET}</span>
-                    <span>€{MAX_BUDGET}</span>
+                    <span>€{MIN_WEEKLY_BUDGET_EUR}</span>
+                    <span>€{MAX_WEEKLY_BUDGET_EUR}</span>
                   </div>
                 </div>
               </div>

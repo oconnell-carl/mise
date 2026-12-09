@@ -24,6 +24,8 @@ import {
   type StoreId,
   type StoreInfo,
   type StorePrice,
+  MAX_WEEKLY_BUDGET_EUR,
+  MIN_WEEKLY_BUDGET_EUR,
 } from '../../shared/types.js';
 import { INGREDIENT_BOUNDS } from '../../shared/ingredientResolution.js';
 import { formatEur } from '../../shared/units.js';
@@ -56,8 +58,16 @@ interface ProfileTabProps {
   onRestartOnboarding: () => void;
 }
 
-const MIN_BUDGET = 15;
-const MAX_BUDGET = 500;
+export type BudgetCommit = { budgetDraft: number; persist: boolean };
+
+export function resolveBudgetCommit(value: number, savedBudgetEur: number): BudgetCommit {
+  const rounded = Math.round(value * 100) / 100;
+  const budgetDraft = Math.min(
+    MAX_WEEKLY_BUDGET_EUR,
+    Math.max(MIN_WEEKLY_BUDGET_EUR, rounded)
+  );
+  return { budgetDraft, persist: budgetDraft !== savedBudgetEur };
+}
 
 export type StorePriceDraftResult =
   | { ok: true; priceEur: number; packSize: number }
@@ -136,16 +146,21 @@ export function ProfileTab({
   }
 
   const commitBudget = (value: number) => {
-    const clamped = Math.min(MAX_BUDGET, Math.max(MIN_BUDGET, Math.round(value)));
-    setBudgetDraft(clamped);
-    if (clamped !== settings.weeklyBudgetEur) {
-      void onUpdateSettings({ weeklyBudgetEur: clamped });
+    const commit = resolveBudgetCommit(value, settings.weeklyBudgetEur);
+    setBudgetDraft(commit.budgetDraft);
+    if (commit.persist) {
+      void onUpdateSettings({ weeklyBudgetEur: commit.budgetDraft });
     }
   };
 
   const budgetSliderPct = Math.min(
     100,
-    Math.max(0, ((budgetDraft - MIN_BUDGET) / (MAX_BUDGET - MIN_BUDGET)) * 100)
+    Math.max(
+      0,
+      ((budgetDraft - MIN_WEEKLY_BUDGET_EUR) /
+        (MAX_WEEKLY_BUDGET_EUR - MIN_WEEKLY_BUDGET_EUR)) *
+        100
+    )
   );
 
   const storePricesForSelected = prices.filter((p) => p.storeId === settings.selectedStoreId);
@@ -209,11 +224,11 @@ export function ProfileTab({
                 <input
                   type="number"
                   aria-label="Weekly Budget Cap (EUR)"
-                  min={MIN_BUDGET}
-                  max={MAX_BUDGET}
+                  min={MIN_WEEKLY_BUDGET_EUR}
+                  max={MAX_WEEKLY_BUDGET_EUR}
                   step={5}
                   value={budgetDraft}
-                  onChange={(e) => setBudgetDraft(Number(e.target.value) || MIN_BUDGET)}
+                  onChange={(e) => setBudgetDraft(Number(e.target.value) || MIN_WEEKLY_BUDGET_EUR)}
                   onBlur={() => commitBudget(budgetDraft)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') commitBudget(budgetDraft);
@@ -227,8 +242,8 @@ export function ProfileTab({
               <input
                 type="range"
                 aria-label="Weekly budget slider"
-                min={MIN_BUDGET}
-                max={MAX_BUDGET}
+                min={MIN_WEEKLY_BUDGET_EUR}
+                max={MAX_WEEKLY_BUDGET_EUR}
                 step={5}
                 value={budgetDraft}
                 onChange={(e) => setBudgetDraft(Number(e.target.value))}
@@ -241,8 +256,8 @@ export function ProfileTab({
                 }}
               />
               <div className="flex justify-between text-xs tabular-nums text-ash">
-                <span>€{MIN_BUDGET}</span>
-                <span>€{MAX_BUDGET}</span>
+                <span>€{MIN_WEEKLY_BUDGET_EUR}</span>
+                <span>€{MAX_WEEKLY_BUDGET_EUR}</span>
               </div>
             </div>
           </div>
