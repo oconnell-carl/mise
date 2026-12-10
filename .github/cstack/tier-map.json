@@ -28,6 +28,12 @@
       ".env*"
     ]
   },
+  "suffixes": {
+    "D": [
+      "/.env",
+      ".env"
+    ]
+  },
   "claims": [
     "src/shared/calculations.ts",
     "src/shared/planner.ts",

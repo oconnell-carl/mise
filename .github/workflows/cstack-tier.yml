@@ -24,15 +24,26 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
-          git -c core.quotePath=false diff --no-renames --name-only "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/changed.txt"
-          cat "$RUNNER_TEMP/changed.txt"
-          if git cat-file -e "origin/$BASE_REF:.github/cstack/tier-floor.py" 2>/dev/null \
-             && git cat-file -e "origin/$BASE_REF:.github/cstack/tier-map.json" 2>/dev/null; then
+          if git cat-file -e "origin/$BASE_REF:.github/cstack/tier-floor.py" 2>/dev/null; then
+            echo "Using trusted base checker from origin/$BASE_REF:.github/cstack/tier-floor.py"
             git show "origin/$BASE_REF:.github/cstack/tier-floor.py" > "$RUNNER_TEMP/tier-floor.py"
+          else
+            echo "Bootstrap fallback: using PR checkout .github/cstack/tier-floor.py"
+            cp .github/cstack/tier-floor.py "$RUNNER_TEMP/tier-floor.py"
+          fi
+          if git cat-file -e "origin/$BASE_REF:.github/cstack/tier-map.json" 2>/dev/null; then
+            echo "Using trusted base map from origin/$BASE_REF:.github/cstack/tier-map.json"
             git show "origin/$BASE_REF:.github/cstack/tier-map.json" > "$RUNNER_TEMP/tier-map.json"
           else
-            cp .github/cstack/tier-floor.py "$RUNNER_TEMP/tier-floor.py"
+            echo "Bootstrap fallback: using PR checkout .github/cstack/tier-map.json"
             cp .github/cstack/tier-map.json "$RUNNER_TEMP/tier-map.json"
+          fi
+          if grep -q -- '--null' "$RUNNER_TEMP/tier-floor.py"; then
+            git diff -z --no-renames --name-only "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/changed.txt"
+            tr '\0' '\n' < "$RUNNER_TEMP/changed.txt"
+          else
+            git -c core.quotePath=false diff --no-renames --name-only "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/changed.txt"
+            cat "$RUNNER_TEMP/changed.txt"
           fi
 
       - name: Check the declared tier
@@ -45,7 +56,12 @@ jobs:
           m = re.search(r"\*\*Tier:(?:\*\*\s*|\s*)([ABCD])", body)
           print(m.group(1) if m else "")
           ')
+          extra_args=()
+          if grep -q -- '--null' "$RUNNER_TEMP/tier-floor.py"; then
+            extra_args+=(--null)
+          fi
           python3 "$RUNNER_TEMP/tier-floor.py" \
             --map "$RUNNER_TEMP/tier-map.json" \
             --files "$RUNNER_TEMP/changed.txt" \
-            --declared "$declared"
+            --declared "$declared" \
+            "${extra_args[@]}"
