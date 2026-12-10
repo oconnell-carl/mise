@@ -54,6 +54,7 @@ export const SORT_OPTIONS: ReadonlyArray<readonly [RecipeSortOption, string]> = 
 const HIGH_PROTEIN_MIN_G = 30;
 const BUDGET_MAX_COST_PP_EUR = 2.5;
 
+const LOCAL_RECIPE_IMAGE_RE = /^\/api\/recipe-images\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/;
 const IPV4_DOTTED_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const IPV6_HEX_WORD_RE = /^[0-9a-f]{1,4}$/;
 
@@ -129,14 +130,20 @@ function isBlockedIpv6Words(words: number[]): boolean {
   }
 
   const isIpv4Mapped = firstFiveZero && w5 === 0xffff;
+  const isIpv4Translated =
+    w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0xffff && w5 === 0;
   const isNat64WellKnown =
     w0 === 0x0064 && w1 === 0xff9b && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0;
-  if (isIpv4Mapped || firstSixZero || isNat64WellKnown) {
+  if (isIpv4Mapped || isIpv4Translated || firstSixZero || isNat64WellKnown) {
     return isBlockedIpv4Octets(w6 >> 8, w6 & 0xff);
   }
 
+  if (w0 === 0x0064 && w1 === 0xff9b && w2 === 0x0001) return true;
+  if (w0 === 0x2002 && isBlockedIpv4Octets(w1 >> 8, w1 & 0xff)) return true;
+
   if ((w0 & 0xfe00) === 0xfc00) return true;
   if ((w0 & 0xffc0) === 0xfe80) return true;
+  if ((w0 & 0xffc0) === 0xfec0) return true;
   if ((w0 & 0xff00) === 0xff00) return true;
   return false;
 }
@@ -146,19 +153,23 @@ function isBlockedExternalHost(rawHostname: string): boolean {
   const host = unwrapped.replace(/\.+$/, '');
   if (!host) return true;
 
+  if (unwrapped.includes(':')) {
+    const words = parseIpv6Words(unwrapped);
+    return words === null || isBlockedIpv6Words(words);
+  }
+
   if (
+    !host.includes('.') ||
     host === 'localhost' ||
     host.endsWith('.localhost') ||
     host.endsWith('.local') ||
+    host.endsWith('.localdomain') ||
+    host.endsWith('.lan') ||
+    host.endsWith('.home.arpa') ||
     host.endsWith('.internal') ||
     host.endsWith('.ts.net')
   ) {
     return true;
-  }
-
-  if (unwrapped.includes(':')) {
-    const words = parseIpv6Words(unwrapped);
-    return words === null || isBlockedIpv6Words(words);
   }
 
   const ipv4Octets = parseIpv4Octets(host);
@@ -173,11 +184,7 @@ export function safeExternalUrl(raw?: string): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (
-    trimmed.startsWith('/api/recipe-images/') &&
-    !trimmed.includes('..') &&
-    !trimmed.includes('\\')
-  ) {
+  if (LOCAL_RECIPE_IMAGE_RE.test(trimmed)) {
     return trimmed;
   }
   try {

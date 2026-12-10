@@ -98,6 +98,8 @@ describe('recipeDisplay helpers', () => {
 
     expect(safeExternalUrl('/api/recipe-images/../secret.txt')).toBeNull();
     expect(safeExternalUrl('/api/recipe-images/..\\secret.txt')).toBeNull();
+    expect(safeExternalUrl('/api/recipe-images/%2e%2e/health')).toBeNull();
+    expect(safeExternalUrl('/api/recipe-images/x.svg')).toBeNull();
     expect(safeExternalUrl('/api/other/image.jpg')).toBeNull();
     expect(safeExternalUrl('//example.com/photo.jpg')).toBeNull();
     expect(safeExternalUrl('javascript:alert(1)')).toBeNull();
@@ -115,8 +117,13 @@ describe('recipeDisplay helpers', () => {
       'https://LOCALHOST/photo.jpg',
       'http://localhost./photo.jpg',
       'http://sub.localhost/photo.jpg',
+      'http://router:5000/photo.jpg',
+      'http://intranet/photo.jpg',
       'http://device.local/photo.jpg',
       'http://device.local./photo.jpg',
+      'http://host.localdomain/photo.jpg',
+      'http://printer.lan/photo.jpg',
+      'http://myhost.home.arpa/photo.jpg',
       'http://metadata.internal/status',
       'http://metadata.google.internal/computeMetadata/v1/',
       'http://service.internal./photo.jpg',
@@ -147,9 +154,12 @@ describe('recipeDisplay helpers', () => {
       'http://[fd12:3456:789a::1]/photo.jpg',
       'http://[fe80::1]/photo.jpg',
       'http://[febf::1]/photo.jpg',
+      'http://[fec0::1]/photo.jpg',
       'http://[ff02::1]/photo.jpg',
       'http://[::ffff:127.0.0.1]/photo.jpg',
       'http://[::ffff:7f00:1]/photo.jpg',
+      'http://[::ffff:0:127.0.0.1]/photo.jpg',
+      'http://[::ffff:0:10.0.0.1]/photo.jpg',
       'http://[::ffff:192.168.0.1]/photo.jpg',
       'http://[::ffff:10.0.0.1]/photo.jpg',
       'http://[::ffff:172.16.0.1]/photo.jpg',
@@ -159,6 +169,8 @@ describe('recipeDisplay helpers', () => {
       'http://[::127.0.0.1]/photo.jpg',
       'http://[64:ff9b::127.0.0.1]/photo.jpg',
       'http://[64:ff9b::10.0.0.1]/photo.jpg',
+      'http://[64:ff9b:1::1]/photo.jpg',
+      'http://[2002:7f00:1::]/photo.jpg',
     ];
 
     for (const url of blockedUrls) {
