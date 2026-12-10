@@ -21,19 +21,19 @@ describe('urlImporter SSRF & parsing', () => {
   it('blocks private, loopback, link-local, and Tailscale CGNAT IPs', () => {
     expect(isBlockedIp('127.0.0.1')).toBe(true);
     expect(isBlockedIp('10.0.0.5')).toBe(true);
-    expect(isBlockedIp('192.168.1.20')).toBe(true);
+    expect(isBlockedIp('192.168.0.10')).toBe(true);
     expect(isBlockedIp('172.16.0.1')).toBe(true);
     expect(isBlockedIp('169.254.169.254')).toBe(true);
-    expect(isBlockedIp('100.115.141.96')).toBe(true);
+    expect(isBlockedIp('100.64.0.1')).toBe(true);
     expect(isBlockedIp('::1')).toBe(true);
-    expect(isBlockedIp('93.184.216.34')).toBe(false);
+    expect(isBlockedIp('198.51.100.1')).toBe(false);
   });
 
   it('rejects non-http schemes and localhost URLs', async () => {
     await expect(assertSafePublicUrl('file:///etc/passwd')).rejects.toThrow();
     await expect(assertSafePublicUrl('http://localhost:3847/api/bootstrap')).rejects.toThrow();
-    await expect(assertSafePublicUrl('http://192.168.1.23:8123')).rejects.toThrow();
-    await expect(assertSafePublicUrl('https://home-server.tailf370b4.ts.net')).rejects.toThrow();
+    await expect(assertSafePublicUrl('http://192.168.0.2:8080')).rejects.toThrow();
+    await expect(assertSafePublicUrl('https://node.example.ts.net')).rejects.toThrow();
   });
 
   it('parses ingredient lines with metric and US units cleanly', () => {
@@ -171,13 +171,13 @@ describe('urlImporter SSRF & parsing', () => {
       extractRecipeImageUrl('javascript:alert(1)', 'https://example.com/r')
     ).toBeUndefined();
     expect(
-      extractRecipeImageUrl('http://127.0.0.1:8123/secret.png', 'https://example.com/r')
+      extractRecipeImageUrl('http://127.0.0.1:8080/secret.png', 'https://example.com/r')
     ).toBeUndefined();
     expect(
-      extractRecipeImageUrl('http://192.168.1.1/action', 'https://example.com/r')
+      extractRecipeImageUrl('http://192.168.0.1/action', 'https://example.com/r')
     ).toBeUndefined();
     expect(
-      extractRecipeImageUrl('https://home-server.tailf370b4.ts.net/img.jpg', 'https://example.com/r')
+      extractRecipeImageUrl('https://node.example.ts.net/img.jpg', 'https://example.com/r')
     ).toBeUndefined();
     expect(
       extractRecipeImageUrl('http://localhost:3847/api/health', 'https://example.com/r')
