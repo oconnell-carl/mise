@@ -3,7 +3,7 @@
   "default": "C",
   "_comment": [
     "The minimum tier each path forces.",
-    "A pattern ending in / matches a directory; anything else matches one file.",
+    "A pattern ending in / matches a directory; ending in * matches a path prefix (e.g. .env*); anything else matches one file.",
     "The most specific match wins, and a tie goes to the higher tier.",
     "A change's floor is the highest tier any of its files forces.",
     "The card may declare a higher tier. It may never declare a lower one.",
@@ -24,7 +24,9 @@
       "prisma/migrations/",
       "drizzle/"
     ],
-    "D": []
+    "D": [
+      ".env*"
+    ]
   },
   "claims": [
     "src/shared/calculations.ts",

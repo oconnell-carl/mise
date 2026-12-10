@@ -39,7 +39,12 @@ def load_map(path):
         if isinstance(patterns, str):
             patterns = [patterns]
         for p in patterns:
-            kind = "prefix" if p.endswith("/") else "exact"
+            if p.endswith("/"):
+                kind = "prefix"
+            elif p.endswith("*"):
+                kind = "glob_prefix"
+            else:
+                kind = "exact"
             rules.append((kind, p, tier))
 
     for tier, suffixes in m.get("suffixes", {}).items():
@@ -61,6 +66,11 @@ def tier_for(path, rules, default):
             if path != pattern[:-1] and not path.startswith(pattern):
                 continue
             specificity = len(pattern)
+        elif kind == "glob_prefix":
+            stem = pattern[:-1]
+            if not path.startswith(stem):
+                continue
+            specificity = len(stem)
         elif kind == "exact":
             if path != pattern:
                 continue
