@@ -1,0 +1,549 @@
+{
+  "meta": {
+    "repo": "mise",
+    "root": null,
+    "date": "2026-12-08",
+    "scope": "full",
+    "since": null,
+    "commit": "8107c4a",
+    "branch": "main",
+    "previous": null,
+    "generated_by": "Antigravity · codebase-walkthrough"
+  },
+  "summary": {
+    "one_liner": "A local meal planner, recipe library, and Irish supermarket shopping list app.",
+    "what_it_does": "It plans seven dinners within your weekly euro budget while respecting your allergen, diet, and appliance rules. It calculates meal cost and nutrition from Irish supermarket prices, groups your weekly groceries by aisle, and shows any recipe as a Cooking for Engineers table.",
+    "who_for": "Your household in Ireland, using euros and local supermarket prices on desktop or phone.",
+    "stack": [
+      "React 19",
+      "TypeScript",
+      "Tailwind CSS v4",
+      "Vite",
+      "Express 5",
+      "Node built-in SQLite",
+      "Vitest"
+    ],
+    "deploy": "One local Node process on 127.0.0.1:3847, reachable on your phone over Tailscale. No cloud account and no sync.",
+    "size": "42 source files (16,028 lines of product code), 12 test files (68 tests), and 60 bundled recipe photos"
+  },
+  "system": {
+    "layers": [
+      {
+        "id": "client",
+        "label": "Runs in the browser"
+      },
+      {
+        "id": "logic",
+        "label": "Rules & local API"
+      },
+      {
+        "id": "data",
+        "label": "Storage & fetchers"
+      },
+      {
+        "id": "external",
+        "label": "Outside the app"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "planner_ui",
+        "layer": "client",
+        "label": "Plan & Shop screens",
+        "detail": "Seven-day planner, weekly quiz, meal swaps, and aisle shopping checklist",
+        "risk": "low",
+        "path": "src/client/components"
+      },
+      {
+        "id": "recipe_ui",
+        "layer": "client",
+        "label": "Recipes & Profile screens",
+        "detail": "Recipe library, Standard and Engineer views, URL import, and store price editor",
+        "risk": "low",
+        "path": "src/client/App.tsx"
+      },
+      {
+        "id": "planner",
+        "layer": "logic",
+        "label": "Planner, costs & shopping",
+        "detail": "Enforces budget caps, allergens, portion scaling, nutrition, and aisle totals",
+        "risk": "high",
+        "path": "src/shared"
+      },
+      {
+        "id": "api",
+        "layer": "logic",
+        "label": "Local Express server",
+        "detail": "Validates every write, serves 60 local photos, and runs imports and price syncs",
+        "risk": "high",
+        "path": "src/server/app.ts"
+      },
+      {
+        "id": "cfe",
+        "layer": "logic",
+        "label": "Engineer table & exports",
+        "detail": "Builds Cooking for Engineers tables plus Markdown, CSV, and printable HTML",
+        "risk": "medium",
+        "path": "src/shared/cfe.ts"
+      },
+      {
+        "id": "db",
+        "layer": "data",
+        "label": "Local SQLite database",
+        "detail": "Saves settings, 60 seeded recipes, store prices, weekly plans, and trolley checks",
+        "risk": "high",
+        "path": "src/server/db.ts"
+      },
+      {
+        "id": "store_sync",
+        "layer": "data",
+        "label": "Supermarket price fetcher",
+        "detail": "Searches Dunnes, SuperValu, and Tesco pages with fallback to local prices",
+        "risk": "medium",
+        "path": "src/server/storeFetcher.ts"
+      },
+      {
+        "id": "url_import",
+        "layer": "data",
+        "label": "Recipe URL importer",
+        "detail": "Blocks private networks, fetches public recipe HTML, and derives steps",
+        "risk": "high",
+        "path": "src/server/urlImporter.ts"
+      },
+      {
+        "id": "supermarkets",
+        "layer": "external",
+        "label": "Irish supermarket sites",
+        "detail": "Read-only public price and nutrition lookups for Dunnes, SuperValu, and Tesco",
+        "risk": "medium",
+        "path": null
+      },
+      {
+        "id": "recipe_sites",
+        "layer": "external",
+        "label": "Public recipe websites",
+        "detail": "Read-only recipe pages fetched on demand; no household data leaves your device",
+        "risk": "low",
+        "path": null
+      }
+    ],
+    "edges": [
+      {
+        "from": "planner_ui",
+        "to": "planner",
+        "label": "quiz deck and formatting"
+      },
+      {
+        "from": "planner_ui",
+        "to": "api",
+        "label": "plan saves and checks"
+      },
+      {
+        "from": "recipe_ui",
+        "to": "api",
+        "label": "imports and price edits"
+      },
+      {
+        "from": "recipe_ui",
+        "to": "cfe",
+        "label": "table view and exports"
+      },
+      {
+        "from": "api",
+        "to": "planner",
+        "label": "runs budget and allergen rules"
+      },
+      {
+        "from": "api",
+        "to": "db",
+        "label": "reads and saves household data"
+      },
+      {
+        "from": "api",
+        "to": "store_sync",
+        "label": "store search and refresh"
+      },
+      {
+        "from": "api",
+        "to": "url_import",
+        "label": "public recipe link"
+      },
+      {
+        "from": "store_sync",
+        "to": "supermarkets",
+        "label": "read-only product lookup"
+      },
+      {
+        "from": "url_import",
+        "to": "recipe_sites",
+        "label": "read-only HTML fetch"
+      }
+    ]
+  },
+  "changes": [
+    {
+      "title": "Shopping refresh fix, 60-recipe library, Engineer table redesign, and exports",
+      "outcome": "Reliable phone refreshes, more recipes, cleaner cooking tables, and file exports",
+      "detail": "Expanded the starter catalog from 44 to 60 recipes with bundled photos in src/server/seedRecipesCatalog.ts. Rebuilt src/shared/cfe.ts so merged ingredient streams stay vertically contiguous, added Markdown, CSV, and printable HTML exports in src/shared/export.ts, and added Cache-Control: no-store plus stale-check pruning in src/server/app.ts.",
+      "date": "2026-12-07",
+      "files": 34,
+      "risk": "medium",
+      "url": null
+    },
+    {
+      "title": "Guided three-stage Weekly Dinner Quiz",
+      "outcome": "Craving-based meal picking with strict budget lookahead",
+      "detail": "Added src/shared/weeklyQuiz.ts, src/client/components/WeeklyQuizFlow.tsx, and PUT /api/plans/:weekStart in src/server/app.ts. Each pick checks that enough budget remains for distinct recipes on the rest of the week, and the server rejects any plan that breaks your budget or allergen rules.",
+      "date": "2026-12-07",
+      "files": 9,
+      "risk": "medium",
+      "url": null
+    },
+    {
+      "title": "Original mise visual identity and self-hosted fonts",
+      "outcome": "Warm editorial-kitchen theme with zero third-party font requests",
+      "detail": "Updated src/client/index.css and all screen components to linen, ivory, espresso ink, and burnt copper tokens. Bundled Fraunces and Instrument Sans font files locally under public/fonts/ so pages load offline.",
+      "date": "2026-12-07",
+      "files": 29,
+      "risk": "low",
+      "url": null
+    },
+    {
+      "title": "Recipe discovery with Chef Collections and add-to-week",
+      "outcome": "Faster recipe browsing and one-tap slotting into any day",
+      "detail": "Added Chef Collection filters, cuisine search, and sorting by cost, time, protein, and calories in src/client/components/RecipesView.tsx and src/client/recipeDisplay.ts. Added src/client/components/AddToWeekSheet.tsx to place any dish onto a chosen day.",
+      "date": "2026-12-07",
+      "files": 6,
+      "risk": "low",
+      "url": null
+    },
+    {
+      "title": "Catalog expansion to 44 dishes and SQLite v2 migration",
+      "outcome": "Safe database upgrades that keep your edits and live store prices",
+      "detail": "Added 30 dishes inspired by Babish, Joshua Weissman, and Bon Appétit with local photos. Added an idempotent PRAGMA user_version migration in src/server/db.ts so existing databases gain new starter recipes without losing custom edits.",
+      "date": "2026-12-07",
+      "files": 37,
+      "risk": "high",
+      "url": null
+    },
+    {
+      "title": "Seven-step onboarding and preference-aware planner scoring",
+      "outcome": "First-run setup that tunes weekly plans to your household",
+      "detail": "Added src/client/components/OnboardingFlow.tsx for servings, budget cap, store, allergens, appliances, food priorities, and nutrition targets. Updated src/shared/planner.ts to score meals by those preferences while never breaking hard allergen or budget limits.",
+      "date": "2026-12-07",
+      "files": 10,
+      "risk": "medium",
+      "url": null
+    },
+    {
+      "title": "Core v1 app, Dunnes and SuperValu live sync, and redesigned tabs",
+      "outcome": "Complete local meal-planning, pricing, and shopping foundation",
+      "detail": "Built the Express 5 and SQLite server, SSRF-safe URL recipe importer in src/server/urlImporter.ts, live Wynshop product and nutrition lookup in src/server/storeFetcher.ts, and the mobile-first Plan, Recipes, Shop, and Profile tabs.",
+      "date": "2026-12-07",
+      "files": 52,
+      "risk": "high",
+      "url": null
+    }
+  ],
+  "risks": [
+    {
+      "module": "src/shared/planner.ts, src/shared/weeklyQuiz.ts",
+      "label": "Budget cap and allergen rules",
+      "consequence": "high",
+      "coverage": "high",
+      "why": "A mistake here could pick a meal with a blocked allergen or push the week over your euro budget cap.",
+      "test": "tests/planner.test.ts, tests/weeklyQuiz.test.ts, tests/api.test.ts",
+      "action": "Keep allergen and budget checks enforced on the server in src/server/app.ts as well as in the browser."
+    },
+    {
+      "module": "src/shared/calculations.ts, src/shared/units.ts",
+      "label": "Cost, nutrition, and shopping math",
+      "consequence": "high",
+      "coverage": "high",
+      "why": "Wrong unit conversion or pack math makes every meal price, macro figure, and grocery quantity look believable while being wrong.",
+      "test": "tests/calculations.test.ts, tests/groceryList.test.ts, tests/recipeDisplay.test.ts",
+      "action": "Add a regression test with hand-checked euro and gram totals whenever you add a unit or pack rule."
+    },
+    {
+      "module": "src/server/urlImporter.ts",
+      "label": "Recipe URL fetcher and private-network guard",
+      "consequence": "high",
+      "coverage": "medium",
+      "why": "Because the local server fetches links you paste, a gap in DNS or redirect blocking could reach devices on your home network or Tailscale.",
+      "test": "tests/urlImporter.test.ts, tests/api.test.ts",
+      "action": "Add a test that runs fetchPublicHtml against a mocked redirect pointing to a private IP address."
+    },
+    {
+      "module": "src/server/db.ts",
+      "label": "SQLite storage and schema migrations",
+      "consequence": "high",
+      "coverage": "medium",
+      "why": "All recipes, edited prices, and weekly plans live in one local file (data/mise.db). A broken migration could overwrite your edits or block startup.",
+      "test": "tests/catalog.test.ts, tests/api.test.ts",
+      "action": "Add a migration test for the v2 to v3 upgrade and back up data/mise.db before adding new migrations."
+    },
+    {
+      "module": "src/server/storeFetcher.ts",
+      "label": "Live Irish supermarket price and nutrition fetcher",
+      "consequence": "medium",
+      "coverage": "low",
+      "why": "Dunnes, SuperValu, and Tesco can change page formats or add bot gates without warning. Current tests check parsing helpers, not the live HTTP search and refresh loops.",
+      "test": "tests/storeFetcher.test.ts, tests/urlImporter.test.ts",
+      "action": "Add mocked HTTP tests for searchStoreProducts and refreshStorePricesLive, including blocked and timeout responses."
+    },
+    {
+      "module": "src/shared/cfe.ts",
+      "label": "Cooking for Engineers table projection",
+      "consequence": "medium",
+      "coverage": "high",
+      "why": "A bug in the merge tree could drop a cooking step, scramble ingredient order, or break cell spans while you cook.",
+      "test": "tests/cfe.test.ts, tests/catalog.test.ts",
+      "action": "Keep the full-catalog test running so every new seeded recipe must render with zero dropped ingredients or steps."
+    },
+    {
+      "module": "src/client/components/",
+      "label": "Browser screens, modals, and phone layout",
+      "consequence": "medium",
+      "coverage": "low",
+      "why": "No automated browser tests click through onboarding, the weekly quiz, recipe editing, or mobile check-off. UI bugs only surface when you tap through the app.",
+      "test": "tests/recipeDisplay.test.ts, tests/weeklyPlanHelpers.test.ts",
+      "action": "Add a small Playwright suite covering onboarding, meal swaps, URL import, and mobile shopping check-off."
+    }
+  ],
+  "tests": {
+    "summary": "12 Vitest suites with 68 passing tests verified on 2026-12-08. Line coverage is not measured in this repository, so every row below is mapped from the actual test cases.",
+    "behaviours": [
+      {
+        "behaviour": "Per-meal euro cost, calories, macros, and portion scaling match store prices",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/calculations.test.ts",
+          "tests/recipeDisplay.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Weekly plans stay within the euro budget cap and exclude blocked allergens and missing appliances",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/planner.test.ts",
+          "tests/weeklyQuiz.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Server rejects over-budget or allergen-violating custom weeks and refreshes shopping lists cleanly",
+        "covered": true,
+        "kind": "e2e",
+        "tests": [
+          "tests/api.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Shopping list merges shared ingredients across seven meals without dropping or duplicating items",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/calculations.test.ts",
+          "tests/groceryList.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Cooking for Engineers table preserves every ingredient and step across all 60 seeded recipes",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/cfe.test.ts",
+          "tests/catalog.test.ts"
+        ]
+      },
+      {
+        "behaviour": "URL importer blocks private, loopback, and Tailscale addresses and parses recipe JSON-LD",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/urlImporter.test.ts",
+          "tests/api.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Database v2 migration adds new catalog recipes without overwriting live prices or user edits",
+        "covered": true,
+        "kind": "migration",
+        "tests": [
+          "tests/catalog.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Shopping lists and Engineer tables export to Markdown, CSV, and printable HTML",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/export.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Supermarket parser extracts nutrition and pack counts from Dunnes, SuperValu, and Tesco payloads",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/storeFetcher.test.ts",
+          "tests/urlImporter.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Full browser flows (onboarding, weekly quiz, recipe editing, and phone check-off) work end to end",
+        "covered": false,
+        "kind": "e2e",
+        "tests": []
+      },
+      {
+        "behaviour": "Live supermarket HTTP refresh and fallback handle timeouts and bot blocks cleanly",
+        "covered": false,
+        "kind": "unit",
+        "tests": []
+      },
+      {
+        "behaviour": "Continuous integration runs npm test and npm run typecheck on pull requests",
+        "covered": false,
+        "kind": "e2e",
+        "tests": []
+      }
+    ],
+    "gaps": [
+      "No browser automation (Playwright) tests for React screens, forms, or phone layouts.",
+      "No mocked HTTP tests for storeFetcher search and refresh loops, or for urlImporter redirect chains.",
+      "GitHub Actions enforces protected paths and review tiers, but does not run npm test or npm run typecheck yet.",
+      "No automated test covers the database v2 to v3 migration (only v1 to v2 is tested).",
+      "No code coverage report, complexity linter, or duplication scanner is installed."
+    ]
+  },
+  "questions": [
+    {
+      "q": "If you wanted to change how weekly budget caps or allergen blocks work, which two paths own that rule and enforce it before saving?",
+      "a": "src/shared/planner.ts (with src/shared/weeklyQuiz.ts for the quiz) computes eligible meals and budget limits. src/server/app.ts enforces those same rules on the server before saving a plan or swap to src/server/db.ts.",
+      "why": "Tests whether you know where core safety and budget rules live and where writes are gated."
+    },
+    {
+      "q": "What changed in the latest update to stop stale shopping lists on your phone, and how did the Cooking for Engineers table change?",
+      "a": "src/server/app.ts now sends Cache-Control: no-store on dynamic API routes and prunes old check-off keys when plans change. src/shared/cfe.ts now merges combined ingredient streams into unified vertical spans and pairs with src/shared/export.ts for Markdown and HTML export.",
+      "why": "Tests whether you can connect recent code changes to what changed in daily use."
+    },
+    {
+      "q": "What leaves your local network when you use mise, and what happens if Dunnes or Tesco blocks a price refresh?",
+      "a": "Only read-only public lookups leave your machine: product searches from src/server/storeFetcher.ts and recipe links you paste into src/server/urlImporter.ts. Household plans and settings stay in data/mise.db, and any blocked store falls back to your local editable prices.",
+      "why": "Tests whether you know the privacy boundary and the fallback when an outside store feed fails."
+    }
+  ],
+  "drift": {
+    "new_dependencies": [
+      "express",
+      "react",
+      "react-dom",
+      "lucide-react",
+      "tailwindcss",
+      "vite",
+      "vitest",
+      "typescript",
+      "tsx",
+      "concurrently"
+    ],
+    "new_routes": [
+      "/api/bootstrap",
+      "/api/settings",
+      "/api/recipes",
+      "/api/recipes/import",
+      "/api/plans/generate",
+      "/api/plans/:weekStart",
+      "/api/plans/:weekStart/swap",
+      "/api/shopping-list/:weekStart",
+      "/api/stores/:storeId/refresh",
+      "/api/stores/:storeId/search"
+    ],
+    "new_tables": [
+      "ingredients",
+      "store_prices",
+      "recipes",
+      "settings",
+      "meal_plans",
+      "shopping_checks"
+    ],
+    "new_services": [
+      "Dunnes Stores Wynshop gateway (read-only)",
+      "SuperValu Wynshop gateway (read-only)",
+      "Tesco Ireland public search (read-only)",
+      "User-pasted public recipe URLs (read-only)"
+    ],
+    "removed": []
+  },
+  "health": {
+    "baseline": "2026-12-08",
+    "numbers": [
+      {
+        "key": "lines",
+        "label": "Lines of product code",
+        "value": 16028,
+        "unit": "lines (42 tracked src/ files)"
+      },
+      {
+        "key": "single_use",
+        "label": "Functions called once",
+        "value": 41,
+        "unit": "of 125 top-level functions"
+      },
+      {
+        "key": "imports",
+        "label": "Imports across module boundaries",
+        "value": 45,
+        "unit": "imports (1 client-to-server type)"
+      }
+    ]
+  },
+  "watch": [
+    {
+      "title": "Run tests in CI and add browser smoke tests",
+      "detail": "All 68 Vitest tests pass locally, but GitHub Actions only checks protected paths and tiers, and no browser test exercises the React screens or phone check-off.",
+      "action": "Add a GitHub Actions job for npm test and npm run typecheck, then add a small Playwright smoke suite."
+    },
+    {
+      "title": "Test live supermarket fallbacks and redirect blocking",
+      "detail": "Supermarket pages can change shape or return bot challenges without notice, and URL imports fetch outside links from your local server.",
+      "action": "Add mocked HTTP tests for src/server/storeFetcher.ts refresh loops and src/server/urlImporter.ts redirect hops."
+    },
+    {
+      "title": "Clean up the client-to-server type import and protect calculators",
+      "detail": "src/client/api.ts imports StoreRefreshResult from src/server/storeFetcher.ts, and docs/protected-paths.md notes that cost and planner calculators are not protected yet.",
+      "action": "Move StoreRefreshResult into src/shared/types.ts and promote src/shared/calculations.ts and src/shared/planner.ts to higher review tiers."
+    }
+  ],
+  "glossary": [
+    {
+      "term": "Cooking for Engineers (CFE)",
+      "definition": "A recipe table format that lists ingredients down the left in order of first use and merges cooking steps from left to right."
+    },
+    {
+      "term": "SQLite",
+      "definition": "A database stored in a single local file (data/mise.db) on your machine, with no separate database server."
+    },
+    {
+      "term": "Tailscale",
+      "definition": "A private encrypted network that lets your phone reach mise on your MacBook or home server without exposing it to the public internet."
+    },
+    {
+      "term": "Wynshop",
+      "definition": "The storefront platform behind Dunnes Stores and SuperValu online grocery catalogs, queried read-only for product prices and nutrition."
+    },
+    {
+      "term": "JSON-LD",
+      "definition": "Structured recipe metadata embedded in many web pages so importers can read ingredients, servings, and steps reliably."
+    },
+    {
+      "term": "SSRF",
+      "definition": "Server-Side Request Forgery: an attack where a server is tricked into fetching private local network addresses instead of public websites."
+    },
+    {
+      "term": "Cache-Control: no-store",
+      "definition": "An HTTP header telling browsers not to reuse old API responses, preventing stale shopping lists on mobile Safari."
+    }
+  ]
+}
