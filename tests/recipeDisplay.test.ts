@@ -62,14 +62,108 @@ describe('recipeDisplay helpers', () => {
     expect(getIngredientEmoji('Unknown Mystery Item', 'Dairy & Eggs')).toBe('🧀');
   });
 
-  it('validates external URLs to http/https only', () => {
+  it('validates external URLs to public http/https and safe local recipe image paths only', () => {
     expect(safeExternalUrl('https://example.com/photo.jpg')).toBe('https://example.com/photo.jpg');
     expect(safeExternalUrl('http://example.com/recipe')).toBe('http://example.com/recipe');
+    expect(safeExternalUrl('https://cdn.tesco.ie/groceries/photo.jpg')).toBe(
+      'https://cdn.tesco.ie/groceries/photo.jpg'
+    );
+    expect(safeExternalUrl('https://198.51.100.10/photo.jpg')).toBe(
+      'https://198.51.100.10/photo.jpg'
+    );
+    expect(safeExternalUrl('https://203.0.113.5/img.png')).toBe('https://203.0.113.5/img.png');
+    expect(safeExternalUrl('https://[2001:db8::1]/photo.jpg')).toBe(
+      'https://[2001:db8::1]/photo.jpg'
+    );
+    expect(safeExternalUrl('https://[::ffff:198.51.100.1]/photo.jpg')).toBe(
+      'https://[::ffff:c633:6401]/photo.jpg'
+    );
+    expect(safeExternalUrl('https://172.15.255.254/photo.jpg')).toBe(
+      'https://172.15.255.254/photo.jpg'
+    );
+    expect(safeExternalUrl('https://172.32.0.1/photo.jpg')).toBe('https://172.32.0.1/photo.jpg');
+    expect(safeExternalUrl('https://100.63.255.255/photo.jpg')).toBe(
+      'https://100.63.255.255/photo.jpg'
+    );
+    expect(safeExternalUrl('https://100.128.0.1/photo.jpg')).toBe('https://100.128.0.1/photo.jpg');
+    expect(safeExternalUrl('https://localhost.example.com/photo.jpg')).toBe(
+      'https://localhost.example.com/photo.jpg'
+    );
+    expect(safeExternalUrl('https://local.example.com/photo.jpg')).toBe(
+      'https://local.example.com/photo.jpg'
+    );
+    expect(safeExternalUrl('/api/recipe-images/tuscan-chicken-pasta.jpg')).toBe(
+      '/api/recipe-images/tuscan-chicken-pasta.jpg'
+    );
+
+    expect(safeExternalUrl('/api/recipe-images/../secret.txt')).toBeNull();
+    expect(safeExternalUrl('/api/recipe-images/..\\secret.txt')).toBeNull();
+    expect(safeExternalUrl('/api/other/image.jpg')).toBeNull();
+    expect(safeExternalUrl('//example.com/photo.jpg')).toBeNull();
     expect(safeExternalUrl('javascript:alert(1)')).toBeNull();
     expect(safeExternalUrl('data:image/svg+xml,<svg/>')).toBeNull();
     expect(safeExternalUrl('file:///etc/passwd')).toBeNull();
     expect(safeExternalUrl('not-a-url')).toBeNull();
+    expect(safeExternalUrl('   ')).toBeNull();
     expect(safeExternalUrl(undefined)).toBeNull();
+  });
+
+  it('blocks loopback, private LAN, link-local, CGNAT, IPv6-private, and local/tailnet hosts in safeExternalUrl', () => {
+    const blockedUrls = [
+      'http://localhost/image.jpg',
+      'http://localhost:3847/api/health',
+      'https://LOCALHOST/photo.jpg',
+      'http://localhost./photo.jpg',
+      'http://sub.localhost/photo.jpg',
+      'http://device.local/photo.jpg',
+      'http://device.local./photo.jpg',
+      'http://metadata.internal/status',
+      'http://metadata.google.internal/computeMetadata/v1/',
+      'http://service.internal./photo.jpg',
+      'https://node.example.ts.net/photo.jpg',
+      'https://node.example.ts.net./photo.jpg',
+      'http://127.0.0.1/photo.jpg',
+      'http://127.255.255.254:8080/photo.jpg',
+      'http://127.1/photo.jpg',
+      'http://0x7f000001/photo.jpg',
+      'http://2130706433/photo.jpg',
+      'http://0.0.0.0/photo.jpg',
+      'http://0.1.2.3/photo.jpg',
+      'http://10.0.0.1/photo.jpg',
+      'http://172.16.0.1/photo.jpg',
+      'http://172.31.255.254/photo.jpg',
+      'http://192.168.0.1/photo.jpg',
+      'http://192.168.255.254:8123/photo.jpg',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://169.254.0.1/photo.jpg',
+      'http://100.64.0.1/photo.jpg',
+      'http://100.127.255.254/photo.jpg',
+      'http://224.0.0.1/photo.jpg',
+      'http://255.255.255.255/photo.jpg',
+      'http://[::1]/photo.jpg',
+      'http://[0:0:0:0:0:0:0:1]/photo.jpg',
+      'http://[::]/photo.jpg',
+      'http://[fc00::1]/photo.jpg',
+      'http://[fd12:3456:789a::1]/photo.jpg',
+      'http://[fe80::1]/photo.jpg',
+      'http://[febf::1]/photo.jpg',
+      'http://[ff02::1]/photo.jpg',
+      'http://[::ffff:127.0.0.1]/photo.jpg',
+      'http://[::ffff:7f00:1]/photo.jpg',
+      'http://[::ffff:192.168.0.1]/photo.jpg',
+      'http://[::ffff:10.0.0.1]/photo.jpg',
+      'http://[::ffff:172.16.0.1]/photo.jpg',
+      'http://[::ffff:169.254.169.254]/photo.jpg',
+      'http://[::ffff:100.64.0.1]/photo.jpg',
+      'http://[::ffff:0.0.0.0]/photo.jpg',
+      'http://[::127.0.0.1]/photo.jpg',
+      'http://[64:ff9b::127.0.0.1]/photo.jpg',
+      'http://[64:ff9b::10.0.0.1]/photo.jpg',
+    ];
+
+    for (const url of blockedUrls) {
+      expect(safeExternalUrl(url), `expected ${url} to be blocked`).toBeNull();
+    }
   });
 
   it('keeps scaled ingredients, EUR cost, nutrition, and CFE table in lockstep', () => {
