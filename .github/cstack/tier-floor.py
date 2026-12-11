@@ -39,7 +39,12 @@ def load_map(path):
         if isinstance(patterns, str):
             patterns = [patterns]
         for p in patterns:
-            kind = "prefix" if p.endswith("/") else "exact"
+            if p.endswith("/"):
+                kind = "prefix"
+            elif p.endswith("*"):
+                kind = "glob_prefix"
+            else:
+                kind = "exact"
             rules.append((kind, p, tier))
 
     for tier, suffixes in m.get("suffixes", {}).items():
@@ -61,6 +66,11 @@ def tier_for(path, rules, default):
             if path != pattern[:-1] and not path.startswith(pattern):
                 continue
             specificity = len(pattern)
+        elif kind == "glob_prefix":
+            stem = pattern[:-1]
+            if not path.startswith(stem):
+                continue
+            specificity = len(stem)
         elif kind == "exact":
             if path != pattern:
                 continue
@@ -84,6 +94,7 @@ def main():
     ap.add_argument("--map", required=True, help="the project's tier-map.json")
     ap.add_argument("--files", required=True, help="changed file list, or - for stdin")
     ap.add_argument("--declared", default="", help="the tier on the merge card")
+    ap.add_argument("--null", "-z", action="store_true", help="file list is NUL-delimited (git diff -z)")
     a = ap.parse_args()
 
     try:
@@ -102,7 +113,10 @@ def main():
         print(f"error: cannot read the file list: {e}", file=sys.stderr)
         return 2
 
-    files = [line.strip() for line in raw.splitlines() if line.strip()]
+    if a.null or "\0" in raw:
+        files = [entry for entry in raw.split("\0") if entry]
+    else:
+        files = [line.rstrip("\r") for line in raw.split("\n") if line.rstrip("\r")]
     if not files:
         print("No files in the diff. No floor to check.")
         return 0
