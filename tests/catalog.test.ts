@@ -120,61 +120,84 @@ describe('expanded recipe catalog', () => {
   });
 });
 
-describe('MiseDb idempotent v2 catalog migration', () => {
+const V3_ADDED_RECIPE_IDS = new Set([
+  'irish-beef-and-stout-pie',
+  'air-fryer-honey-garlic-chicken-thighs',
+  'slow-cooker-pulled-pork-burrito-bowls',
+  'mediterranean-halloumi-couscous-traybake',
+  'babish-beef-stroganoff',
+  'babish-lemon-garlic-butter-chicken',
+  'babish-loaded-chorizo-potato-hash',
+  'babish-roasted-tomato-basil-soup-cheddar-toasties',
+  'weissman-chicken-tikka-masala',
+  'weissman-spicy-pork-dan-dan-noodles',
+  'weissman-crispy-tofu-katsu-curry',
+  'weissman-steak-fajita-rice-bowls',
+  'ba-creamy-white-bean-chorizo-skillet',
+  'ba-ginger-garlic-chicken-rice-soup',
+  'ba-harissa-roasted-sweet-potato-feta-bowls',
+  'ba-creamy-mushroom-orzo-parmesan',
+]);
+
+function createCatalogTables(raw: DatabaseSync): void {
+  raw.exec(`
+    CREATE TABLE ingredients (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      aisle TEXT NOT NULL,
+      base_unit TEXT NOT NULL,
+      grams_per_piece REAL NOT NULL,
+      nutrition_json TEXT NOT NULL,
+      allergens_json TEXT NOT NULL
+    );
+    CREATE TABLE store_prices (
+      store_id TEXT NOT NULL,
+      ingredient_id TEXT NOT NULL,
+      pack_size REAL NOT NULL,
+      pack_unit TEXT NOT NULL,
+      price_eur REAL NOT NULL,
+      product_name TEXT NOT NULL,
+      brand TEXT,
+      sku TEXT,
+      image_url TEXT,
+      price_per_unit TEXT,
+      nutrition_json TEXT,
+      product_url TEXT,
+      source TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (store_id, ingredient_id)
+    );
+    CREATE TABLE recipes (
+      id TEXT PRIMARY KEY,
+      data_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      data_json TEXT NOT NULL
+    );
+    CREATE TABLE meal_plans (
+      week_start TEXT PRIMARY KEY,
+      data_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE shopping_checks (
+      week_start TEXT NOT NULL,
+      item_key TEXT NOT NULL,
+      checked INTEGER NOT NULL,
+      PRIMARY KEY (week_start, item_key)
+    );
+  `);
+}
+
+describe('MiseDb idempotent catalog migrations', () => {
   it('upgrades an existing v1 database without overwriting live prices or user edits', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-migration-'));
     const dbPath = path.join(tmpDir, 'mise.db');
 
     try {
       const raw = new DatabaseSync(dbPath);
-      raw.exec(`
-        CREATE TABLE ingredients (
-          id TEXT PRIMARY KEY,
-          name TEXT NOT NULL,
-          aisle TEXT NOT NULL,
-          base_unit TEXT NOT NULL,
-          grams_per_piece REAL NOT NULL,
-          nutrition_json TEXT NOT NULL,
-          allergens_json TEXT NOT NULL
-        );
-        CREATE TABLE store_prices (
-          store_id TEXT NOT NULL,
-          ingredient_id TEXT NOT NULL,
-          pack_size REAL NOT NULL,
-          pack_unit TEXT NOT NULL,
-          price_eur REAL NOT NULL,
-          product_name TEXT NOT NULL,
-          brand TEXT,
-          sku TEXT,
-          image_url TEXT,
-          price_per_unit TEXT,
-          nutrition_json TEXT,
-          product_url TEXT,
-          source TEXT NOT NULL,
-          updated_at TEXT NOT NULL,
-          PRIMARY KEY (store_id, ingredient_id)
-        );
-        CREATE TABLE recipes (
-          id TEXT PRIMARY KEY,
-          data_json TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-        CREATE TABLE settings (
-          id INTEGER PRIMARY KEY CHECK (id = 1),
-          data_json TEXT NOT NULL
-        );
-        CREATE TABLE meal_plans (
-          week_start TEXT PRIMARY KEY,
-          data_json TEXT NOT NULL,
-          created_at TEXT NOT NULL
-        );
-        CREATE TABLE shopping_checks (
-          week_start TEXT NOT NULL,
-          item_key TEXT NOT NULL,
-          checked INTEGER NOT NULL,
-          PRIMARY KEY (week_start, item_key)
-        );
-      `);
+      createCatalogTables(raw);
 
       const chicken = SEED_INGREDIENTS.find((i) => i.id === 'chicken-breast')!;
       raw
@@ -305,6 +328,216 @@ describe('MiseDb idempotent v2 catalog migration', () => {
       expect(reopened.getRecipe('babish-cacio-e-pepe')).toBeNull();
       reopened.close();
     } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('upgrades an existing v2 database to v3, inserting the 16 new recipes without overwriting user edits, custom recipes, or live prices', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-v2-to-v3-'));
+    const dbPath = path.join(tmpDir, 'mise.db');
+    const v2Timestamp = '2026-12-06T12:00:00.000Z';
+    const allSeedRecipes = buildSeedRecipes(v2Timestamp);
+    const v2SeedRecipes = allSeedRecipes.filter((r) => !V3_ADDED_RECIPE_IDS.has(r.id));
+
+    expect(allSeedRecipes.length).toBe(60);
+    expect(V3_ADDED_RECIPE_IDS.size).toBe(16);
+    expect(v2SeedRecipes.length).toBe(44);
+
+    let raw: DatabaseSync | undefined;
+    let migrated: MiseDb | undefined;
+    let reopened: MiseDb | undefined;
+    let reopenedAfterDelete: MiseDb | undefined;
+
+    try {
+      raw = new DatabaseSync(dbPath);
+      createCatalogTables(raw);
+
+      const livePrice = {
+        storeId: 'dunnes' as const,
+        ingredientId: 'chicken-breast',
+        packSize: 500,
+        packUnit: 'g' as const,
+        priceEur: 6.49,
+        productName: 'Dunnes Stores Free Range Irish Chicken Fillets 500g',
+        brand: 'Dunnes Stores',
+        sku: 'DS-98765',
+        imageUrl: 'https://example.com/images/chicken.jpg',
+        pricePerUnit: '€12.98/kg',
+        productUrl: 'https://example.com/products/ds-98765',
+        source: 'live' as const,
+        updatedAt: '2026-12-06T09:30:00.000Z',
+      };
+
+      const originalCarbonara = v2SeedRecipes.find((r) => r.id === 'babish-spaghetti-carbonara')!;
+      const editedSeededRecipe: Recipe = {
+        ...originalCarbonara,
+        title: 'House Guanciale Spaghetti Carbonara',
+        description: 'Customised family version with extra cracked black pepper',
+        servings: 6,
+        isFavorite: false,
+        updatedAt: '2026-12-06T18:15:00.000Z',
+      };
+
+      const customRecipe: Recipe = {
+        id: 'custom-sunday-roast-chicken',
+        title: 'Sunday Lemon & Thyme Roast Chicken',
+        description: 'User-authored weekend roast',
+        servings: 6,
+        prepMin: 20,
+        cookMin: 75,
+        cuisine: 'Irish',
+        isFavorite: true,
+        dietaryTags: ['gluten-free', 'high-protein'],
+        appliances: ['oven'],
+        ingredients: [
+          {
+            id: 'ing-1',
+            ingredientId: 'chicken-breast',
+            name: 'Chicken breast fillets',
+            quantity: 800,
+            unit: 'g',
+            orderIndex: 0,
+          },
+        ],
+        steps: [
+          {
+            id: 's1',
+            stageIndex: 0,
+            stageLabel: 'Roast',
+            instruction: 'Roast seasoned chicken at 190°C until golden and cooked through.',
+            ingredientIds: ['ing-1'],
+            durationMin: 75,
+          },
+        ],
+        createdAt: '2026-11-20T14:00:00.000Z',
+        updatedAt: '2026-12-02T16:45:00.000Z',
+      };
+
+      raw.exec('BEGIN');
+      try {
+        const insertIng = raw.prepare(
+          'INSERT INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        for (const ing of SEED_INGREDIENTS) {
+          insertIng.run(
+            ing.id,
+            ing.name,
+            ing.aisle,
+            ing.baseUnit,
+            ing.gramsPerPiece,
+            JSON.stringify(ing.nutritionPer100),
+            JSON.stringify(ing.allergens)
+          );
+        }
+
+        raw
+          .prepare(
+            `INSERT INTO store_prices (
+               store_id, ingredient_id, pack_size, pack_unit, price_eur, product_name,
+               brand, sku, image_url, price_per_unit, product_url, source, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            livePrice.storeId,
+            livePrice.ingredientId,
+            livePrice.packSize,
+            livePrice.packUnit,
+            livePrice.priceEur,
+            livePrice.productName,
+            livePrice.brand,
+            livePrice.sku,
+            livePrice.imageUrl,
+            livePrice.pricePerUnit,
+            livePrice.productUrl,
+            livePrice.source,
+            livePrice.updatedAt
+          );
+
+        const insertRecipe = raw.prepare('INSERT INTO recipes (id, data_json, updated_at) VALUES (?, ?, ?)');
+        for (const seedRecipe of v2SeedRecipes) {
+          const toStore = seedRecipe.id === editedSeededRecipe.id ? editedSeededRecipe : seedRecipe;
+          insertRecipe.run(toStore.id, JSON.stringify(toStore), toStore.updatedAt);
+        }
+        insertRecipe.run(customRecipe.id, JSON.stringify(customRecipe), customRecipe.updatedAt);
+
+        raw.exec('PRAGMA user_version = 2');
+        raw.exec('COMMIT');
+      } catch (err) {
+        raw.exec('ROLLBACK');
+        throw err;
+      }
+
+      const preVersion = raw.prepare('PRAGMA user_version').get() as { user_version: number };
+      const preCount = raw.prepare('SELECT COUNT(*) as c FROM recipes').get() as { c: number };
+      expect(preVersion.user_version).toBe(2);
+      expect(preCount.c).toBe(45);
+      for (const v3Id of V3_ADDED_RECIPE_IDS) {
+        const row = raw.prepare('SELECT id FROM recipes WHERE id = ?').get(v3Id);
+        expect(row, `v2 fixture unexpectedly contained v3 recipe ${v3Id}`).toBeUndefined();
+      }
+      raw.close();
+      raw = undefined;
+
+      migrated = new MiseDb(dbPath);
+      const postVersion = migrated.db.prepare('PRAGMA user_version').get() as { user_version: number };
+      expect(postVersion.user_version).toBe(3);
+
+      const migratedRecipes = migrated.getRecipes();
+      expect(migratedRecipes.length).toBe(61);
+      for (const seedRecipe of allSeedRecipes) {
+        const stored = migrated.getRecipe(seedRecipe.id);
+        expect(stored, `missing seeded recipe ${seedRecipe.id} after v2 -> v3 migration`).not.toBeNull();
+      }
+      for (const v3Id of V3_ADDED_RECIPE_IDS) {
+        const expected = allSeedRecipes.find((r) => r.id === v3Id)!;
+        const stored = migrated.getRecipe(v3Id)!;
+        expect(stored.title).toBe(expected.title);
+        expect(stored.cuisine).toBe(expected.cuisine);
+        expect(stored.inspiredBy).toBe(expected.inspiredBy);
+        expect(stored.imageUrl).toBe(expected.imageUrl);
+      }
+
+      expect(migrated.getRecipe(editedSeededRecipe.id)).toEqual(editedSeededRecipe);
+      expect(migrated.getRecipe(customRecipe.id)).toEqual(customRecipe);
+      expect(migrated.getRecipe('tuscan-chicken-pasta')?.updatedAt).toBe(v2Timestamp);
+
+      const migratedLivePrice = migrated
+        .getStorePrices('dunnes')
+        .find((p) => p.ingredientId === 'chicken-breast');
+      expect(migratedLivePrice).toEqual(livePrice);
+
+      const firstOpenSnapshot = [...migratedRecipes].sort((a, b) => a.id.localeCompare(b.id));
+      migrated.close();
+      migrated = undefined;
+
+      reopened = new MiseDb(dbPath);
+      const reopenedVersion = reopened.db.prepare('PRAGMA user_version').get() as { user_version: number };
+      expect(reopenedVersion.user_version).toBe(3);
+
+      const secondOpenSnapshot = reopened.getRecipes().sort((a, b) => a.id.localeCompare(b.id));
+      expect(secondOpenSnapshot).toEqual(firstOpenSnapshot);
+      expect(
+        reopened.getStorePrices('dunnes').find((p) => p.ingredientId === 'chicken-breast')
+      ).toEqual(livePrice);
+
+      expect(reopened.deleteRecipe('irish-beef-and-stout-pie')).toBe(true);
+      reopened.close();
+      reopened = undefined;
+
+      reopenedAfterDelete = new MiseDb(dbPath);
+      const thirdVersion = reopenedAfterDelete.db.prepare('PRAGMA user_version').get() as {
+        user_version: number;
+      };
+      expect(thirdVersion.user_version).toBe(3);
+      expect(reopenedAfterDelete.getRecipe('irish-beef-and-stout-pie')).toBeNull();
+      expect(reopenedAfterDelete.getRecipes().length).toBe(60);
+      reopenedAfterDelete.close();
+      reopenedAfterDelete = undefined;
+    } finally {
+      raw?.close();
+      migrated?.close();
+      reopened?.close();
+      reopenedAfterDelete?.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
