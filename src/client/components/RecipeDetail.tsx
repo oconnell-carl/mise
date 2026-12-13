@@ -562,6 +562,7 @@ export function RecipeDetail({
           <CfeTableView
             recipe={recipe}
             servings={servings}
+            storeSummary={`${storeName} · ${formatEur(metrics.costPerServingEur)}/serving`}
             onOpenEditor={() => setEditingCfe(true)}
           />
         )}

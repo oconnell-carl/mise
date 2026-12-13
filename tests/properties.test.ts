@@ -5,7 +5,7 @@ import {
   calculateRecipeMetrics,
   priceKey,
 } from '../src/shared/calculations.js';
-import { buildCfeTable } from '../src/shared/cfe.js';
+import { buildCfeTable, buildCookalongLayout } from '../src/shared/cfe.js';
 import {
   formatPackCount,
   formatShoppingListText,
@@ -387,6 +387,44 @@ describe('Domain property-based invariants', () => {
             placedStepIds.add(unlinked.id);
           }
           expect(placedStepIds).toEqual(new Set(steps.map((s) => s.id)));
+
+          const layout = buildCookalongLayout(table);
+          const totalCols = 1 + layout.stages.length;
+          const coverage: number[][] = Array.from({ length: layout.rows.length }, () =>
+            Array<number>(totalCols).fill(0)
+          );
+          const layoutStepIds = new Set<string>();
+          layout.rows.forEach((row, rowIdx) => {
+            expect(row.ingredientColSpan).toBe(1 + row.firstStepCol);
+            expect(row.ingredientColSpan).toBeLessThanOrEqual(totalCols);
+            for (let gc = 0; gc < row.ingredientColSpan; gc++) {
+              coverage[rowIdx]![gc]! += 1;
+            }
+            for (let c = 0; c < layout.stages.length; c++) {
+              const cell = row.stageCells[c];
+              if (!cell) continue;
+              if (cell.kind === 'step' && cell.stepId) {
+                layoutStepIds.add(cell.stepId);
+              }
+              if (cell.kind === 'blank') {
+                expect(c).toBeGreaterThanOrEqual(row.firstStepCol);
+              }
+              for (let dr = 0; dr < cell.rowSpan; dr++) {
+                for (let dc = 0; dc < cell.colSpan; dc++) {
+                  coverage[rowIdx + dr]![1 + c + dc]! += 1;
+                }
+              }
+            }
+          });
+          for (const unlinked of [...layout.prepSteps, ...layout.extraSteps]) {
+            layoutStepIds.add(unlinked.id);
+          }
+          expect(layoutStepIds).toEqual(new Set(steps.map((s) => s.id)));
+          for (let r = 0; r < layout.rows.length; r++) {
+            for (let gc = 0; gc < totalCols; gc++) {
+              expect(coverage[r]![gc]).toBe(1);
+            }
+          }
         }
       ),
       { numRuns: 100 }
