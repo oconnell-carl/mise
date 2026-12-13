@@ -1,0 +1,93 @@
+import { expect, test } from './fixtures.js';
+
+test.describe('Mobile Shop flow (390px viewport)', () => {
+  test('switches to Shop tab, toggles Store Packs vs Meal Portions, and persists checked-off items across reload', async ({
+    page,
+    appServer,
+  }) => {
+    await page.goto(appServer.baseUrl);
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' });
+    await expect(mobileNav).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeHidden();
+
+    const planOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(planOverflow).toBe(false);
+
+    await mobileNav.getByRole('button', { name: /Shop/i }).click();
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Grocery list' })).toBeVisible();
+
+    const shopOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(shopOverflow).toBe(false);
+
+    await page.getByRole('button', { name: 'How we price this' }).click();
+
+    const storePacksSwitch = page.getByRole('switch', { name: 'Store packs pricing' });
+    await expect(storePacksSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByText(/Store packs on — €\d+\.\d{2} basket total/)).toBeVisible();
+
+    const headerTotal = page.locator('h1:has-text("Grocery list") + div .font-display');
+    const basketTotalText = (await headerTotal.textContent())?.trim() ?? '';
+    expect(basketTotalText).toMatch(/^€\d+\.\d{2}$/);
+
+    await storePacksSwitch.click();
+
+    await expect(storePacksSwitch).toHaveAttribute('aria-checked', 'false');
+    await expect(
+      page.getByText(/Store packs off — €\d+\.\d{2} meal-portion cost/)
+    ).toBeVisible();
+    const portionTotalText = (await headerTotal.textContent())?.trim() ?? '';
+    expect(portionTotalText).toMatch(/^€\d+\.\d{2}$/);
+    expect(portionTotalText).not.toBe(basketTotalText);
+
+    await storePacksSwitch.click();
+    await expect(storePacksSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect(headerTotal).toHaveText(basketTotalText);
+
+    const copyButton = page.getByRole('button', { name: /Copy grocery list/i });
+    await expect(copyButton).toContainText(/^Copy grocery list0\/\d+$/);
+
+    const firstItemButton = page.locator('section ul li button[aria-pressed]').first();
+    const firstItemName =
+      (await firstItemButton.locator('div.truncate.text-sm').textContent())?.trim() ?? '';
+    expect(firstItemName.length).toBeGreaterThan(0);
+    await expect(firstItemButton).toHaveAttribute('aria-pressed', 'false');
+
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes('/api/shopping-list/') &&
+          res.url().endsWith('/check') &&
+          res.request().method() === 'POST' &&
+          res.status() === 200
+      ),
+      firstItemButton.click(),
+    ]);
+
+    await expect(firstItemButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(copyButton).toContainText(/^Copy grocery list1\/\d+$/);
+
+    await page.reload();
+
+    await page
+      .getByRole('navigation', { name: 'Mobile navigation' })
+      .getByRole('button', { name: /Shop/i })
+      .click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Grocery list' })).toBeVisible();
+
+    const reloadedItemButton = page
+      .locator('section ul li button[aria-pressed]')
+      .filter({ hasText: firstItemName })
+      .first();
+    await expect(reloadedItemButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      page.getByRole('button', { name: /Copy grocery list/i })
+    ).toContainText(/^Copy grocery list1\/\d+$/);
+  });
+});

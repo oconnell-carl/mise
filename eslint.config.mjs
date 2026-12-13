@@ -6,12 +6,12 @@ import { miseGuardrailsPlugin } from './eslint-rules/mise-guardrails.mjs';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'data/**', 'holdout/**'],
+    ignores: ['dist/**', 'node_modules/**', 'data/**', 'holdout/**', 'test-results/**', 'playwright-report/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['src/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}', 'scripts/**/*.{ts,tsx}'],
+    files: ['src/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}', 'scripts/**/*.{ts,tsx}', 'e2e/**/*.ts', 'playwright.config.ts'],
     linterOptions: {
       reportUnusedDisableDirectives: 'error',
     },

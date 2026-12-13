@@ -11,6 +11,7 @@
     "start": "NODE_ENV=production tsx src/server/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "vite build && playwright test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "verify:runtime": "tsx scripts/verify-runtime.ts"
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.1.7",
     "@types/express": "^5.0.1",
     "@types/node": "^22.15.0",
