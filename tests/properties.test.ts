@@ -15,6 +15,14 @@ import {
   getDisplayItemQty,
   getPricingModeLabel,
 } from '../src/shared/groceryList.js';
+import {
+  durationMinutesToSeconds,
+  formatCountdown,
+  pauseTimer,
+  resetTimer,
+  startOrResumeTimer,
+  tickTimers,
+} from '../src/shared/kitchenTimers.js';
 import { generateWeeklyPlan } from '../src/shared/planner.js';
 import type {
   Allergen,
@@ -489,6 +497,51 @@ describe('Domain property-based invariants', () => {
         }
       ),
       { numRuns: 80 }
+    );
+  });
+
+  it('kitchenTimers maintains bounded monotonic countdowns, valid formatting, and clean reset invariants', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0.1, max: 240, noNaN: true, noDefaultInfinity: true }),
+        fc.integer({ min: 0, max: 1_000_000 }),
+        fc.integer({ min: 0, max: 30_000_000 }),
+        fc.integer({ min: 0, max: 30_000_000 }),
+        (durationMin, startMs, delta1Ms, delta2Ms) => {
+          const totalSeconds = durationMinutesToSeconds(durationMin);
+          expect(totalSeconds).toBeGreaterThanOrEqual(1);
+
+          const descriptor = { id: 'step-prop', label: 'Simmer', durationMin };
+          const started = startOrResumeTimer(undefined, descriptor, startMs);
+          expect(started).not.toBeNull();
+          expect(started!.remainingSeconds).toBe(totalSeconds);
+
+          const t1 = startMs + delta1Ms;
+          const t2 = t1 + delta2Ms;
+          const tick1 = tickTimers({ 'step-prop': started! }, t1);
+          const s1 = tick1.timers['step-prop']!;
+          const tick2 = tickTimers(tick1.timers, t2);
+          const s2 = tick2.timers['step-prop']!;
+
+          expect(s1.remainingSeconds).toBeGreaterThanOrEqual(0);
+          expect(s1.remainingSeconds).toBeLessThanOrEqual(totalSeconds);
+          expect(s2.remainingSeconds).toBeGreaterThanOrEqual(0);
+          expect(s2.remainingSeconds).toBeLessThanOrEqual(s1.remainingSeconds);
+
+          expect(formatCountdown(s1.remainingSeconds)).toMatch(/^\d+:\d{2}(:\d{2})?$/);
+          expect(formatCountdown(s2.remainingSeconds)).toMatch(/^\d+:\d{2}(:\d{2})?$/);
+
+          const paused = pauseTimer(s1, t1);
+          expect(paused.remainingSeconds).toBeLessThanOrEqual(s1.remainingSeconds);
+          expect(paused.endsAtMs).toBeNull();
+
+          const reset = resetTimer(s2);
+          expect(reset.status).toBe('idle');
+          expect(reset.remainingSeconds).toBe(totalSeconds);
+          expect(reset.endsAtMs).toBeNull();
+        }
+      ),
+      { numRuns: 100 }
     );
   });
 });
