@@ -4,7 +4,6 @@ import { useTransientValue } from '../hooks/useTransientValue.js';
 import {
   Check,
   ChevronDown,
-  Clock,
   Copy,
   Download,
   Edit3,
@@ -14,6 +13,10 @@ import {
   FileText,
   Printer,
 } from 'lucide-react';
+import type {
+  KitchenTimerDescriptor,
+  KitchenTimerState,
+} from '../../shared/kitchenTimers.js';
 import type { Recipe } from '../../shared/types.js';
 import {
   buildCfeTable,
@@ -33,6 +36,7 @@ import {
 } from '../download.js';
 import { renderCfeCardPngBlob } from '../cfePng.js';
 import { safeExternalUrl } from '../recipeDisplay.js';
+import { KitchenTimerPill } from './KitchenTimerPill.js';
 import { PrimaryButton, SecondaryButton } from './ui/index.js';
 
 interface Props {
@@ -40,9 +44,22 @@ interface Props {
   servings: number;
   storeSummary?: string;
   onOpenEditor: () => void;
+  timers?: Record<string, KitchenTimerState>;
+  onToggleTimer?: (descriptor: KitchenTimerDescriptor) => void;
+  onRestartTimer?: (id: string) => void;
+  onDismissTimer?: (id: string) => void;
 }
 
-export function CfeTableView({ recipe, servings, storeSummary, onOpenEditor }: Props) {
+export function CfeTableView({
+  recipe,
+  servings,
+  storeSummary,
+  onOpenEditor,
+  timers = {},
+  onToggleTimer,
+  onRestartTimer,
+  onDismissTimer,
+}: Props) {
   const [prevRecipeId, setPrevRecipeId] = useState(recipe.id);
   const [checkedIngs, setCheckedIngs] = useState<Record<string, boolean>>({});
   const [checkedSteps, setCheckedSteps] = useState<Record<string, boolean>>({});
@@ -327,19 +344,35 @@ export function CfeTableView({ recipe, servings, storeSummary, onOpenEditor }: P
                         inkSaver ? 'bg-neutral-50' : 'bg-linen/80'
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => toggleStep(stepKey)}
-                        aria-pressed={done}
-                        className={`flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-opacity duration-150 hover:bg-stone/40 ${
-                          done ? 'opacity-45 line-through' : ''
-                        }`}
-                      >
-                        <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-ash">
-                          prep
-                        </span>
-                        <span className="text-xs text-ink">{step.instruction}</span>
-                      </button>
+                      <div className="flex items-center justify-between gap-2 pr-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleStep(stepKey)}
+                          aria-pressed={done}
+                          className={`flex flex-1 items-center gap-2.5 px-3.5 py-2.5 text-left transition-opacity duration-150 hover:bg-stone/40 ${
+                            done ? 'opacity-45 line-through' : ''
+                          }`}
+                        >
+                          <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-ash">
+                            prep
+                          </span>
+                          <span className="text-xs text-ink">{step.instruction}</span>
+                        </button>
+                        {step.durationMin && onToggleTimer && onRestartTimer && onDismissTimer ? (
+                          <KitchenTimerPill
+                            descriptor={{
+                              id: step.id,
+                              label: step.stageLabel || 'Prep',
+                              durationMin: step.durationMin,
+                            }}
+                            timer={timers[step.id]}
+                            compact
+                            onToggleStartPause={onToggleTimer}
+                            onRestart={onRestartTimer}
+                            onDismiss={onDismissTimer}
+                          />
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -418,36 +451,58 @@ export function CfeTableView({ recipe, servings, storeSummary, onOpenEditor }: P
                             colSpan={cell.colSpan}
                             className={`min-w-[132px] border ${gridBorderClass} p-0 text-center align-middle transition-colors duration-150 ${stepBgClass}`}
                           >
-                            <button
-                              type="button"
-                              onClick={() => toggleStep(stepKey)}
-                              aria-pressed={stepDone}
-                              className={`flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 py-3 text-center transition-opacity duration-150 hover:brightness-[0.98] ${
-                                stepDone ? 'opacity-45' : ''
-                              }`}
-                            >
-                              {cell.mergeGroupLabel && (
-                                <span className="inline-block rounded bg-ivory/90 px-1.5 py-0.5 text-[10px] font-medium text-copper ring-1 ring-copper/20">
-                                  {cell.mergeGroupLabel}
+                            <div className="flex h-full w-full flex-col items-center justify-center">
+                              <button
+                                type="button"
+                                onClick={() => toggleStep(stepKey)}
+                                aria-pressed={stepDone}
+                                className={`flex w-full flex-1 flex-col items-center justify-center gap-1.5 px-3 pt-3 text-center transition-opacity duration-150 hover:brightness-[0.98] ${
+                                  cell.durationMin ? 'pb-1.5' : 'pb-3'
+                                } ${stepDone ? 'opacity-45' : ''}`}
+                              >
+                                {cell.mergeGroupLabel && (
+                                  <span className="inline-block rounded bg-ivory/90 px-1.5 py-0.5 text-[10px] font-medium text-copper ring-1 ring-copper/20">
+                                    {cell.mergeGroupLabel}
+                                  </span>
+                                )}
+                                <span
+                                  className={`text-[13px] font-bold leading-snug text-ink ${
+                                    stepDone ? 'line-through text-ash' : ''
+                                  }`}
+                                >
+                                  {stepTitle}
                                 </span>
-                              )}
-                              <span
-                                className={`text-[13px] font-bold leading-snug text-ink ${
-                                  stepDone ? 'line-through text-ash' : ''
-                                }`}
-                              >
-                                {stepTitle}
-                              </span>
-                              <span
-                                className={`text-xs leading-relaxed text-ink-soft ${
-                                  stepDone ? 'line-through text-ash' : ''
-                                }`}
-                              >
-                                {cell.instruction}
-                              </span>
-                              {(cell.durationMin || stepDone) && (
-                                <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1.5">
-                                  {cell.durationMin ? (
+                                <span
+                                  className={`text-xs leading-relaxed text-ink-soft ${
+                                    stepDone ? 'line-through text-ash' : ''
+                                  }`}
+                                >
+                                  {cell.instruction}
+                                </span>
+                                {stepDone && (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-herb px-1.5 py-0.5 text-[10px] font-medium text-ivory">
+                                    <Check className="h-2.5 w-2.5 stroke-[2.5]" />
+                                    Done
+                                  </span>
+                                )}
+                              </button>
+                              {cell.durationMin ? (
+                                <div className="px-3 pb-2.5 pt-0.5">
+                                  {onToggleTimer && onRestartTimer && onDismissTimer ? (
+                                    <KitchenTimerPill
+                                      descriptor={{
+                                        id: cell.stepId ?? stepKey,
+                                        label: stepTitle,
+                                        durationMin: cell.durationMin,
+                                      }}
+                                      timer={timers[cell.stepId ?? stepKey]}
+                                      compact
+                                      subtleTone={cell.isFinalStage && !inkSaver}
+                                      onToggleStartPause={onToggleTimer}
+                                      onRestart={onRestartTimer}
+                                      onDismiss={onDismissTimer}
+                                    />
+                                  ) : (
                                     <span
                                       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
                                         cell.isFinalStage && !inkSaver
@@ -455,19 +510,12 @@ export function CfeTableView({ recipe, servings, storeSummary, onOpenEditor }: P
                                           : 'border-rule bg-linen text-umber'
                                       }`}
                                     >
-                                      <Clock className="h-2.5 w-2.5 stroke-[1.75]" />
                                       {cell.durationMin}m
-                                    </span>
-                                  ) : null}
-                                  {stepDone && (
-                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-herb px-1.5 py-0.5 text-[10px] font-medium text-ivory">
-                                      <Check className="h-2.5 w-2.5 stroke-[2.5]" />
-                                      Done
                                     </span>
                                   )}
                                 </div>
-                              )}
-                            </button>
+                              ) : null}
+                            </div>
                           </td>
                         );
                       }
@@ -498,8 +546,24 @@ export function CfeTableView({ recipe, servings, storeSummary, onOpenEditor }: P
             </div>
             <ul className="list-disc space-y-1 pl-5 text-xs text-umber">
               {layout.extraSteps.map((s) => (
-                <li key={s.id}>
-                  <span className="font-medium text-ink">{s.stageLabel}:</span> {s.instruction}
+                <li key={s.id} className="flex flex-wrap items-center gap-2">
+                  <span>
+                    <span className="font-medium text-ink">{s.stageLabel}:</span> {s.instruction}
+                  </span>
+                  {s.durationMin && onToggleTimer && onRestartTimer && onDismissTimer ? (
+                    <KitchenTimerPill
+                      descriptor={{
+                        id: s.id,
+                        label: s.stageLabel,
+                        durationMin: s.durationMin,
+                      }}
+                      timer={timers[s.id]}
+                      compact
+                      onToggleStartPause={onToggleTimer}
+                      onRestart={onRestartTimer}
+                      onDismiss={onDismissTimer}
+                    />
+                  ) : null}
                 </li>
               ))}
             </ul>

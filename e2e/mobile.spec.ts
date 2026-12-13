@@ -90,4 +90,34 @@ test.describe('Mobile Shop flow (390px viewport)', () => {
       page.getByRole('button', { name: /Copy grocery list/i })
     ).toContainText(/^Copy grocery list1\/\d+$/);
   });
+
+  test('positions the floating kitchen timer dock cleanly above the mobile navigation bar with no overlap', async ({
+    page,
+    appServer,
+  }) => {
+    await page.goto(appServer.baseUrl);
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    const mondayTitleButton = page.locator(
+      'section[aria-label^="Monday "] article button.font-display'
+    );
+    await mondayTitleButton.click();
+
+    await page.getByRole('tab', { name: 'Engineers Table' }).click();
+    const firstTimerPill = page.locator('[data-timer-id]').first();
+    await expect(firstTimerPill).toBeVisible();
+
+    await firstTimerPill.getByRole('button').first().click();
+
+    const dock = page.getByRole('complementary', { name: 'Active kitchen timers' });
+    const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' });
+    await expect(dock).toBeVisible();
+    await expect(mobileNav).toBeVisible();
+
+    const dockBox = await dock.boundingBox();
+    const navBox = await mobileNav.boundingBox();
+    expect(dockBox).not.toBeNull();
+    expect(navBox).not.toBeNull();
+    expect(dockBox!.y + dockBox!.height).toBeLessThanOrEqual(navBox!.y - 4);
+  });
 });

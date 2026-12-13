@@ -30,8 +30,11 @@ import {
   formatChefAttribution,
   safeExternalUrl,
 } from '../recipeDisplay.js';
+import { useKitchenTimers } from '../hooks/useKitchenTimers.js';
 import { CfeTableView } from './CfeTableView.js';
 import { CfeEditModal } from './CfeEditModal.js';
+import { KitchenTimerDock } from './KitchenTimerDock.js';
+import { KitchenTimerPill } from './KitchenTimerPill.js';
 import { ResolveIngredientSheet } from './ResolveIngredientSheet.js';
 import { PrimaryButton, SecondaryButton, SegmentedControl } from './ui/index.js';
 
@@ -89,6 +92,7 @@ export function RecipeDetail({
   const [resolvingIngredientId, setResolvingIngredientId] = useState<string | null>(null);
   const [prevImageUrl, setPrevImageUrl] = useState(recipe.imageUrl);
   const [imgError, setImgError] = useState(false);
+  const kitchenTimers = useKitchenTimers(recipe.id);
 
   const servingsKey = `${recipe.id}:${defaultServings}`;
   if (prevServingsKey !== servingsKey) {
@@ -194,7 +198,11 @@ export function RecipeDetail({
         </div>
       </div>
 
-      <div className="relative -mt-6 space-y-5 rounded-t-2xl bg-linen px-5 pb-10 pt-6">
+      <div
+        className={`relative -mt-6 space-y-5 rounded-t-2xl bg-linen px-5 pt-6 ${
+          kitchenTimers.activeTimers.length > 0 ? 'pb-48 sm:pb-28' : 'pb-10'
+        }`}
+      >
         <div className="flex flex-wrap items-center gap-1.5">
           {chefBadge && (
             <span className="inline-flex items-center gap-1.5 rounded-md bg-ink px-2.5 py-1 text-xs font-medium text-ivory">
@@ -544,10 +552,17 @@ export function RecipeDetail({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-ink">{step.stageLabel}</span>
                       {step.durationMin ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-stone px-2 py-0.5 text-[11px] font-medium tabular-nums text-umber">
-                          <Clock className="h-3 w-3 stroke-[1.5]" />
-                          {step.durationMin} min
-                        </span>
+                        <KitchenTimerPill
+                          descriptor={{
+                            id: step.id,
+                            label: step.stageLabel,
+                            durationMin: step.durationMin,
+                          }}
+                          timer={kitchenTimers.timers[step.id]}
+                          onToggleStartPause={kitchenTimers.toggleStartPause}
+                          onRestart={kitchenTimers.restartById}
+                          onDismiss={kitchenTimers.dismissById}
+                        />
                       ) : null}
                     </div>
                     <p className="text-sm leading-relaxed text-umber">{step.instruction}</p>
@@ -564,9 +579,23 @@ export function RecipeDetail({
             servings={servings}
             storeSummary={`${storeName} · ${formatEur(metrics.costPerServingEur)}/serving`}
             onOpenEditor={() => setEditingCfe(true)}
+            timers={kitchenTimers.timers}
+            onToggleTimer={kitchenTimers.toggleStartPause}
+            onRestartTimer={kitchenTimers.restartById}
+            onDismissTimer={kitchenTimers.dismissById}
           />
         )}
       </div>
+
+      <KitchenTimerDock
+        activeTimers={kitchenTimers.activeTimers}
+        soundEnabled={kitchenTimers.soundEnabled}
+        onToggleSound={kitchenTimers.toggleSound}
+        onPause={kitchenTimers.pauseById}
+        onResume={kitchenTimers.resumeById}
+        onRestart={kitchenTimers.restartById}
+        onDismiss={kitchenTimers.dismissById}
+      />
 
       {editingCfe && (
         <CfeEditModal

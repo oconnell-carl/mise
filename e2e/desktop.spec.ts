@@ -157,4 +157,55 @@ test.describe('Desktop core flows', () => {
       page.locator('section[aria-label^="Monday "] article button.font-display')
     ).toHaveText(swappedTitle);
   });
+
+  test('starts, pauses, resets, and syncs kitchen countdown timers across Engineers Table, Preparation, and the floating dock', async ({
+    page,
+    appServer,
+  }) => {
+    await page.goto(appServer.baseUrl);
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    const mondayTitleButton = page.locator('section[aria-label^="Monday "] article button.font-display');
+    await mondayTitleButton.click();
+
+    await page.getByRole('tab', { name: 'Engineers Table' }).click();
+    const firstTimerPill = page.locator('[data-timer-id]').first();
+    await expect(firstTimerPill).toBeVisible();
+    await expect(firstTimerPill).toHaveAttribute('data-timer-status', 'idle');
+
+    const timerId = (await firstTimerPill.getAttribute('data-timer-id')) ?? '';
+    expect(timerId.length).toBeGreaterThan(0);
+
+    const containingCell = firstTimerPill.locator('xpath=ancestor::td');
+    const stepCheckButton = containingCell.locator('button[aria-pressed]');
+    await expect(stepCheckButton).toHaveAttribute('aria-pressed', 'false');
+
+    await firstTimerPill.getByRole('button').first().click();
+
+    await expect(firstTimerPill).toHaveAttribute('data-timer-status', 'running');
+    await expect(stepCheckButton).toHaveAttribute('aria-pressed', 'false');
+
+    const dock = page.getByRole('complementary', { name: 'Active kitchen timers' });
+    await expect(dock).toBeVisible();
+    const dockRow = dock.locator(`[data-dock-timer-id="${timerId}"]`);
+    await expect(dockRow).toHaveAttribute('data-dock-timer-status', 'running');
+
+    await page.getByRole('tab', { name: 'Preparation' }).click();
+    const prepTimerPill = page.locator(`[data-timer-id="${timerId}"]`).first();
+    await expect(prepTimerPill).toHaveAttribute('data-timer-status', 'running');
+    await expect(dock).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Ingredients' }).click();
+    await expect(dock).toBeVisible();
+
+    await dockRow.getByRole('button', { name: /^Pause / }).click();
+    await expect(dockRow).toHaveAttribute('data-dock-timer-status', 'paused');
+
+    await dockRow.getByRole('button', { name: /^Restart / }).click();
+    await expect(dock).toBeVisible();
+    await expect(dockRow).toHaveAttribute('data-dock-timer-status', 'running');
+
+    await dockRow.getByRole('button', { name: /^Dismiss / }).click();
+    await expect(dock).toBeHidden();
+  });
 });
