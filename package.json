@@ -14,7 +14,8 @@
     "test:e2e": "vite build && playwright test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "verify:runtime": "tsx scripts/verify-runtime.ts"
+    "verify:runtime": "tsx scripts/verify-runtime.ts",
+    "preview:pr": "vite build && tsx scripts/preview-pr.ts"
   },
   "dependencies": {
     "express": "^5.1.0",

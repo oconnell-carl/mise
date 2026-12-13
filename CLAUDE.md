@@ -11,7 +11,8 @@ Locally hosted recipe, budgeting, nutrition, weekly meal planning, and Irish sup
 - `npm run test:e2e` — build client and run Playwright browser E2E smoke tests across desktop and mobile viewports against isolated temporary SQLite databases (`MISE_DB_PATH`)
 - `npm run typecheck` — run `tsc --noEmit`
 - `npm run lint` — run ESLint flat config + custom `mise` architecture/code-quality guardrails (`eslint-rules/mise-guardrails.mjs`)
-- `npm run verify:runtime` — run ephemeral local server smoke verification across core API/domain flows
+- `npm run verify:runtime` — run ephemeral, zero-key local server smoke verification (including a scrubbed-env child boot) across core API/domain flows
+- `npm run preview:pr` — build the client and boot an isolated temporary-DB PR preview server on `127.0.0.1:3848` (override with `PREVIEW_PORT`/`PREVIEW_HOST`; never touches `data/mise.db` and needs zero `.env` secrets)
 
 ## Architecture
 
@@ -27,6 +28,7 @@ Locally hosted recipe, budgeting, nutrition, weekly meal planning, and Irish sup
 - Deterministic checks live in `eslint.config.mjs`, `eslint-rules/mise-guardrails.mjs`, and `tests/invariants.test.ts`.
 - Zero comments across `src/`, `tests/`, `scripts/`, `e2e/`, and `playwright.config.ts` (`mise/no-comments`); express intent through clear names, types, and tests.
 - No `eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, or `any` suppressions; fix root causes instead.
+- Zero-key local simulation (`D40`): the app, `npm run verify:runtime`, and `npm run preview:pr` must boot and run cleanly in a fresh worktree with zero `.env` files or external secrets. Never commit personal hostnames, tailnet domains, or LAN IPs to this public repository.
 
 ## Invariants
 
