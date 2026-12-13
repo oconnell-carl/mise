@@ -233,6 +233,8 @@ function sanitizeHref(raw?: string | null): string | null {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return null;
     }
+    parsed.username = '';
+    parsed.password = '';
     return parsed.toString();
   } catch {
     return null;
@@ -430,11 +432,12 @@ export function formatCfeTableHtml(
     .prep-cell { background: var(--blank); padding: 9px 12px; font-size: 12.5px; }
     .prep-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-right: 10px; }
     .ingredient-cell { background: var(--ing); text-align: left; }
-    .ing-inner { display: grid; grid-template-columns: 78px 1fr; gap: 10px; align-items: baseline; padding: 8px 11px; }
+    .ingredient-cell[colspan="1"] { min-width: 215px; }
+    .ing-inner { display: grid; grid-template-columns: 72px minmax(120px, 1fr); gap: 10px; align-items: baseline; padding: 8px 11px; }
     .ing-qty { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
     .ing-qty strong { font-weight: 700; color: var(--qty); }
     .qty-conv { font-size: 11px; color: var(--muted); margin-top: 1px; }
-    .ing-name { font-weight: 500; color: var(--ink); }
+    .ing-name { font-weight: 500; color: var(--ink); overflow-wrap: break-word; }
     .prep-note { color: var(--muted); font-weight: 400; font-size: 12px; }
     .step-cell { background: var(--paper); text-align: center; padding: 12px 11px; min-width: 130px; }
     .step-cell.is-final { background: var(--final); }
@@ -464,6 +467,10 @@ export function formatCfeTableHtml(
       <p class="sub">${escapeHtml(subtitle)}</p>
     </header>
     <table class="recipe-table">
+      <colgroup>
+        <col style="width:220px;min-width:215px" />
+        ${layout.stages.map(() => '<col style="min-width:145px" />').join('')}
+      </colgroup>
       <tbody>
         ${prepRowsHtml}
         ${bodyRowsHtml}

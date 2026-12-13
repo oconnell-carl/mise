@@ -98,5 +98,11 @@ describe('export formatters', () => {
       safeSourceUrl: 'javascript:alert(1)',
     });
     expect(htmlUnsafe).not.toContain('javascript:');
+
+    const htmlUserinfo = formatCfeTableHtml(aglio, 4, {
+      safeSourceUrl: 'https://chef:secret@example.com/aglio',
+    });
+    expect(htmlUserinfo).toContain('href="https://example.com/aglio"');
+    expect(htmlUserinfo).not.toContain('chef:secret');
   });
 });

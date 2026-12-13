@@ -204,6 +204,7 @@ export async function renderCfeCardPngBlob(
     rowSpan: number;
     colSpan: number;
     isFinalStage: boolean;
+    mergeGroupLabel: string | null;
     titleLines: string[];
     bodyLines: string[];
     durationLabel: string | null;
@@ -231,8 +232,10 @@ export async function renderCfeCardPngBlob(
       mctx.font = `400 12.5px ${SANS_FAMILY}`;
       const bodyLines = wrapLines(mctx, cell.instruction ?? '', textWidth);
 
+      const mergeGroupLabel = cell.mergeGroupLabel ?? null;
       const durationLabel = cell.durationMin ? `${cell.durationMin} min` : null;
       const contentHeight =
+        (mergeGroupLabel ? 24 : 0) +
         stepTitleLines.length * 18 +
         (bodyLines.length > 0 ? 6 + bodyLines.length * 18 : 0) +
         (durationLabel ? 10 + 22 : 0);
@@ -255,6 +258,7 @@ export async function renderCfeCardPngBlob(
         rowSpan: cell.rowSpan,
         colSpan: cell.colSpan,
         isFinalStage: cell.isFinalStage,
+        mergeGroupLabel,
         titleLines: stepTitleLines,
         bodyLines,
         durationLabel,
@@ -455,6 +459,21 @@ export async function renderCfeCardPngBlob(
     let textY = sy + Math.max(stepPadY, (sh - step.contentHeight) / 2);
 
     ctx.textAlign = 'center';
+    if (step.mergeGroupLabel) {
+      ctx.font = `600 10px ${SANS_FAMILY}`;
+      const badgeW = Math.min(sw - 16, ctx.measureText(step.mergeGroupLabel).width + 14);
+      const badgeH = 18;
+      drawRoundedRect(ctx, centerX - badgeW / 2, textY, badgeW, badgeH, 5);
+      ctx.fillStyle = palette.pillBg;
+      ctx.fill();
+      ctx.strokeStyle = palette.pillBorder;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = palette.muted;
+      ctx.fillText(step.mergeGroupLabel, centerX, textY + 4);
+      textY += 24;
+    }
+
     ctx.fillStyle = palette.ink;
     ctx.font = `700 13.5px ${SANS_FAMILY}`;
     for (const line of step.titleLines) {

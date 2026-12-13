@@ -306,8 +306,15 @@ export function CfeTableView({ recipe, servings, storeSummary, onOpenEditor }: P
 
         <div className="overflow-x-auto pb-0.5">
           <table
-            className={`w-full min-w-[580px] border-collapse border-[1.5px] text-[13px] leading-snug ${gridBorderClass}`}
+            style={{ minWidth: `${220 + layout.stages.length * 155}px` }}
+            className={`w-full border-collapse border-[1.5px] text-[13px] leading-snug ${gridBorderClass}`}
           >
+            <colgroup>
+              <col style={{ width: '220px', minWidth: '215px' }} />
+              {layout.stages.map((stage) => (
+                <col key={stage.stageIndex} style={{ minWidth: '150px' }} />
+              ))}
+            </colgroup>
             <tbody>
               {layout.prepSteps.map((step) => {
                 const stepKey = `prep:${step.id}`;
@@ -349,13 +356,15 @@ export function CfeTableView({ recipe, servings, storeSummary, onOpenEditor }: P
                   <tr key={row.ingredient.id}>
                     <td
                       colSpan={row.ingredientColSpan}
-                      className={`border ${gridBorderClass} p-0 text-left align-middle transition-colors duration-150 ${ingBgClass}`}
+                      className={`border ${gridBorderClass} p-0 text-left align-middle transition-colors duration-150 ${
+                        row.ingredientColSpan === 1 ? 'min-w-[215px]' : ''
+                      } ${ingBgClass}`}
                     >
                       <button
                         type="button"
                         onClick={() => toggleIng(row.ingredient.id)}
                         aria-pressed={ingDone}
-                        className={`grid w-full grid-cols-[4.75rem_minmax(0,1fr)] items-baseline gap-2.5 px-3 py-2 text-left transition-opacity duration-150 hover:brightness-[0.98] ${
+                        className={`grid w-full grid-cols-[4.25rem_minmax(7.5rem,1fr)] items-baseline gap-2.5 px-3 py-2 text-left transition-opacity duration-150 hover:brightness-[0.98] ${
                           ingDone ? 'opacity-45 line-through' : ''
                         }`}
                       >
@@ -373,7 +382,7 @@ export function CfeTableView({ recipe, servings, storeSummary, onOpenEditor }: P
                             </span>
                           ) : null}
                         </span>
-                        <span className="min-w-0 font-medium text-ink">
+                        <span className="min-w-0 break-words font-medium text-ink">
                           {row.ingredient.name}
                           {row.ingredient.prepNote ? (
                             <span className="text-xs font-normal text-ash">
