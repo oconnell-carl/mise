@@ -46,7 +46,8 @@ interface Props {
   onOpenEditor: () => void;
   timers?: Record<string, KitchenTimerState>;
   onToggleTimer?: (descriptor: KitchenTimerDescriptor) => void;
-  onResetTimer?: (id: string) => void;
+  onRestartTimer?: (id: string) => void;
+  onDismissTimer?: (id: string) => void;
 }
 
 export function CfeTableView({
@@ -56,7 +57,8 @@ export function CfeTableView({
   onOpenEditor,
   timers = {},
   onToggleTimer,
-  onResetTimer,
+  onRestartTimer,
+  onDismissTimer,
 }: Props) {
   const [prevRecipeId, setPrevRecipeId] = useState(recipe.id);
   const [checkedIngs, setCheckedIngs] = useState<Record<string, boolean>>({});
@@ -356,7 +358,7 @@ export function CfeTableView({
                           </span>
                           <span className="text-xs text-ink">{step.instruction}</span>
                         </button>
-                        {step.durationMin && onToggleTimer && onResetTimer ? (
+                        {step.durationMin && onToggleTimer && onRestartTimer && onDismissTimer ? (
                           <KitchenTimerPill
                             descriptor={{
                               id: step.id,
@@ -366,7 +368,8 @@ export function CfeTableView({
                             timer={timers[step.id]}
                             compact
                             onToggleStartPause={onToggleTimer}
-                            onReset={onResetTimer}
+                            onRestart={onRestartTimer}
+                            onDismiss={onDismissTimer}
                           />
                         ) : null}
                       </div>
@@ -485,7 +488,7 @@ export function CfeTableView({
                               </button>
                               {cell.durationMin ? (
                                 <div className="px-3 pb-2.5 pt-0.5">
-                                  {onToggleTimer && onResetTimer ? (
+                                  {onToggleTimer && onRestartTimer && onDismissTimer ? (
                                     <KitchenTimerPill
                                       descriptor={{
                                         id: cell.stepId ?? stepKey,
@@ -496,7 +499,8 @@ export function CfeTableView({
                                       compact
                                       subtleTone={cell.isFinalStage && !inkSaver}
                                       onToggleStartPause={onToggleTimer}
-                                      onReset={onResetTimer}
+                                      onRestart={onRestartTimer}
+                                      onDismiss={onDismissTimer}
                                     />
                                   ) : (
                                     <span
@@ -546,7 +550,7 @@ export function CfeTableView({
                   <span>
                     <span className="font-medium text-ink">{s.stageLabel}:</span> {s.instruction}
                   </span>
-                  {s.durationMin && onToggleTimer && onResetTimer ? (
+                  {s.durationMin && onToggleTimer && onRestartTimer && onDismissTimer ? (
                     <KitchenTimerPill
                       descriptor={{
                         id: s.id,
@@ -556,7 +560,8 @@ export function CfeTableView({
                       timer={timers[s.id]}
                       compact
                       onToggleStartPause={onToggleTimer}
-                      onReset={onResetTimer}
+                      onRestart={onRestartTimer}
+                      onDismiss={onDismissTimer}
                     />
                   ) : null}
                 </li>

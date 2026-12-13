@@ -5,6 +5,7 @@ import {
   getActiveTimers,
   pauseTimer,
   resetTimer,
+  restartTimer,
   startOrResumeTimer,
   tickTimers,
   type KitchenTimerState,
@@ -50,6 +51,11 @@ describe('kitchenTimers', () => {
     expect(paused.status).toBe('paused');
     expect(paused.remainingSeconds).toBe(55);
     expect(paused.endsAtMs).toBeNull();
+
+    const restartedFromPaused = restartTimer(paused, 90_000);
+    expect(restartedFromPaused.status).toBe('running');
+    expect(restartedFromPaused.remainingSeconds).toBe(120);
+    expect(restartedFromPaused.endsAtMs).toBe(210_000);
 
     const resumed = startOrResumeTimer(paused, descriptor, 100_000);
     expect(resumed?.status).toBe('running');

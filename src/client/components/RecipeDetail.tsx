@@ -200,7 +200,7 @@ export function RecipeDetail({
 
       <div
         className={`relative -mt-6 space-y-5 rounded-t-2xl bg-linen px-5 pt-6 ${
-          kitchenTimers.activeTimers.length > 0 ? 'pb-36 sm:pb-28' : 'pb-10'
+          kitchenTimers.activeTimers.length > 0 ? 'pb-48 sm:pb-28' : 'pb-10'
         }`}
       >
         <div className="flex flex-wrap items-center gap-1.5">
@@ -560,7 +560,8 @@ export function RecipeDetail({
                           }}
                           timer={kitchenTimers.timers[step.id]}
                           onToggleStartPause={kitchenTimers.toggleStartPause}
-                          onReset={kitchenTimers.resetById}
+                          onRestart={kitchenTimers.restartById}
+                          onDismiss={kitchenTimers.dismissById}
                         />
                       ) : null}
                     </div>
@@ -580,7 +581,8 @@ export function RecipeDetail({
             onOpenEditor={() => setEditingCfe(true)}
             timers={kitchenTimers.timers}
             onToggleTimer={kitchenTimers.toggleStartPause}
-            onResetTimer={kitchenTimers.resetById}
+            onRestartTimer={kitchenTimers.restartById}
+            onDismissTimer={kitchenTimers.dismissById}
           />
         )}
       </div>
@@ -591,7 +593,7 @@ export function RecipeDetail({
         onToggleSound={kitchenTimers.toggleSound}
         onPause={kitchenTimers.pauseById}
         onResume={kitchenTimers.resumeById}
-        onReset={kitchenTimers.resetById}
+        onRestart={kitchenTimers.restartById}
         onDismiss={kitchenTimers.dismissById}
       />
 

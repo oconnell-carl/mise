@@ -20,6 +20,7 @@ import {
   formatCountdown,
   pauseTimer,
   resetTimer,
+  restartTimer,
   startOrResumeTimer,
   tickTimers,
 } from '../src/shared/kitchenTimers.js';
@@ -534,6 +535,11 @@ describe('Domain property-based invariants', () => {
           const paused = pauseTimer(s1, t1);
           expect(paused.remainingSeconds).toBeLessThanOrEqual(s1.remainingSeconds);
           expect(paused.endsAtMs).toBeNull();
+
+          const restarted = restartTimer(paused, t2);
+          expect(restarted.status).toBe('running');
+          expect(restarted.remainingSeconds).toBe(totalSeconds);
+          expect(restarted.endsAtMs).toBe(t2 + totalSeconds * 1000);
 
           const reset = resetTimer(s2);
           expect(reset.status).toBe('idle');

@@ -1,4 +1,4 @@
-import { BellRing, Clock, Pause, Play, RotateCcw } from 'lucide-react';
+import { BellRing, Clock, Pause, Play, RotateCcw, X } from 'lucide-react';
 import {
   formatCountdown,
   type KitchenTimerDescriptor,
@@ -11,7 +11,8 @@ interface Props {
   compact?: boolean;
   subtleTone?: boolean;
   onToggleStartPause: (descriptor: KitchenTimerDescriptor) => void;
-  onReset: (id: string) => void;
+  onRestart: (id: string) => void;
+  onDismiss: (id: string) => void;
 }
 
 export function KitchenTimerPill({
@@ -20,7 +21,8 @@ export function KitchenTimerPill({
   compact = false,
   subtleTone = false,
   onToggleStartPause,
-  onReset,
+  onRestart,
+  onDismiss,
 }: Props) {
   const status = timer?.status ?? 'idle';
   const idleLabel = compact ? `${descriptor.durationMin}m` : `${descriptor.durationMin} min`;
@@ -48,7 +50,7 @@ export function KitchenTimerPill({
 
   return (
     <span
-      className="inline-flex items-center gap-1"
+      className="inline-flex flex-wrap items-center justify-center gap-1"
       data-timer-id={descriptor.id}
       data-timer-status={status}
     >
@@ -85,17 +87,31 @@ export function KitchenTimerPill({
       </button>
 
       {status !== 'idle' && (
-        <button
-          type="button"
-          onClick={() => onReset(descriptor.id)}
-          aria-label={`Reset ${descriptor.label} timer`}
-          title="Reset timer"
-          className={`inline-flex items-center justify-center rounded-full border border-rule bg-ivory text-umber transition-colors duration-150 hover:border-ink/40 hover:bg-stone hover:text-ink ${
-            compact ? 'h-5 w-5' : 'h-6 w-6'
-          }`}
-        >
-          <RotateCcw className="h-2.5 w-2.5 stroke-[2]" />
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => onRestart(descriptor.id)}
+            aria-label={`Restart ${descriptor.label} timer`}
+            title="Restart timer"
+            className={`inline-flex items-center justify-center rounded-full border border-rule bg-ivory text-umber transition-colors duration-150 hover:border-ink/40 hover:bg-stone hover:text-ink ${
+              compact ? 'h-5 w-5' : 'h-6 w-6'
+            }`}
+          >
+            <RotateCcw className="h-2.5 w-2.5 stroke-[2]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onDismiss(descriptor.id)}
+            aria-label={`Clear ${descriptor.label} timer`}
+            title="Clear timer"
+            className={`inline-flex items-center justify-center rounded-full border border-rule bg-ivory text-umber transition-colors duration-150 hover:border-ink/40 hover:bg-stone hover:text-ink ${
+              compact ? 'h-5 w-5' : 'h-6 w-6'
+            }`}
+          >
+            <X className="h-2.5 w-2.5 stroke-[2]" />
+          </button>
+        </>
       )}
     </span>
   );

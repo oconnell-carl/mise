@@ -7,7 +7,7 @@ interface Props {
   onToggleSound: () => void;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
-  onReset: (id: string) => void;
+  onRestart: (id: string) => void;
   onDismiss: (id: string) => void;
 }
 
@@ -17,21 +17,27 @@ export function KitchenTimerDock({
   onToggleSound,
   onPause,
   onResume,
-  onReset,
+  onRestart,
   onDismiss,
 }: Props) {
   if (activeTimers.length === 0) {
     return null;
   }
 
-  const completedCount = activeTimers.filter((t) => t.status === 'done').length;
+  const completedTimers = activeTimers.filter((t) => t.status === 'done');
+  const completedCount = completedTimers.length;
 
   return (
     <aside
       aria-label="Active kitchen timers"
-      aria-live="polite"
-      className="fixed inset-x-3 bottom-[4.5rem] z-30 mx-auto max-w-2xl rounded-2xl border border-ivory/15 bg-ink/96 px-3.5 py-2.5 text-ivory shadow-[var(--shadow-floating)] backdrop-blur-sm sm:bottom-5"
+      className="fixed inset-x-4 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.75rem)] z-30 mx-auto max-w-md rounded-2xl border border-ivory/15 bg-ink/96 px-3.5 py-2.5 text-ivory shadow-[var(--shadow-floating)] backdrop-blur-sm sm:inset-x-3 sm:bottom-5 sm:max-w-2xl"
     >
+      <div role="status" aria-live="polite" className="sr-only">
+        {completedCount > 0
+          ? `${completedTimers.map((t) => t.label).join(', ')} timer complete`
+          : ''}
+      </div>
+
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-copper-light">
           <BellRing className="h-3.5 w-3.5 stroke-[2]" />
@@ -45,7 +51,7 @@ export function KitchenTimerDock({
           type="button"
           onClick={onToggleSound}
           aria-pressed={soundEnabled}
-          aria-label={soundEnabled ? 'Mute timer completion chime' : 'Unmute timer completion chime'}
+          aria-label="Timer completion chime"
           className="inline-flex items-center gap-1 rounded-lg bg-ivory/10 px-2 py-1 text-[11px] font-medium text-ivory/85 transition-colors hover:bg-ivory/18 hover:text-ivory"
         >
           {soundEnabled ? (
@@ -108,21 +114,23 @@ export function KitchenTimerDock({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => onReset(timer.id)}
-                  aria-label={`Reset ${timer.label} timer`}
-                  title="Reset"
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-ivory/12 text-ivory/85 transition-colors hover:bg-ivory/22 hover:text-ivory"
-                >
-                  <RotateCcw className="h-3 w-3 stroke-[2]" />
-                </button>
+                {!isDone && (
+                  <button
+                    type="button"
+                    onClick={() => onRestart(timer.id)}
+                    aria-label={`Restart ${timer.label} timer`}
+                    title="Restart from full duration"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-ivory/12 text-ivory/85 transition-colors hover:bg-ivory/22 hover:text-ivory"
+                  >
+                    <RotateCcw className="h-3 w-3 stroke-[2]" />
+                  </button>
+                )}
 
                 <button
                   type="button"
                   onClick={() => onDismiss(timer.id)}
                   aria-label={`Dismiss ${timer.label} timer`}
-                  title="Dismiss"
+                  title="Dismiss timer"
                   className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-ivory/12 text-ivory/85 transition-colors hover:bg-ivory/22 hover:text-ivory"
                 >
                   <X className="h-3 w-3 stroke-[2]" />

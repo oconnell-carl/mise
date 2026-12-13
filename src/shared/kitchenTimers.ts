@@ -103,6 +103,15 @@ export function pauseTimer(timer: KitchenTimerState, nowMs: number): KitchenTime
   };
 }
 
+export function restartTimer(timer: KitchenTimerState, nowMs: number): KitchenTimerState {
+  return {
+    ...timer,
+    remainingSeconds: timer.totalSeconds,
+    status: 'running',
+    endsAtMs: nowMs + timer.totalSeconds * 1000,
+  };
+}
+
 export function resetTimer(timer: KitchenTimerState): KitchenTimerState {
   return {
     ...timer,

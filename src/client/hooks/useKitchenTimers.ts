@@ -3,6 +3,7 @@ import {
   getActiveTimers,
   pauseTimer,
   resetTimer,
+  restartTimer,
   startOrResumeTimer,
   tickTimers,
   type KitchenTimerDescriptor,
@@ -60,6 +61,7 @@ export interface KitchenTimersController {
   toggleStartPause: (descriptor: KitchenTimerDescriptor) => void;
   pauseById: (id: string) => void;
   resumeById: (id: string) => void;
+  restartById: (id: string) => void;
   resetById: (id: string) => void;
   dismissById: (id: string) => void;
 }
@@ -154,6 +156,15 @@ export function useKitchenTimers(recipeId: string): KitchenTimersController {
     });
   }, []);
 
+  const restartById = useCallback((id: string) => {
+    const now = Date.now();
+    setTimers((prev) => {
+      const existing = prev[id];
+      if (!existing) return prev;
+      return { ...prev, [id]: restartTimer(existing, now) };
+    });
+  }, []);
+
   const resetById = useCallback((id: string) => {
     setTimers((prev) => {
       const existing = prev[id];
@@ -185,6 +196,7 @@ export function useKitchenTimers(recipeId: string): KitchenTimersController {
     toggleStartPause,
     pauseById,
     resumeById,
+    restartById,
     resetById,
     dismissById,
   };

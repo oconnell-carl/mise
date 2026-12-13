@@ -201,7 +201,11 @@ test.describe('Desktop core flows', () => {
     await dockRow.getByRole('button', { name: /^Pause / }).click();
     await expect(dockRow).toHaveAttribute('data-dock-timer-status', 'paused');
 
-    await dockRow.getByRole('button', { name: /^Reset / }).click();
+    await dockRow.getByRole('button', { name: /^Restart / }).click();
+    await expect(dock).toBeVisible();
+    await expect(dockRow).toHaveAttribute('data-dock-timer-status', 'running');
+
+    await dockRow.getByRole('button', { name: /^Dismiss / }).click();
     await expect(dock).toBeHidden();
   });
 });
