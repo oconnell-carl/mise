@@ -7,6 +7,8 @@
 <!-- Leave blank. The executor derives it from the reviewer's verdict with the table in risk-and-merge.md §3: SAFE TO MERGE, MERGE WITH CONDITIONS, or DO NOT MERGE. The reviewer's own words go in Provenance, not here. -->
 
 **Tier:** <!-- A, B, C, or D. Proposed by the writer with a reason; confirmed or raised by the reviewer. Never lowered by the executor. -->
+**Preview:** <!-- Live PR preview URL; on public repos using a private host preview, write "tailnet-local (see T3 handoff)" and never leak tailnet hostnames; or "none (no UI/server)". D40. -->
+**Execution:** <!-- writer=<model> (<effort>, <harness>, interactive|cstack-queue slot N) | reviewer=<model> (<harness>) | verifier=<model> (<harness>). D40. -->
 
 ## Criteria
 
@@ -41,7 +43,7 @@
 
 ### Provenance
 
-<!-- Writer: model and harness. Reviewer: model, harness, rounds, finding dispositions, and the verdict in its own words. Security pass: its verdict. Domain pass: its verdict, or "not run, no claims path". Autonomy: which skill was invoked, or none. -->
+<!-- Writer: model, reasoning effort, harness, and trigger (interactive or cstack-queue slot N). Reviewer: model, reasoning effort, harness, rounds, finding dispositions, and the verdict in its own words. Security pass: model and verdict. Domain pass: model and verdict, or "not run, no claims path". Verifier: model and verdict. Production: where it runs / deploys / reports errors, or "no production; <what stands in>" (D33). Autonomy: which skill was invoked, or none. D40. -->
 
 ### Decisions taken without the owner
 

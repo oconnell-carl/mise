@@ -1,12 +1,92 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import type { AddressInfo } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createApp } from '../src/server/app.js';
 import { MiseDb } from '../src/server/db.js';
 import { buildCfeTable } from '../src/shared/cfe.js';
 import type { Recipe, ShoppingListSummary } from '../src/shared/types.js';
+
+async function reserveEphemeralPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const addr = probe.address() as AddressInfo;
+      const freePort = addr.port;
+      probe.close((err) => (err ? reject(err) : resolve(freePort)));
+    });
+  });
+}
+
+async function verifyScrubbedEnvBoot(tmpDir: string): Promise<string> {
+  const projectRoot = path.resolve(import.meta.dirname, '..');
+  const tsxCli = path.resolve(projectRoot, 'node_modules/tsx/dist/cli.mjs');
+  const serverEntry = path.resolve(projectRoot, 'src/server/index.ts');
+  const childPort = await reserveEphemeralPort();
+  const childDbPath = path.join(tmpDir, 'scrubbed-env.db');
+  const scrubbedEnv: Record<string, string> = {
+    PATH: process.env.PATH ?? '',
+    HOME: tmpDir,
+    NODE_ENV: 'production',
+    HOST: '127.0.0.1',
+    PORT: String(childPort),
+    MISE_DB_PATH: childDbPath,
+  };
+  const child = spawn(process.execPath, [tsxCli, serverEntry], {
+    cwd: projectRoot,
+    env: scrubbedEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString('utf8');
+  });
+
+  try {
+    const targetUrl = `http://127.0.0.1:${childPort}/api/bootstrap`;
+    const deadline = Date.now() + 10000;
+    let payload: { stores: Array<{ id: string }>; recipes: Recipe[] } | null = null;
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) {
+        throw new Error(`Child server exited early (${child.exitCode}): ${stderr.trim()}`);
+      }
+      try {
+        const res = await fetch(targetUrl, { signal: AbortSignal.timeout(1000) });
+        if (res.status === 200) {
+          payload = (await res.json()) as { stores: Array<{ id: string }>; recipes: Recipe[] };
+          break;
+        }
+      } catch {
+        await delay(100);
+      }
+    }
+    assert.ok(payload, `Scrubbed-env server did not respond 200 within 10s. ${stderr.trim()}`);
+    assert.ok(payload.stores.length >= 5, 'Expected >= 5 seeded stores on zero-key boot');
+    assert.ok(payload.recipes.length >= 20, 'Expected >= 20 seeded recipes on zero-key boot');
+    return `zero-key boot on :${childPort} (${payload.recipes.length} recipes, ${payload.stores.length} stores)`;
+  } finally {
+    if (child.exitCode === null) {
+      const exitPromise = new Promise<void>((resolve) => {
+        child.once('exit', () => resolve());
+      });
+      child.kill('SIGTERM');
+      const ac = new AbortController();
+      await Promise.race([
+        exitPromise.then(() => ac.abort()),
+        delay(3000, undefined, { signal: ac.signal })
+          .then(() => {
+            if (child.exitCode === null) child.kill('SIGKILL');
+          })
+          .catch(() => undefined),
+      ]);
+    }
+  }
+}
 
 interface CheckResult {
   name: string;
@@ -44,6 +124,10 @@ async function main(): Promise<void> {
     let currentWeek = '';
     let firstRecipe: Recipe | null = null;
     let alternateRecipeId = '';
+
+    await runCheck(results, 'Scrubbed-env zero-key child boot', async () =>
+      verifyScrubbedEnvBoot(tmpDir)
+    );
 
     await runCheck(results, 'Bootstrap API & seeded data', async () => {
       const res = await fetch(`${baseUrl}/api/bootstrap`);

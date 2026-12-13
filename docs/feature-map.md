@@ -20,6 +20,7 @@ npm run verify:runtime
 ```
 
 Spins up `mise` on an ephemeral `127.0.0.1` port with a temporary SQLite database and verifies:
+- Scrubbed-env zero-key child-process boot (`src/server/index.ts` boots with no `.env` or inherited project secrets and serves `/api/bootstrap`)
 - Bootstrap payload (seeded recipes, 5 Irish stores, current week)
 - Household settings persistence (budget cap, blocked allergens, selected store)
 - 7-day meal plan generation respecting budget cap and allergens
@@ -40,3 +41,11 @@ When running in T3 Code, verify UI changes against the live app (`npm run dev` o
    - **Shop**: confirm aisle-grouped items match the planned week, check off an item, and confirm checked count increments.
    - **Profile**: confirm household budget cap, allergen toggles, and selected Irish supermarket render accurately.
 4. Close the verification tab with `t3_preview_close` when finished.
+
+### 3. Isolated PR preview server (`D40`)
+
+```bash
+npm run preview:pr
+```
+
+Builds `dist/client` and boots an isolated temporary-SQLite preview instance on `127.0.0.1:3848` (`PREVIEW_PORT`/`PREVIEW_HOST` overridable, zero `.env` keys required) so a pull request can be tested live without touching `data/mise.db`. Cleanly removes its temporary database on exit (`SIGINT`/`SIGTERM`).
