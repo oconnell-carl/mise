@@ -115,6 +115,83 @@ export function formatQuantity(quantity: number, unit: Unit | BaseUnit): string 
   return `${trimTrailingZeros(rounded)} ${unit}`;
 }
 
+const CUP_FRACTIONS: ReadonlyArray<readonly [number, string]> = [
+  [0.25, '1/4'],
+  [1 / 3, '1/3'],
+  [0.5, '1/2'],
+  [2 / 3, '2/3'],
+  [0.75, '3/4'],
+];
+
+function formatUsCups(ml: number): string {
+  const cups = ml / 240;
+  if (cups <= 4) {
+    const whole = Math.floor(cups);
+    const frac = cups - whole;
+    if (frac <= 0.045 && whole >= 1) {
+      return `${whole} ${whole === 1 ? 'cup' : 'cups'}`;
+    }
+    if (frac >= 0.955) {
+      const next = whole + 1;
+      return `${next} ${next === 1 ? 'cup' : 'cups'}`;
+    }
+    for (const [val, label] of CUP_FRACTIONS) {
+      if (Math.abs(frac - val) <= 0.035) {
+        return whole > 0 ? `${whole} ${label} cups` : `${label} cup`;
+      }
+    }
+  }
+  const rounded = round1(cups);
+  return `${trimTrailingZeros(rounded)} ${rounded === 1 ? 'cup' : 'cups'}`;
+}
+
+export function formatUnitConversion(quantity: number, unit: Unit | BaseUnit): string | null {
+  if (!Number.isFinite(quantity) || quantity <= 0) return null;
+
+  if (unit === 'g' || unit === 'kg') {
+    const grams = unit === 'kg' ? quantity * 1000 : quantity;
+    if (grams >= 450) {
+      const lb = round1(grams / 453.59237);
+      return lb > 0 ? `${trimTrailingZeros(lb)} lb` : null;
+    }
+    const oz = round1(grams / 28.349523125);
+    return oz > 0 ? `${trimTrailingZeros(oz)} oz` : null;
+  }
+
+  if (unit === 'ml' || unit === 'l') {
+    const ml = unit === 'l' ? quantity * 1000 : quantity;
+    if (ml >= 60) {
+      return formatUsCups(ml);
+    }
+    if (ml >= 15) {
+      const tbsp = round1(ml / 15);
+      return tbsp > 0 ? `${trimTrailingZeros(tbsp)} tbsp` : null;
+    }
+    if (ml >= 2.5) {
+      const tsp = round1(ml / 5);
+      return tsp > 0 ? `${trimTrailingZeros(tsp)} tsp` : null;
+    }
+    return null;
+  }
+
+  if (unit === 'tbsp') {
+    const ml = round1(quantity * 15);
+    return ml > 0 ? `${trimTrailingZeros(ml)} ml` : null;
+  }
+
+  if (unit === 'tsp') {
+    const ml = round1(quantity * 5);
+    return ml > 0 ? `${trimTrailingZeros(ml)} ml` : null;
+  }
+
+  if (unit === 'can') {
+    const oz = round1((quantity * 400) / 28.349523125);
+    return oz > 0 ? `${trimTrailingZeros(oz)} oz` : null;
+  }
+
+  return null;
+}
+
 export function formatEur(amount: number): string {
   return `€${round2(amount).toFixed(2)}`;
 }

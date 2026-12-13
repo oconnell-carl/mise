@@ -1,5 +1,5 @@
 import type { Recipe, RecipeIngredient, RecipeStep } from './types.js';
-import { formatQuantity, scaleQuantity } from './units.js';
+import { formatQuantity, formatUnitConversion, scaleQuantity } from './units.js';
 
 export interface CfeStageColumn {
   stageIndex: number;
@@ -21,6 +21,7 @@ export interface CfeCell {
 export interface CfeRow {
   ingredient: RecipeIngredient;
   scaledQtyDisplay: string;
+  convertedQtyDisplay: string | null;
   cells: Record<number, CfeCell>;
 }
 
@@ -28,6 +29,27 @@ export interface CfeTable {
   stages: CfeStageColumn[];
   rows: CfeRow[];
   unlinkedSteps: RecipeStep[];
+}
+
+export interface CookalongStageCell extends CfeCell {
+  isFinalStage: boolean;
+}
+
+export interface CookalongRow {
+  ingredient: RecipeIngredient;
+  scaledQtyDisplay: string;
+  convertedQtyDisplay: string | null;
+  firstStepCol: number;
+  ingredientColSpan: number;
+  stageCells: Record<number, CookalongStageCell>;
+}
+
+export interface CookalongLayout {
+  stages: CfeStageColumn[];
+  rows: CookalongRow[];
+  prepSteps: RecipeStep[];
+  extraSteps: RecipeStep[];
+  totalColumns: number;
 }
 
 interface MergeNode {
@@ -187,11 +209,15 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
   const orderedIngredients = orderedIngredientIds.map((id) => ingById.get(id)!);
   const rowIndexByIngId = new Map<string, number>(orderedIngredients.map((ing, idx) => [ing.id, idx]));
 
-  const rows: CfeRow[] = orderedIngredients.map((ing) => ({
-    ingredient: ing,
-    scaledQtyDisplay: formatQuantity(scaleQuantity(ing.quantity, recipe.servings, safeServings), ing.unit),
-    cells: {},
-  }));
+  const rows: CfeRow[] = orderedIngredients.map((ing) => {
+    const scaledQty = scaleQuantity(ing.quantity, recipe.servings, safeServings);
+    return {
+      ingredient: ing,
+      scaledQtyDisplay: formatQuantity(scaledQty, ing.unit),
+      convertedQtyDisplay: formatUnitConversion(scaledQty, ing.unit),
+      cells: {},
+    };
+  });
 
   const occupied = new Set<string>();
   const keyOf = (r: number, c: number) => `${r}:${c}`;
@@ -277,6 +303,115 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
   }
 
   return { stages, rows, unlinkedSteps };
+}
+
+export function buildCookalongLayout(table: CfeTable): CookalongLayout {
+  const rowCount = table.rows.length;
+  const stageCount = table.stages.length;
+  const stepCovered = new Set<string>();
+  const keyOf = (r: number, c: number) => `${r}:${c}`;
+
+  for (let r = 0; r < rowCount; r++) {
+    const row = table.rows[r]!;
+    for (let c = 0; c < stageCount; c++) {
+      const cell = row.cells[c];
+      if (cell && cell.kind === 'step') {
+        for (let dr = 0; dr < cell.rowSpan; dr++) {
+          for (let dc = 0; dc < cell.colSpan; dc++) {
+            stepCovered.add(keyOf(r + dr, c + dc));
+          }
+        }
+      }
+    }
+  }
+
+  const firstStepColByRow: number[] = Array.from({ length: rowCount }, (_, r) => {
+    for (let c = 0; c < stageCount; c++) {
+      if (stepCovered.has(keyOf(r, c))) {
+        return c;
+      }
+    }
+    return stageCount;
+  });
+
+  const rows: CookalongRow[] = table.rows.map((row, r) => {
+    const firstStepCol = firstStepColByRow[r]!;
+    const stageCells: Record<number, CookalongStageCell> = {};
+    for (let c = 0; c < stageCount; c++) {
+      const cell = row.cells[c];
+      if (cell && cell.kind === 'step') {
+        stageCells[c] = {
+          ...cell,
+          isFinalStage: c + cell.colSpan >= stageCount,
+        };
+      }
+    }
+    return {
+      ingredient: row.ingredient,
+      scaledQtyDisplay: row.scaledQtyDisplay,
+      convertedQtyDisplay: row.convertedQtyDisplay,
+      firstStepCol,
+      ingredientColSpan: 1 + firstStepCol,
+      stageCells,
+    };
+  });
+
+  for (let c = 0; c < stageCount; c++) {
+    let r = 0;
+    while (r < rowCount) {
+      const needsTrailingBlank =
+        c >= firstStepColByRow[r]! && !stepCovered.has(keyOf(r, c));
+      if (!needsTrailingBlank) {
+        r++;
+        continue;
+      }
+      const startRow = r;
+      while (
+        r < rowCount &&
+        c >= firstStepColByRow[r]! &&
+        !stepCovered.has(keyOf(r, c))
+      ) {
+        r++;
+      }
+      rows[startRow]!.stageCells[c] = {
+        kind: 'blank',
+        rowSpan: r - startRow,
+        colSpan: 1,
+        isMerge: false,
+        isFinalStage: c === stageCount - 1,
+      };
+    }
+  }
+
+  const prepSteps = table.unlinkedSteps.filter((s) => s.ingredientIds.length === 0);
+  const extraSteps = table.unlinkedSteps.filter((s) => s.ingredientIds.length > 0);
+
+  return {
+    stages: table.stages,
+    rows,
+    prepSteps,
+    extraSteps,
+    totalColumns: 1 + stageCount,
+  };
+}
+
+export function formatCfeSubtitle(recipe: Recipe, targetServings?: number): string {
+  const safeServings = targetServings && targetServings > 0 ? targetServings : recipe.servings;
+  const totalMin = recipe.prepMin + recipe.cookMin;
+  const appliances = recipe.appliances
+    .map((app) => app.replace(/-/g, ' '))
+    .map((label) => (label ? `${label[0]!.toUpperCase()}${label.slice(1)}` : ''))
+    .filter(Boolean);
+
+  const parts: string[] = [`Serves ${safeServings}`];
+  if (totalMin > 0) {
+    parts.push(`${totalMin} min`);
+  }
+  if (appliances.length > 0) {
+    parts.push(appliances.join(', '));
+  }
+  parts.push('Read left to right: each box combines everything to its left.');
+  return parts.join(' · ');
 }
 
 export function deriveCfeStepsFromText(

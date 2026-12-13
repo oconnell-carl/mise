@@ -59,17 +59,44 @@ describe('export formatters', () => {
     expect(html).toContain('Spaghetti');
   });
 
-  it('exports recipe engineer table as Markdown and standalone merged-cell HTML', () => {
+  it('exports recipe engineer table as Markdown and Cookalong-style standalone HTML', () => {
     const aglio = recipesMap.get('babish-aglio-e-olio')!;
     const md = formatCfeTableMarkdown(aglio, 2);
     expect(md).toContain('# Pasta Aglio e Olio');
     expect(md).toContain('**Serves:** 2');
     expect(md).toContain('**200 g** Spaghetti');
+    expect(md).not.toContain('7.1 oz');
+
+    const mdWithConv = formatCfeTableMarkdown(aglio, 2, { showConversions: true });
+    expect(mdWithConv).toContain('**200 g** (7.1 oz) Spaghetti');
 
     const html = formatCfeTableHtml(aglio, 4);
     expect(html).toContain('<!doctype html>');
     expect(html).toContain('table class="recipe-table"');
     expect(html).toContain('rowspan="6"');
-    expect(html).toContain('<strong>400 g</strong> Spaghetti');
+    expect(html).toContain('colspan="3"');
+    expect(html).toContain('<strong>400 g</strong>');
+    expect(html).toContain('<span class="ing-name">Spaghetti</span>');
+    expect(html).toContain('class="step-title"');
+    expect(html).toContain('step-cell is-final');
+    expect(html).not.toContain('<span class="qty-conv">');
+    expect(html).not.toContain('data-ink-saver="true"');
+
+    const htmlOptions = formatCfeTableHtml(aglio, 4, {
+      showConversions: true,
+      inkSaver: true,
+      storeSummary: 'Dunnes Stores · €1.25/serving',
+      safeSourceUrl: 'https://example.com/aglio',
+    });
+    expect(htmlOptions).toContain('data-ink-saver="true"');
+    expect(htmlOptions).toContain('<span class="qty-conv">14.1 oz</span>');
+    expect(htmlOptions).toContain('Dunnes Stores · €1.25/serving');
+    expect(htmlOptions).toContain('href="https://example.com/aglio"');
+    expect(htmlOptions).toContain('rel="noopener noreferrer"');
+
+    const htmlUnsafe = formatCfeTableHtml(aglio, 4, {
+      safeSourceUrl: 'javascript:alert(1)',
+    });
+    expect(htmlUnsafe).not.toContain('javascript:');
   });
 });
