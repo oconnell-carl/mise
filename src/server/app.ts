@@ -38,7 +38,15 @@ import {
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
 import { round2 } from '../shared/units.js';
 import { MiseDb } from './db.js';
-import { importRecipeFromUrl, isHttpUrl, isSafeRecipeImageUrl } from './urlImporter.js';
+import {
+  importRecipeFromUrl,
+  isHttpUrl,
+  isSafeRecipeImageUrl,
+  resolveSafeRecipeImageUrl,
+  type FetchPublicHtmlOptions,
+  type PinnedHttpRequest,
+  type PublicDnsLookup,
+} from './urlImporter.js';
 import {
   fetchStoreProductDetail,
   refreshStorePricesLive,
@@ -62,9 +70,35 @@ export function getMondayIso(date = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function createApp(db: MiseDb) {
+export interface CreateAppOptions {
+  lookupDns?: PublicDnsLookup;
+  requestHttp?: PinnedHttpRequest;
+  requestHttps?: PinnedHttpRequest;
+}
+
+export function createApp(db: MiseDb, options?: CreateAppOptions) {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+
+  const sanitizeImageUrl = (
+    raw: unknown,
+    allowLocalAsset: boolean
+  ): Promise<string | undefined> =>
+    typeof raw === 'string'
+      ? resolveSafeRecipeImageUrl(raw, {
+          allowLocalAsset,
+          lookupDns: options?.lookupDns,
+        })
+      : Promise.resolve(undefined);
+
+  const importFetchOptions: FetchPublicHtmlOptions | undefined =
+    options?.lookupDns || options?.requestHttp || options?.requestHttps
+      ? {
+          lookupDns: options.lookupDns,
+          requestHttp: options.requestHttp,
+          requestHttps: options.requestHttps,
+        }
+      : undefined;
 
   const buildMaps = () => {
     const ingredients = db.getIngredients();
@@ -246,12 +280,13 @@ export function createApp(db: MiseDb) {
     res.json({ recipes, metricsByRecipeId });
   });
 
-  app.post('/api/recipes', (req, res) => {
+  app.post('/api/recipes', async (req, res) => {
     const body = req.body as Partial<Recipe>;
     if (!body.title || !body.title.trim()) {
       res.status(400).json({ error: 'Recipe title is required.' });
       return;
     }
+    const imageUrl = await sanitizeImageUrl(body.imageUrl, true);
     const nowIso = new Date().toISOString();
     const recipe: Recipe = {
       id: body.id || `recipe-${crypto.randomBytes(4).toString('hex')}`,
@@ -269,7 +304,7 @@ export function createApp(db: MiseDb) {
           ? body.inspiredBy.trim().slice(0, 80)
           : undefined,
       sourceUrl: isHttpUrl(body.sourceUrl) ? body.sourceUrl!.trim() : undefined,
-      imageUrl: isSafeRecipeImageUrl(body.imageUrl) ? body.imageUrl!.trim() : undefined,
+      imageUrl,
       isFavorite: Boolean(body.isFavorite),
       dietaryTags: Array.isArray(body.dietaryTags) ? body.dietaryTags : [],
       appliances: Array.isArray(body.appliances) && body.appliances.length > 0 ? body.appliances : ['hob'],
@@ -282,13 +317,20 @@ export function createApp(db: MiseDb) {
     res.status(201).json(recipe);
   });
 
-  app.put('/api/recipes/:id', (req, res) => {
+  app.put('/api/recipes/:id', async (req, res) => {
+    const initial = db.getRecipe(req.params.id);
+    if (!initial) {
+      res.status(404).json({ error: 'Recipe not found.' });
+      return;
+    }
+    const body = req.body as Partial<Recipe>;
+    const resolvedImageUrl =
+      body.imageUrl !== undefined ? await sanitizeImageUrl(body.imageUrl, true) : undefined;
     const existing = db.getRecipe(req.params.id);
     if (!existing) {
       res.status(404).json({ error: 'Recipe not found.' });
       return;
     }
-    const body = req.body as Partial<Recipe>;
     const updated: Recipe = {
       ...existing,
       ...body,
@@ -311,12 +353,7 @@ export function createApp(db: MiseDb) {
             ? body.sourceUrl.trim()
             : undefined
           : existing.sourceUrl,
-      imageUrl:
-        body.imageUrl !== undefined
-          ? isSafeRecipeImageUrl(body.imageUrl)
-            ? body.imageUrl.trim()
-            : undefined
-          : existing.imageUrl,
+      imageUrl: body.imageUrl !== undefined ? resolvedImageUrl : existing.imageUrl,
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),
     };
@@ -356,7 +393,7 @@ export function createApp(db: MiseDb) {
     }
     try {
       const catalog = db.getIngredients();
-      const { recipe, newCatalogItems } = await importRecipeFromUrl(url, catalog);
+      const { recipe, newCatalogItems } = await importRecipeFromUrl(url, catalog, importFetchOptions);
       for (const item of newCatalogItems) {
         db.upsertIngredient(item);
       }
@@ -692,7 +729,7 @@ export function createApp(db: MiseDb) {
     res.json({ ok: true, itemKey, checked });
   });
 
-  app.post('/api/ingredients', (req, res) => {
+  app.post('/api/ingredients', async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const rawName = typeof body.name === 'string' ? body.name.trim() : '';
     if (!rawName || rawName.length > 100) {
@@ -774,7 +811,7 @@ export function createApp(db: MiseDb) {
       nutritionPer100 = { kcal: Math.round(kcal), proteinG, carbsG, fatG, fiberG };
     }
 
-    let ingredientId: string;
+    let requestedId: string | null = null;
     if (body.id !== undefined) {
       const rawId = typeof body.id === 'string' ? body.id.trim() : '';
       if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(rawId)) {
@@ -785,16 +822,10 @@ export function createApp(db: MiseDb) {
         res.status(409).json({ error: `Ingredient "${rawId}" already exists in the local catalog.` });
         return;
       }
-      ingredientId = rawId;
-    } else {
-      const baseSlug = slugifyIngredientId(rawName);
-      ingredientId = baseSlug;
-      while (db.getIngredient(ingredientId)) {
-        ingredientId = `${baseSlug.slice(0, 56)}-${crypto.randomBytes(2).toString('hex')}`;
-      }
+      requestedId = rawId;
     }
 
-    let storePrice: StorePrice | undefined;
+    let pendingPrice: Omit<StorePrice, 'ingredientId'> | undefined;
     if (body.initialPrice !== undefined && body.initialPrice !== null) {
       if (typeof body.initialPrice !== 'object' || Array.isArray(body.initialPrice)) {
         res.status(400).json({ error: 'initialPrice must be an object.' });
@@ -844,9 +875,9 @@ export function createApp(db: MiseDb) {
         typeof rawPrice.sku === 'string' && rawPrice.sku.trim()
           ? rawPrice.sku.trim().slice(0, 80)
           : undefined;
-      storePrice = {
+      const safeImageUrl = await sanitizeImageUrl(rawPrice.imageUrl, false);
+      pendingPrice = {
         storeId,
-        ingredientId,
         packSize: Math.round(packSize * 100) / 100,
         packUnit,
         priceEur: Math.round(priceEur * 100) / 100,
@@ -859,10 +890,7 @@ export function createApp(db: MiseDb) {
             ? rawPrice.brand.trim().slice(0, 80)
             : undefined,
         sku,
-        imageUrl:
-          typeof rawPrice.imageUrl === 'string' && isSafeRecipeImageUrl(rawPrice.imageUrl, false)
-            ? rawPrice.imageUrl.trim()
-            : undefined,
+        imageUrl: safeImageUrl,
         pricePerUnit:
           typeof rawPrice.pricePerUnit === 'string' && rawPrice.pricePerUnit.trim()
             ? rawPrice.pricePerUnit.trim().slice(0, 40)
@@ -876,6 +904,25 @@ export function createApp(db: MiseDb) {
         updatedAt: new Date().toISOString(),
       };
     }
+
+    let ingredientId: string;
+    if (requestedId !== null) {
+      if (db.getIngredient(requestedId)) {
+        res.status(409).json({ error: `Ingredient "${requestedId}" already exists in the local catalog.` });
+        return;
+      }
+      ingredientId = requestedId;
+    } else {
+      const baseSlug = slugifyIngredientId(rawName);
+      ingredientId = baseSlug;
+      while (db.getIngredient(ingredientId)) {
+        ingredientId = `${baseSlug.slice(0, 56)}-${crypto.randomBytes(2).toString('hex')}`;
+      }
+    }
+
+    const storePrice: StorePrice | undefined = pendingPrice
+      ? { ...pendingPrice, ingredientId }
+      : undefined;
 
     const ingredient: IngredientCatalogItem = {
       id: ingredientId,
@@ -980,7 +1027,13 @@ export function createApp(db: MiseDb) {
     const { catalogMap } = buildMaps();
     const ingredient = ingredientId ? catalogMap.get(ingredientId) : undefined;
     const products = await searchStoreProducts(storeId, q, ingredient, 12);
-    res.json({ storeId, query: q, products });
+    const sanitizedProducts = await Promise.all(
+      products.map(async (product) => ({
+        ...product,
+        imageUrl: await sanitizeImageUrl(product.imageUrl, false),
+      }))
+    );
+    res.json({ storeId, query: q, products: sanitizedProducts });
   });
 
   app.post('/api/stores/:storeId/prices/:ingredientId/link-product', async (req, res) => {
@@ -1006,6 +1059,7 @@ export function createApp(db: MiseDb) {
       res.status(404).json({ error: 'Could not fetch product details from store.' });
       return;
     }
+    const safeImageUrl = await sanitizeImageUrl(detail.imageUrl, false);
     const nowIso = new Date().toISOString();
     const updated: StorePrice = {
       storeId,
@@ -1016,7 +1070,7 @@ export function createApp(db: MiseDb) {
       productName: detail.name,
       brand: detail.brand,
       sku: detail.sku,
-      imageUrl: detail.imageUrl,
+      imageUrl: safeImageUrl,
       pricePerUnit: detail.pricePerUnit,
       nutritionPer100: detail.nutritionPer100,
       productUrl: detail.productUrl,
@@ -1041,7 +1095,10 @@ export function createApp(db: MiseDb) {
       storeId,
       ingredients,
       priceMap,
-      (updated) => db.upsertStorePrice(updated),
+      async (updated) => {
+        const safeImageUrl = await sanitizeImageUrl(updated.imageUrl, false);
+        db.upsertStorePrice({ ...updated, imageUrl: safeImageUrl });
+      },
       100,
       (ing, nutrition) => db.upsertIngredient({ ...ing, nutritionPer100: nutrition })
     );

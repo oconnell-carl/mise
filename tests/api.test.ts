@@ -1,16 +1,45 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import type { Server } from 'node:http';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import http, { type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { MiseDb } from '../src/server/db.js';
 import { createApp } from '../src/server/app.js';
+import type { PinnedHttpRequest, PublicDnsLookup } from '../src/server/urlImporter.js';
 import { parseStorePriceDraft } from '../src/client/components/ProfileTab.js';
 
 let db: MiseDb;
 let server: Server;
 let baseUrl: string;
+const dnsLookups: string[] = [];
+
+const mockLookupDns: PublicDnsLookup = async (hostname) => {
+  dnsLookups.push(hostname);
+  if (hostname === 'cdn.example.com') {
+    return [{ address: '198.51.100.10', family: 4 }];
+  }
+  if (hostname === 'public-img.example.com') {
+    return [{ address: '203.0.113.25', family: 4 }];
+  }
+  if (hostname === 'recipes.example') {
+    return [{ address: '198.51.100.20', family: 4 }];
+  }
+  if (hostname === '127.0.0.1.nip.io') {
+    return [{ address: '127.0.0.1', family: 4 }];
+  }
+  if (hostname === 'rebind-rfc1918.example') {
+    return [{ address: '192.168.0.10', family: 4 }];
+  }
+  if (hostname === 'rebind-cgnat.example') {
+    return [{ address: '100.64.0.2', family: 4 }];
+  }
+  if (hostname === 'rebind-linklocal.example') {
+    return [{ address: '169.254.169.254', family: 4 }];
+  }
+  throw new Error(`Unexpected DNS lookup in test: ${hostname}`);
+};
 
 beforeAll(async () => {
   db = new MiseDb(':memory:');
-  const app = createApp(db);
+  const app = createApp(db, { lookupDns: mockLookupDns });
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
       const addr = server.address();
@@ -812,5 +841,426 @@ describe('mise API integration', () => {
     expect(peanutRejectRes.status).toBe(422);
     const peanutRejectBody = (await peanutRejectRes.json()) as { offendingAllergens?: string[] };
     expect(peanutRejectBody.offendingAllergens).toEqual(['peanuts']);
+  });
+
+  it('rejects DNS-rebinding imageUrl on recipe create/update while allowing local paths without DNS lookups', async () => {
+    dnsLookups.length = 0;
+
+    const localCreateRes = await fetch(`${baseUrl}/api/recipes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Local Image Recipe',
+        imageUrl: '/api/recipe-images/tuscan-chicken-pasta.jpg',
+      }),
+    });
+    expect(localCreateRes.status).toBe(201);
+    const localCreated = (await localCreateRes.json()) as { id: string; imageUrl?: string };
+    expect(localCreated.imageUrl).toBe('/api/recipe-images/tuscan-chicken-pasta.jpg');
+    expect(dnsLookups).toEqual([]);
+
+    for (const rebindingUrl of [
+      'https://127.0.0.1.nip.io/evil.jpg',
+      'https://rebind-rfc1918.example/lan.jpg',
+      'https://rebind-cgnat.example/tailnet.jpg',
+      'https://rebind-linklocal.example/meta.jpg',
+    ]) {
+      const createRes = await fetch(`${baseUrl}/api/recipes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Rebinding Create Test',
+          imageUrl: rebindingUrl,
+        }),
+      });
+      expect(createRes.status).toBe(201);
+      const created = (await createRes.json()) as { id: string; imageUrl?: string };
+      expect(created.imageUrl).toBeUndefined();
+      expect(db.getRecipe(created.id)?.imageUrl).toBeUndefined();
+    }
+
+    const validCreateRes = await fetch(`${baseUrl}/api/recipes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Public Image Recipe',
+        imageUrl: 'https://public-img.example.com/meal.jpg',
+      }),
+    });
+    expect(validCreateRes.status).toBe(201);
+    const validCreated = (await validCreateRes.json()) as { id: string; imageUrl?: string };
+    expect(validCreated.imageUrl).toBe('https://public-img.example.com/meal.jpg');
+
+    dnsLookups.length = 0;
+    const omitImageRes = await fetch(`${baseUrl}/api/recipes/${validCreated.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Public Image Recipe Renamed' }),
+    });
+    expect(omitImageRes.status).toBe(200);
+    const afterOmit = (await omitImageRes.json()) as { imageUrl?: string };
+    expect(afterOmit.imageUrl).toBe('https://public-img.example.com/meal.jpg');
+    expect(dnsLookups).toEqual([]);
+
+    const rebindUpdateRes = await fetch(`${baseUrl}/api/recipes/${validCreated.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageUrl: 'https://127.0.0.1.nip.io/updated.jpg' }),
+    });
+    expect(rebindUpdateRes.status).toBe(200);
+    const afterRebindUpdate = (await rebindUpdateRes.json()) as { imageUrl?: string };
+    expect(afterRebindUpdate.imageUrl).toBeUndefined();
+    expect(db.getRecipe(validCreated.id)?.imageUrl).toBeUndefined();
+
+    dnsLookups.length = 0;
+    const localUpdateRes = await fetch(`${baseUrl}/api/recipes/${validCreated.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageUrl: '/api/recipe-images/tuscan-chicken-pasta.jpg' }),
+    });
+    expect(localUpdateRes.status).toBe(200);
+    const afterLocalUpdate = (await localUpdateRes.json()) as { imageUrl?: string };
+    expect(afterLocalUpdate.imageUrl).toBe('/api/recipe-images/tuscan-chicken-pasta.jpg');
+    expect(dnsLookups).toEqual([]);
+  });
+
+  it('rejects DNS-rebinding and local imageUrl on POST /api/ingredients while accepting valid public hosts', async () => {
+    const rebindIngRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'rebind-ing-test',
+        name: 'Rebind Test Spice',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: [],
+        initialPrice: {
+          storeId: 'tesco-ie',
+          priceEur: 1.99,
+          packSize: 100,
+          packUnit: 'g',
+          imageUrl: 'https://rebind-cgnat.example/spice.jpg',
+        },
+      }),
+    });
+    expect(rebindIngRes.status).toBe(201);
+    const rebindIng = (await rebindIngRes.json()) as {
+      storePrice: { imageUrl?: string } | null;
+    };
+    expect(rebindIng.storePrice?.imageUrl).toBeUndefined();
+
+    dnsLookups.length = 0;
+    const localStoreIngRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'local-path-store-ing-test',
+        name: 'Local Path Store Spice',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: [],
+        initialPrice: {
+          storeId: 'tesco-ie',
+          priceEur: 1.99,
+          packSize: 100,
+          packUnit: 'g',
+          imageUrl: '/api/recipe-images/tuscan-chicken-pasta.jpg',
+        },
+      }),
+    });
+    expect(localStoreIngRes.status).toBe(201);
+    const localStoreIng = (await localStoreIngRes.json()) as {
+      storePrice: { imageUrl?: string } | null;
+    };
+    expect(localStoreIng.storePrice?.imageUrl).toBeUndefined();
+    expect(dnsLookups).toEqual([]);
+
+    const publicIngRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'public-img-ing-test',
+        name: 'Public Image Spice',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: [],
+        initialPrice: {
+          storeId: 'tesco-ie',
+          priceEur: 2.25,
+          packSize: 100,
+          packUnit: 'g',
+          imageUrl: 'https://public-img.example.com/spice.jpg',
+        },
+      }),
+    });
+    expect(publicIngRes.status).toBe(201);
+    const publicIng = (await publicIngRes.json()) as {
+      storePrice: { imageUrl?: string } | null;
+    };
+    expect(publicIng.storePrice?.imageUrl).toBe('https://public-img.example.com/spice.jpg');
+  });
+
+  it('rejects DNS-rebinding imageUrl on POST /api/recipes/import and keeps valid public imageUrl', async () => {
+    const upstream = http.createServer((req, res) => {
+      if (req.url === '/rebind') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(`
+          <html><head><script type="application/ld+json">
+          {
+            "@type": "Recipe",
+            "name": "Imported Rebind Dish",
+            "image": "https://127.0.0.1.nip.io/evil.jpg",
+            "recipeYield": "2 servings",
+            "recipeIngredient": ["200g spaghetti"],
+            "recipeInstructions": ["Boil spaghetti."]
+          }
+          </script></head></html>
+        `);
+        return;
+      }
+      if (req.url === '/public') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(`
+          <html><head><script type="application/ld+json">
+          {
+            "@type": "Recipe",
+            "name": "Imported Public Dish",
+            "image": "https://public-img.example.com/imported.jpg",
+            "recipeYield": "2 servings",
+            "recipeIngredient": ["200g spaghetti"],
+            "recipeInstructions": ["Boil spaghetti."]
+          }
+          </script></head></html>
+        `);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => {
+      upstream.listen(0, '127.0.0.1', () => resolve());
+    });
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+
+    const requestHttp: PinnedHttpRequest = (options, callback) =>
+      http.request(
+        {
+          ...options,
+          port: upstreamPort,
+          lookup: (_host, opts, cb) => {
+            if (opts?.all) {
+              cb(null, [{ address: '127.0.0.1', family: 4 }]);
+              return;
+            }
+            cb(null, '127.0.0.1', 4);
+          },
+        },
+        callback
+      );
+
+    const importDb = new MiseDb(':memory:');
+    const importApp = createApp(importDb, { lookupDns: mockLookupDns, requestHttp });
+    let importServer!: Server;
+    await new Promise<void>((resolve) => {
+      importServer = importApp.listen(0, '127.0.0.1', () => resolve());
+    });
+    const importPort = (importServer.address() as AddressInfo).port;
+
+    try {
+      const rebindRes = await fetch(`http://127.0.0.1:${importPort}/api/recipes/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: `http://recipes.example:${upstreamPort}/rebind` }),
+      });
+      expect(rebindRes.status).toBe(201);
+      const rebindPayload = (await rebindRes.json()) as {
+        recipe: { id: string; imageUrl?: string };
+      };
+      expect(rebindPayload.recipe.imageUrl).toBeUndefined();
+      expect(importDb.getRecipe(rebindPayload.recipe.id)?.imageUrl).toBeUndefined();
+
+      const publicRes = await fetch(`http://127.0.0.1:${importPort}/api/recipes/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: `http://recipes.example:${upstreamPort}/public` }),
+      });
+      expect(publicRes.status).toBe(201);
+      const publicPayload = (await publicRes.json()) as {
+        recipe: { id: string; imageUrl?: string };
+      };
+      expect(publicPayload.recipe.imageUrl).toBe('https://public-img.example.com/imported.jpg');
+      expect(importDb.getRecipe(publicPayload.recipe.id)?.imageUrl).toBe(
+        'https://public-img.example.com/imported.jpg'
+      );
+    } finally {
+      await new Promise<void>((resolve) => importServer.close(() => resolve()));
+      importDb.close();
+      upstream.closeAllConnections();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
+  it('sanitizes DNS-rebinding store imageUrl on search, link-product, and refresh routes', async () => {
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith(baseUrl)) {
+          return originalFetch(input, init);
+        }
+        if (url.includes('storefrontgateway.dunnesstoresgrocery.com') && url.includes('/search?')) {
+          if (url.includes('brown%20onions')) {
+            return new Response(
+              JSON.stringify({
+                items: [
+                  {
+                    sku: 'dn-rebind-onion',
+                    name: 'Dunnes Brown Onions 1kg',
+                    brand: 'Dunnes Stores',
+                    priceNumeric: 1.49,
+                    available: true,
+                    unitOfSize: { abbreviation: 'kg', size: 1 },
+                    image: { cell: 'https://rebind-rfc1918.example/onion-evil.jpg' },
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              items: [
+                {
+                  sku: 'dn-rebind',
+                  name: 'Dunnes Rebinding Chicken 500g',
+                  brand: 'Dunnes Stores',
+                  priceNumeric: 4.5,
+                  available: true,
+                  unitOfSize: { abbreviation: 'g', size: 500 },
+                  image: { cell: 'https://127.0.0.1.nip.io/search-evil.jpg' },
+                },
+                {
+                  sku: 'dn-public',
+                  name: 'Dunnes Public Chicken 500g',
+                  brand: 'Dunnes Stores',
+                  priceNumeric: 4.99,
+                  available: true,
+                  unitOfSize: { abbreviation: 'g', size: 500 },
+                  image: { cell: 'https://public-img.example.com/search-ok.jpg' },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/products/dn-rebind-onion')) {
+          return new Response(
+            JSON.stringify({
+              sku: 'dn-rebind-onion',
+              name: 'Dunnes Brown Onions 1kg',
+              brand: 'Dunnes Stores',
+              price: '€1.49',
+              unitsOfSize: { abbreviation: 'kg', size: 1 },
+              primaryImage: { cell: 'https://rebind-rfc1918.example/onion-detail-evil.jpg' },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/products/dn-rebind')) {
+          return new Response(
+            JSON.stringify({
+              sku: 'dn-rebind',
+              name: 'Dunnes Rebinding Chicken 500g',
+              brand: 'Dunnes Stores',
+              price: '€4.50',
+              unitsOfSize: { abbreviation: 'g', size: 500 },
+              primaryImage: { cell: 'https://rebind-cgnat.example/detail-evil.jpg' },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/products/dn-public')) {
+          return new Response(
+            JSON.stringify({
+              sku: 'dn-public',
+              name: 'Dunnes Public Chicken 500g',
+              brand: 'Dunnes Stores',
+              price: '€4.99',
+              unitsOfSize: { abbreviation: 'g', size: 500 },
+              primaryImage: { cell: 'https://public-img.example.com/detail-ok.jpg' },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        throw new Error(`Unexpected fetch URL in test: ${url}`);
+      })
+    );
+
+    try {
+      const searchRes = await originalFetch(`${baseUrl}/api/stores/dunnes/search?q=chicken`);
+      expect(searchRes.status).toBe(200);
+      const searchData = (await searchRes.json()) as {
+        products: Array<{ sku: string; imageUrl?: string }>;
+      };
+      const rebindCand = searchData.products.find((p) => p.sku === 'dn-rebind');
+      const publicCand = searchData.products.find((p) => p.sku === 'dn-public');
+      expect(rebindCand?.imageUrl).toBeUndefined();
+      expect(publicCand?.imageUrl).toBe('https://public-img.example.com/search-ok.jpg');
+
+      const linkRebindRes = await originalFetch(
+        `${baseUrl}/api/stores/dunnes/prices/chicken-breast/link-product`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sku: 'dn-rebind' }),
+        }
+      );
+      expect(linkRebindRes.status).toBe(200);
+      const linkedRebind = (await linkRebindRes.json()) as { imageUrl?: string };
+      expect(linkedRebind.imageUrl).toBeUndefined();
+      expect(
+        db.getStorePrices('dunnes').find((p) => p.ingredientId === 'chicken-breast')?.imageUrl
+      ).toBeUndefined();
+
+      const linkPublicRes = await originalFetch(
+        `${baseUrl}/api/stores/dunnes/prices/chicken-breast/link-product`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sku: 'dn-public' }),
+        }
+      );
+      expect(linkPublicRes.status).toBe(200);
+      const linkedPublic = (await linkPublicRes.json()) as { imageUrl?: string };
+      expect(linkedPublic.imageUrl).toBe('https://public-img.example.com/detail-ok.jpg');
+      expect(
+        db.getStorePrices('dunnes').find((p) => p.ingredientId === 'chicken-breast')?.imageUrl
+      ).toBe('https://public-img.example.com/detail-ok.jpg');
+
+      const refreshRes = await originalFetch(`${baseUrl}/api/stores/dunnes/refresh`, {
+        method: 'POST',
+      });
+      expect(refreshRes.status).toBe(200);
+      const refreshData = (await refreshRes.json()) as { status: string; updatedLive: number };
+      expect(refreshData.status).toBe('live_updated');
+      expect(refreshData.updatedLive).toBeGreaterThan(0);
+      const dunnesPrices = db.getStorePrices('dunnes');
+      const refreshedOnion = dunnesPrices.find((p) => p.ingredientId === 'onion');
+      expect(refreshedOnion?.sku).toBe('dn-rebind-onion');
+      expect(refreshedOnion?.priceEur).toBe(1.49);
+      expect(refreshedOnion?.imageUrl).toBeUndefined();
+      expect(
+        dunnesPrices.some(
+          (p) =>
+            p.imageUrl?.includes('127.0.0.1.nip.io') ||
+            p.imageUrl?.includes('rebind-cgnat.example') ||
+            p.imageUrl?.includes('rebind-rfc1918.example')
+        )
+      ).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
