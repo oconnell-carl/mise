@@ -1,7 +1,6 @@
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
-import net from 'node:net';
 import crypto from 'node:crypto';
 import type {
   Allergen,
@@ -11,49 +10,21 @@ import type {
   Unit,
 } from '../shared/types.js';
 import { deriveCfeStepsFromText } from '../shared/cfe.js';
+import {
+  detectIpFamily,
+  isBlockedHostname,
+  isBlockedIp,
+  isLocalRecipeImagePath,
+  normalizeHostname,
+  sanitizePublicHttpUrl,
+  unwrapHostname,
+} from '../shared/urlSafety.js';
+
+export { isBlockedIp } from '../shared/urlSafety.js';
 
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 5;
-
-export function isBlockedIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const parts = ip.split('.').map(Number);
-    const [a, b] = parts;
-    if (a === 10) return true;
-    if (a === 127) return true;
-    if (a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b !== undefined && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b !== undefined && b >= 64 && b <= 127) return true;
-    if (a !== undefined && a >= 224) return true;
-    return false;
-  }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    if (lower === '::1' || lower === '::') return true;
-    if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
-    if (
-      lower.startsWith('fe8') ||
-      lower.startsWith('fe9') ||
-      lower.startsWith('fea') ||
-      lower.startsWith('feb') ||
-      lower.startsWith('fec') ||
-      lower.startsWith('fed') ||
-      lower.startsWith('fee') ||
-      lower.startsWith('fef') ||
-      lower.startsWith('ff')
-    ) {
-      return true;
-    }
-    if (lower.startsWith('::ffff:')) {
-      return isBlockedIp(lower.slice(7));
-    }
-    return false;
-  }
-  return true;
-}
 
 export interface ValidatedPublicTarget {
   url: URL;
@@ -84,24 +55,6 @@ export interface ResolveSafeImageUrlOptions {
 
 const MAX_IMAGE_CANDIDATES = 5;
 
-function normalizeHostname(rawHostname: string): string {
-  return rawHostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-}
-
-function isBlockedHostname(host: string): boolean {
-  return (
-    !host ||
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.localdomain') ||
-    host.endsWith('.lan') ||
-    host.endsWith('.home.arpa') ||
-    host.endsWith('.internal') ||
-    host.endsWith('.ts.net')
-  );
-}
-
 async function defaultDnsLookup(
   hostname: string
 ): Promise<Array<{ address: string; family: number }>> {
@@ -123,22 +76,25 @@ export async function assertSafePublicUrl(
     throw new Error('Only http:// and https:// recipe URLs are allowed.');
   }
 
-  const unwrapped = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const unwrapped = unwrapHostname(parsed.hostname);
   const host = normalizeHostname(parsed.hostname);
   if (isBlockedHostname(host)) {
     throw new Error('Private or local network URLs are not allowed.');
   }
 
-  const ipVer = net.isIP(host) || net.isIP(unwrapped);
-  if (ipVer === 4 || ipVer === 6) {
-    const ipCandidate = net.isIP(host) ? host : unwrapped;
+  const hostIpFamily = detectIpFamily(host);
+  const ipFamily = hostIpFamily || detectIpFamily(unwrapped);
+  if (ipFamily === 4 || ipFamily === 6) {
+    const ipCandidate = hostIpFamily ? host : unwrapped;
     if (isBlockedIp(ipCandidate)) {
       throw new Error('Private or loopback IP addresses are not allowed.');
     }
-    return { url: parsed, address: ipCandidate, family: ipVer };
+    parsed.username = '';
+    parsed.password = '';
+    return { url: parsed, address: ipCandidate, family: ipFamily };
   }
 
-  if (!host.includes('.')) {
+  if (unwrapped.includes(':') || !host.includes('.')) {
     throw new Error('Private or local network URLs are not allowed.');
   }
 
@@ -152,6 +108,8 @@ export async function assertSafePublicUrl(
     }
   }
   const primary = records[0]!;
+  parsed.username = '';
+  parsed.password = '';
   return {
     url: parsed,
     address: primary.address,
@@ -169,33 +127,8 @@ export function isHttpUrl(raw?: string): boolean {
   }
 }
 
-const LOCAL_RECIPE_IMAGE_RE = /^\/api\/recipe-images\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/;
-
 export function isSafeRecipeImageUrl(raw?: string, allowLocalAsset = true): boolean {
-  if (!raw || typeof raw !== 'string') return false;
-  const trimmed = raw.trim();
-  if (allowLocalAsset && LOCAL_RECIPE_IMAGE_RE.test(trimmed)) {
-    return true;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return false;
-  }
-  const unwrapped = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  const host = normalizeHostname(parsed.hostname);
-  if (isBlockedHostname(host)) {
-    return false;
-  }
-  const ipVer = net.isIP(host) || net.isIP(unwrapped);
-  if (ipVer === 4 || ipVer === 6) {
-    return !isBlockedIp(net.isIP(host) ? host : unwrapped);
-  }
-  return host.includes('.');
+  return sanitizePublicHttpUrl(raw, { allowLocalAsset }) !== null;
 }
 
 export async function resolveSafeRecipeImageUrl(
@@ -206,7 +139,7 @@ export async function resolveSafeRecipeImageUrl(
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   const allowLocalAsset = options?.allowLocalAsset ?? true;
-  if (allowLocalAsset && LOCAL_RECIPE_IMAGE_RE.test(trimmed)) {
+  if (allowLocalAsset && isLocalRecipeImagePath(trimmed)) {
     return trimmed;
   }
   try {
@@ -653,9 +586,10 @@ function collectRecipeImageCandidates(raw: unknown, baseUrl: string): string[] {
       if (!trimmed) return;
       try {
         const resolved = new URL(trimmed, baseUrl).toString();
-        if (isSafeRecipeImageUrl(resolved, false) && !seen.has(resolved)) {
-          seen.add(resolved);
-          candidates.push(resolved);
+        const sanitized = sanitizePublicHttpUrl(resolved, { allowLocalAsset: false });
+        if (sanitized && !seen.has(sanitized)) {
+          seen.add(sanitized);
+          candidates.push(sanitized);
         }
       } catch {
         return;

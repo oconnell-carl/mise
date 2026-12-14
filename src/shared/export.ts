@@ -14,6 +14,7 @@ import {
   getDisplayItemQty,
 } from './groceryList.js';
 import { formatEur } from './units.js';
+import { sanitizePublicHttpUrl } from './urlSafety.js';
 
 export function slugifyFilename(input: string): string {
   return (
@@ -224,23 +225,6 @@ export interface CfeHtmlOptions {
   safeSourceUrl?: string | null;
 }
 
-function sanitizeHref(raw?: string | null): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return null;
-    }
-    parsed.username = '';
-    parsed.password = '';
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
 export function formatCfeTableMarkdown(
   recipe: Recipe,
   targetServings?: number,
@@ -344,7 +328,7 @@ export function formatCfeTableHtml(
   const table = buildCfeTable(recipe, safeServings);
   const layout = buildCookalongLayout(table);
   const subtitle = formatCfeSubtitle(recipe, safeServings);
-  const safeHref = sanitizeHref(options?.safeSourceUrl);
+  const safeHref = sanitizePublicHttpUrl(options?.safeSourceUrl, { allowLocalAsset: false });
 
   const prepRowsHtml = layout.prepSteps
     .map(

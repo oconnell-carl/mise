@@ -104,5 +104,23 @@ describe('export formatters', () => {
     });
     expect(htmlUserinfo).toContain('href="https://example.com/aglio"');
     expect(htmlUserinfo).not.toContain('chef:secret');
+
+    for (const blockedSource of [
+      'http://127.0.0.1:8080/aglio',
+      'http://localhost:3847/aglio',
+      'https://node.example.ts.net/aglio',
+      'http://[::ffff:7f00:1]/aglio',
+      '/api/recipe-images/aglio.jpg',
+    ]) {
+      const htmlBlocked = formatCfeTableHtml(aglio, 4, {
+        safeSourceUrl: blockedSource,
+      });
+      expect(htmlBlocked, `expected ${blockedSource} to be omitted`).not.toContain('Source: <a ');
+    }
+
+    const htmlPublicMappedV6 = formatCfeTableHtml(aglio, 4, {
+      safeSourceUrl: 'https://[::ffff:198.51.100.1]/aglio',
+    });
+    expect(htmlPublicMappedV6).toContain('href="https://[::ffff:c633:6401]/aglio"');
   });
 });
