@@ -27,6 +27,7 @@ export function isBlockedIp(ip: string): boolean {
     if (a === 172 && b !== undefined && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
     if (a === 100 && b !== undefined && b >= 64 && b <= 127) return true;
+    if (a !== undefined && a >= 224) return true;
     return false;
   }
   if (net.isIPv6(ip)) {
@@ -37,7 +38,12 @@ export function isBlockedIp(ip: string): boolean {
       lower.startsWith('fe8') ||
       lower.startsWith('fe9') ||
       lower.startsWith('fea') ||
-      lower.startsWith('feb')
+      lower.startsWith('feb') ||
+      lower.startsWith('fec') ||
+      lower.startsWith('fed') ||
+      lower.startsWith('fee') ||
+      lower.startsWith('fef') ||
+      lower.startsWith('ff')
     ) {
       return true;
     }
@@ -71,6 +77,31 @@ export interface FetchPublicHtmlOptions {
   requestHttps?: PinnedHttpRequest;
 }
 
+export interface ResolveSafeImageUrlOptions {
+  allowLocalAsset?: boolean;
+  lookupDns?: PublicDnsLookup;
+}
+
+const MAX_IMAGE_CANDIDATES = 5;
+
+function normalizeHostname(rawHostname: string): string {
+  return rawHostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+}
+
+function isBlockedHostname(host: string): boolean {
+  return (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.localdomain') ||
+    host.endsWith('.lan') ||
+    host.endsWith('.home.arpa') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.ts.net')
+  );
+}
+
 async function defaultDnsLookup(
   hostname: string
 ): Promise<Array<{ address: string; family: number }>> {
@@ -92,22 +123,23 @@ export async function assertSafePublicUrl(
     throw new Error('Only http:// and https:// recipe URLs are allowed.');
   }
 
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (
-    host === 'localhost' ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host.endsWith('.ts.net')
-  ) {
+  const unwrapped = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = normalizeHostname(parsed.hostname);
+  if (isBlockedHostname(host)) {
     throw new Error('Private or local network URLs are not allowed.');
   }
 
-  const ipVer = net.isIP(host);
+  const ipVer = net.isIP(host) || net.isIP(unwrapped);
   if (ipVer === 4 || ipVer === 6) {
-    if (isBlockedIp(host)) {
+    const ipCandidate = net.isIP(host) ? host : unwrapped;
+    if (isBlockedIp(ipCandidate)) {
       throw new Error('Private or loopback IP addresses are not allowed.');
     }
-    return { url: parsed, address: host, family: ipVer };
+    return { url: parsed, address: ipCandidate, family: ipVer };
+  }
+
+  if (!host.includes('.')) {
+    throw new Error('Private or local network URLs are not allowed.');
   }
 
   const records = await lookupDns(host);
@@ -154,21 +186,35 @@ export function isSafeRecipeImageUrl(raw?: string, allowLocalAsset = true): bool
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return false;
   }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (
-    !host ||
-    host === 'localhost' ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host.endsWith('.ts.net')
-  ) {
+  const unwrapped = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = normalizeHostname(parsed.hostname);
+  if (isBlockedHostname(host)) {
     return false;
   }
-  const ipVer = net.isIP(host);
-  if ((ipVer === 4 || ipVer === 6) && isBlockedIp(host)) {
-    return false;
+  const ipVer = net.isIP(host) || net.isIP(unwrapped);
+  if (ipVer === 4 || ipVer === 6) {
+    return !isBlockedIp(net.isIP(host) ? host : unwrapped);
   }
-  return true;
+  return host.includes('.');
+}
+
+export async function resolveSafeRecipeImageUrl(
+  raw?: string,
+  options?: ResolveSafeImageUrlOptions
+): Promise<string | undefined> {
+  if (!raw || typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const allowLocalAsset = options?.allowLocalAsset ?? true;
+  if (allowLocalAsset && LOCAL_RECIPE_IMAGE_RE.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const validated = await assertSafePublicUrl(trimmed, options?.lookupDns);
+    return validated.url.toString();
+  } catch {
+    return undefined;
+  }
 }
 
 export async function fetchPublicHtml(
@@ -596,40 +642,69 @@ function stripHtml(s: string): string {
     .replace(/\s+/g, ' ');
 }
 
-export function extractRecipeImageUrl(raw: unknown, baseUrl: string): string | undefined {
-  const resolveCandidate = (candidate: unknown): string | undefined => {
+function collectRecipeImageCandidates(raw: unknown, baseUrl: string): string[] {
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+
+  const visit = (candidate: unknown): void => {
+    if (candidates.length >= MAX_IMAGE_CANDIDATES) return;
     if (typeof candidate === 'string') {
       const trimmed = candidate.trim();
-      if (!trimmed) return undefined;
+      if (!trimmed) return;
       try {
         const resolved = new URL(trimmed, baseUrl).toString();
-        return isSafeRecipeImageUrl(resolved, false) ? resolved : undefined;
+        if (isSafeRecipeImageUrl(resolved, false) && !seen.has(resolved)) {
+          seen.add(resolved);
+          candidates.push(resolved);
+        }
       } catch {
-        return undefined;
+        return;
       }
+      return;
     }
-    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+    if (Array.isArray(candidate)) {
+      for (const item of candidate) {
+        if (candidates.length >= MAX_IMAGE_CANDIDATES) break;
+        visit(item);
+      }
+      return;
+    }
+    if (candidate && typeof candidate === 'object') {
       const obj = candidate as Record<string, unknown>;
-      return resolveCandidate(obj.url) ?? resolveCandidate(obj.contentUrl);
+      visit(obj.url);
+      visit(obj.contentUrl);
     }
-    return undefined;
   };
 
-  if (Array.isArray(raw)) {
-    for (const item of raw) {
-      const url = resolveCandidate(item);
-      if (url) return url;
-    }
-    return undefined;
-  }
-  return resolveCandidate(raw);
+  visit(raw);
+  return candidates;
 }
 
-export function parseRecipeFromHtml(
+export function extractRecipeImageUrl(raw: unknown, baseUrl: string): string | undefined {
+  return collectRecipeImageCandidates(raw, baseUrl)[0];
+}
+
+export async function extractSafeRecipeImageUrl(
+  raw: unknown,
+  baseUrl: string,
+  lookupDns?: PublicDnsLookup
+): Promise<string | undefined> {
+  const candidates = collectRecipeImageCandidates(raw, baseUrl);
+  for (const candidate of candidates) {
+    const safeUrl = await resolveSafeRecipeImageUrl(candidate, {
+      allowLocalAsset: false,
+      lookupDns,
+    });
+    if (safeUrl) return safeUrl;
+  }
+  return undefined;
+}
+
+function parseRecipeFromHtmlInternal(
   html: string,
   sourceUrl: string,
   catalog: IngredientCatalogItem[]
-): { recipe: Recipe; newCatalogItems: IngredientCatalogItem[] } {
+): { recipe: Recipe; newCatalogItems: IngredientCatalogItem[]; rawImage: unknown } {
   const ld = extractRecipeJsonLd(html);
   if (!ld) {
     throw new Error(
@@ -713,13 +788,31 @@ export function parseRecipeFromHtml(
     updatedAt: nowIso,
   };
 
+  return { recipe, newCatalogItems, rawImage: ld.image };
+}
+
+export function parseRecipeFromHtml(
+  html: string,
+  sourceUrl: string,
+  catalog: IngredientCatalogItem[]
+): { recipe: Recipe; newCatalogItems: IngredientCatalogItem[] } {
+  const { recipe, newCatalogItems } = parseRecipeFromHtmlInternal(html, sourceUrl, catalog);
   return { recipe, newCatalogItems };
 }
 
 export async function importRecipeFromUrl(
   rawUrl: string,
-  catalog: IngredientCatalogItem[]
+  catalog: IngredientCatalogItem[],
+  options?: FetchPublicHtmlOptions
 ): Promise<{ recipe: Recipe; newCatalogItems: IngredientCatalogItem[] }> {
-  const { html, finalUrl } = await fetchPublicHtml(rawUrl);
-  return parseRecipeFromHtml(html, finalUrl, catalog);
+  const { html, finalUrl } = await fetchPublicHtml(rawUrl, undefined, undefined, options);
+  const { recipe, newCatalogItems, rawImage } = parseRecipeFromHtmlInternal(html, finalUrl, catalog);
+  const imageUrl = await extractSafeRecipeImageUrl(rawImage, finalUrl, options?.lookupDns);
+  return {
+    recipe: {
+      ...recipe,
+      imageUrl,
+    },
+    newCatalogItems,
+  };
 }

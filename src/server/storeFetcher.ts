@@ -652,7 +652,7 @@ export async function refreshStorePricesLive(
   storeId: StoreId,
   ingredients: IngredientCatalogItem[],
   existingPrices: Map<string, StorePrice>,
-  onUpdate: (price: StorePrice) => void,
+  onUpdate: (price: StorePrice) => unknown,
   limit = 100,
   onIngredientNutrition?: (ingredient: IngredientCatalogItem, nutrition: NutritionProfile) => void
 ): Promise<StoreRefreshResult> {
@@ -708,7 +708,7 @@ export async function refreshStorePricesLive(
             source: 'live',
             updatedAt: nowIso,
           };
-          onUpdate(updatedPrice);
+          await onUpdate(updatedPrice);
           updatedLive++;
 
           if (merged.nutritionPer100) {
@@ -798,7 +798,7 @@ export async function refreshStorePricesLive(
       const livePrice = extractEurPriceFromHtml(html);
       const existing = existingPrices.get(`${storeId}:${ing.id}`);
       if (livePrice !== null && existing) {
-        onUpdate({
+        await onUpdate({
           ...existing,
           priceEur: livePrice,
           productUrl: url,

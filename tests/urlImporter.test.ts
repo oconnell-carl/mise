@@ -4,13 +4,16 @@ import { afterAll, afterEach, beforeAll, describe, it, expect } from 'vitest';
 import {
   assertSafePublicUrl,
   extractRecipeImageUrl,
+  extractSafeRecipeImageUrl,
   fetchPublicHtml,
+  importRecipeFromUrl,
   inferAllergensFromName,
   isBlockedIp,
   isHttpUrl,
   matchCatalogIngredient,
   parseIngredientLine,
   parseRecipeFromHtml,
+  resolveSafeRecipeImageUrl,
   type PinnedHttpRequest,
   type PublicDnsLookup,
 } from '../src/server/urlImporter.js';
@@ -199,6 +202,183 @@ describe('urlImporter SSRF & parsing', () => {
     `;
     const { recipe } = parseRecipeFromHtml(html, 'https://example.com/pasta', SEED_INGREDIENTS);
     expect(recipe.imageUrl).toBe('https://cdn.example.com/photo.jpg');
+  });
+
+  it.each([
+    {
+      label: 'IPv4 loopback via wildcard DNS',
+      url: 'https://127.0.0.1.nip.io/evil.jpg',
+      records: [{ address: '127.0.0.1', family: 4 }],
+    },
+    {
+      label: 'IPv6 loopback via DNS',
+      url: 'https://v6-loopback.example.com/evil.jpg',
+      records: [{ address: '::1', family: 6 }],
+    },
+    {
+      label: 'IPv4-mapped loopback IPv6 via DNS',
+      url: 'https://mapped-loopback.example.com/evil.jpg',
+      records: [{ address: '::ffff:127.0.0.1', family: 6 }],
+    },
+    {
+      label: 'RFC 1918 10/8 via DNS',
+      url: 'https://internal-10.example.com/evil.jpg',
+      records: [{ address: '10.0.0.5', family: 4 }],
+    },
+    {
+      label: 'RFC 1918 172.16/12 via DNS',
+      url: 'https://internal-172.example.com/evil.jpg',
+      records: [{ address: '172.16.0.9', family: 4 }],
+    },
+    {
+      label: 'RFC 1918 192.168/16 via DNS',
+      url: 'https://internal-192.example.com/evil.jpg',
+      records: [{ address: '192.168.0.10', family: 4 }],
+    },
+    {
+      label: 'link-local metadata via DNS',
+      url: 'https://metadata.example.com/evil.jpg',
+      records: [{ address: '169.254.169.254', family: 4 }],
+    },
+    {
+      label: 'IPv6 link-local via DNS',
+      url: 'https://v6-linklocal.example.com/evil.jpg',
+      records: [{ address: 'fe80::1', family: 6 }],
+    },
+    {
+      label: 'IPv6 ULA via DNS',
+      url: 'https://v6-ula.example.com/evil.jpg',
+      records: [{ address: 'fd00::1', family: 6 }],
+    },
+    {
+      label: 'CGNAT / Tailscale space via DNS',
+      url: 'https://100.64.0.1.nip.io/evil.jpg',
+      records: [{ address: '100.64.0.1', family: 4 }],
+    },
+    {
+      label: 'multicast IPv4 via DNS',
+      url: 'https://multicast.example.com/evil.jpg',
+      records: [{ address: '224.0.0.1', family: 4 }],
+    },
+    {
+      label: 'mixed public and private records via DNS',
+      url: 'https://dual-homed.example.com/evil.jpg',
+      records: [
+        { address: '198.51.100.10', family: 4 },
+        { address: '100.64.0.2', family: 4 },
+      ],
+    },
+    {
+      label: 'empty DNS records',
+      url: 'https://empty.example.com/evil.jpg',
+      records: [],
+    },
+  ])('resolveSafeRecipeImageUrl rejects $label', async ({ url, records }) => {
+    const lookedUp: string[] = [];
+    const lookupDns: PublicDnsLookup = async (hostname) => {
+      lookedUp.push(hostname);
+      return records;
+    };
+
+    const result = await resolveSafeRecipeImageUrl(url, { lookupDns });
+    expect(result).toBeUndefined();
+    expect(lookedUp).toHaveLength(1);
+  });
+
+  it('resolveSafeRecipeImageUrl rejects DNS lookup errors and lexically blocked hosts without extra lookups', async () => {
+    const failingLookup: PublicDnsLookup = async () => {
+      throw new Error('ENOTFOUND');
+    };
+    expect(
+      await resolveSafeRecipeImageUrl('https://missing.example.com/dish.jpg', {
+        lookupDns: failingLookup,
+      })
+    ).toBeUndefined();
+
+    const lookedUp: string[] = [];
+    const spyLookup: PublicDnsLookup = async (hostname) => {
+      lookedUp.push(hostname);
+      return [{ address: '198.51.100.10', family: 4 }];
+    };
+
+    for (const blockedUrl of [
+      'http://localhost./img.jpg',
+      'http://sub.localhost/img.jpg',
+      'https://node.example.ts.net./img.jpg',
+      'http://nas.lan/img.jpg',
+      'http://router.home.arpa/img.jpg',
+      'http://intranet/img.jpg',
+      '/api/recipe-images/../secret.txt',
+      '/api/recipe-images/x.svg',
+      'javascript:alert(1)',
+    ]) {
+      expect(await resolveSafeRecipeImageUrl(blockedUrl, { lookupDns: spyLookup })).toBeUndefined();
+    }
+    expect(lookedUp).toEqual([]);
+  });
+
+  it('resolveSafeRecipeImageUrl allows valid public hosts and local recipe image paths without DNS lookup', async () => {
+    const lookedUp: string[] = [];
+    const lookupDns: PublicDnsLookup = async (hostname) => {
+      lookedUp.push(hostname);
+      if (hostname === 'cdn.example.com') {
+        return [{ address: '198.51.100.10', family: 4 }];
+      }
+      if (hostname === 'v6.example.com') {
+        return [{ address: '2001:db8::1', family: 6 }];
+      }
+      throw new Error(`Unexpected hostname: ${hostname}`);
+    };
+
+    expect(
+      await resolveSafeRecipeImageUrl('/api/recipe-images/tuscan-chicken-pasta.jpg', { lookupDns })
+    ).toBe('/api/recipe-images/tuscan-chicken-pasta.jpg');
+    expect(
+      await resolveSafeRecipeImageUrl('/api/recipe-images/dish-1.webp', { lookupDns })
+    ).toBe('/api/recipe-images/dish-1.webp');
+    expect(
+      await resolveSafeRecipeImageUrl('/api/recipe-images/tuscan-chicken-pasta.jpg', {
+        allowLocalAsset: false,
+        lookupDns,
+      })
+    ).toBeUndefined();
+    expect(lookedUp).toEqual([]);
+
+    expect(
+      await resolveSafeRecipeImageUrl('https://cdn.example.com/dish.jpg', { lookupDns })
+    ).toBe('https://cdn.example.com/dish.jpg');
+    expect(
+      await resolveSafeRecipeImageUrl('https://v6.example.com/dish.png', { lookupDns })
+    ).toBe('https://v6.example.com/dish.png');
+    expect(lookedUp).toEqual(['cdn.example.com', 'v6.example.com']);
+  });
+
+  it('extractSafeRecipeImageUrl skips DNS-rebinding candidates and picks the first valid public image', async () => {
+    const lookupDns: PublicDnsLookup = async (hostname) => {
+      if (hostname === '127.0.0.1.nip.io') {
+        return [{ address: '127.0.0.1', family: 4 }];
+      }
+      if (hostname === 'cdn.example.com') {
+        return [{ address: '203.0.113.5', family: 4 }];
+      }
+      return [{ address: '100.64.0.1', family: 4 }];
+    };
+
+    expect(
+      await extractSafeRecipeImageUrl(
+        ['https://127.0.0.1.nip.io/evil.jpg', 'https://cdn.example.com/good.jpg'],
+        'https://example.com/recipe',
+        lookupDns
+      )
+    ).toBe('https://cdn.example.com/good.jpg');
+
+    expect(
+      await extractSafeRecipeImageUrl(
+        ['https://127.0.0.1.nip.io/evil.jpg', 'https://cgnat.example.com/bad.jpg'],
+        'https://example.com/recipe',
+        lookupDns
+      )
+    ).toBeUndefined();
   });
 });
 
@@ -675,5 +855,77 @@ describe('fetchPublicHtml HTTP, redirect, SSRF, 2 MB cap, and timeout handling',
         requestHttp: transport.requestHttp,
       })
     ).rejects.toThrow('Recipe URL request timed out.');
+  });
+
+  it('importRecipeFromUrl strips DNS-rebinding imageUrl and keeps valid public imageUrl', async () => {
+    activeHandler = (req, res) => {
+      if (req.url === '/rebind-img') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(`
+          <html><head><script type="application/ld+json">
+          {
+            "@type": "Recipe",
+            "name": "Rebinding Image Pasta",
+            "image": "https://127.0.0.1.nip.io/evil.jpg",
+            "recipeYield": "2 servings",
+            "recipeIngredient": ["200g spaghetti"],
+            "recipeInstructions": ["Boil spaghetti."]
+          }
+          </script></head></html>
+        `);
+        return;
+      }
+      if (req.url === '/fallback-img') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(`
+          <html><head><script type="application/ld+json">
+          {
+            "@type": "Recipe",
+            "name": "Fallback Image Pasta",
+            "image": ["https://100.64.0.1.nip.io/bad.jpg", "https://cdn.example/good.jpg"],
+            "recipeYield": "2 servings",
+            "recipeIngredient": ["200g spaghetti"],
+            "recipeInstructions": ["Boil spaghetti."]
+          }
+          </script></head></html>
+        `);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    };
+
+    const transport = createLoopbackMockTransport(serverPort);
+    const lookupDns: PublicDnsLookup = async (hostname) => {
+      if (hostname === 'recipes.example') {
+        return [{ address: '198.51.100.10', family: 4 }];
+      }
+      if (hostname === 'cdn.example') {
+        return [{ address: '203.0.113.20', family: 4 }];
+      }
+      if (hostname === '127.0.0.1.nip.io') {
+        return [{ address: '127.0.0.1', family: 4 }];
+      }
+      if (hostname === '100.64.0.1.nip.io') {
+        return [{ address: '100.64.0.1', family: 4 }];
+      }
+      throw new Error(`Unexpected hostname lookup: ${hostname}`);
+    };
+
+    const stripped = await importRecipeFromUrl(
+      `http://recipes.example:${serverPort}/rebind-img`,
+      SEED_INGREDIENTS,
+      { lookupDns, requestHttp: transport.requestHttp }
+    );
+    expect(stripped.recipe.title).toBe('Rebinding Image Pasta');
+    expect(stripped.recipe.imageUrl).toBeUndefined();
+
+    const fallback = await importRecipeFromUrl(
+      `http://recipes.example:${serverPort}/fallback-img`,
+      SEED_INGREDIENTS,
+      { lookupDns, requestHttp: transport.requestHttp }
+    );
+    expect(fallback.recipe.title).toBe('Fallback Image Pasta');
+    expect(fallback.recipe.imageUrl).toBe('https://cdn.example/good.jpg');
   });
 });
