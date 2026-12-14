@@ -97,6 +97,38 @@ describe('calculateRecipeMetrics', () => {
     );
     expect(shop.items.some((i) => i.ingredientId === 'mystery-satay-paste')).toBe(true);
   });
+
+  it('treats legacy €0 and negative store price rows as unpriced without mutating priceMap', () => {
+    const tuscan = recipes.find((r) => r.id === 'tuscan-chicken-pasta')!;
+    const baseMetrics = calculateRecipeMetrics(tuscan, 4, 'tesco-ie', catalogMap, priceMap);
+
+    const legacyPriceMap = new Map(priceMap);
+    const chickenKey = priceKey('tesco-ie', 'chicken-breast');
+    const spinachKey = priceKey('tesco-ie', 'baby-spinach');
+    const existingChicken = legacyPriceMap.get(chickenKey)!;
+    const existingSpinach = legacyPriceMap.get(spinachKey)!;
+    legacyPriceMap.set(chickenKey, { ...existingChicken, priceEur: 0 });
+    legacyPriceMap.set(spinachKey, { ...existingSpinach, priceEur: -2.5 });
+
+    const missingPriceMap = new Map(priceMap);
+    missingPriceMap.delete(chickenKey);
+    missingPriceMap.delete(spinachKey);
+
+    const legacyMetrics = calculateRecipeMetrics(tuscan, 4, 'tesco-ie', catalogMap, legacyPriceMap);
+    const deletedMetrics = calculateRecipeMetrics(tuscan, 4, 'tesco-ie', catalogMap, missingPriceMap);
+
+    expect(legacyMetrics.missingPriceIngredientIds).toEqual(
+      expect.arrayContaining(['chicken-breast', 'baby-spinach'])
+    );
+    expect(legacyMetrics.missingPriceIngredientIds).toHaveLength(2);
+    expect(legacyMetrics.totalCostEur).toBe(deletedMetrics.totalCostEur);
+    expect(legacyMetrics.totalCostEur).toBeLessThan(baseMetrics.totalCostEur);
+    expect(legacyMetrics.costPerServingEur).toBe(deletedMetrics.costPerServingEur);
+    expect(legacyMetrics.nutritionTotal).toEqual(baseMetrics.nutritionTotal);
+    expect(legacyMetrics.allergens).toEqual(baseMetrics.allergens);
+    expect(legacyPriceMap.get(chickenKey)?.priceEur).toBe(0);
+    expect(legacyPriceMap.get(spinachKey)?.priceEur).toBe(-2.5);
+  });
 });
 
 describe('aggregateShoppingList', () => {
@@ -139,5 +171,52 @@ describe('aggregateShoppingList', () => {
     }
     const sumProportional = summary.items.reduce((acc, i) => acc + i.proportionalCostEur, 0);
     expect(sumProportional).toBeCloseTo(summary.mealProportionalCostEur, 1);
+  });
+
+  it('treats legacy €0 and negative store price rows as unpriced in shopping list totals', () => {
+    const tuscan = recipes.find((r) => r.id === 'tuscan-chicken-pasta')!;
+    const recipesMap = new Map([[tuscan.id, tuscan]]);
+    const legacyPriceMap = new Map(priceMap);
+    const chickenKey = priceKey('tesco-ie', 'chicken-breast');
+    const spinachKey = priceKey('tesco-ie', 'baby-spinach');
+    legacyPriceMap.set(chickenKey, { ...legacyPriceMap.get(chickenKey)!, priceEur: 0 });
+    legacyPriceMap.set(spinachKey, { ...legacyPriceMap.get(spinachKey)!, priceEur: -3.25 });
+
+    const missingPriceMap = new Map(priceMap);
+    missingPriceMap.delete(chickenKey);
+    missingPriceMap.delete(spinachKey);
+
+    const legacySummary = aggregateShoppingList(
+      '2026-12-07',
+      [{ dayIndex: 0, recipeId: tuscan.id, servings: 4, locked: false }],
+      recipesMap,
+      'tesco-ie',
+      catalogMap,
+      legacyPriceMap
+    );
+    const deletedSummary = aggregateShoppingList(
+      '2026-12-07',
+      [{ dayIndex: 0, recipeId: tuscan.id, servings: 4, locked: false }],
+      recipesMap,
+      'tesco-ie',
+      catalogMap,
+      missingPriceMap
+    );
+
+    const chickenItem = legacySummary.items.find((i) => i.ingredientId === 'chicken-breast')!;
+    const spinachItem = legacySummary.items.find((i) => i.ingredientId === 'baby-spinach')!;
+    expect(chickenItem.packPriceEur).toBe(0);
+    expect(chickenItem.estimatedCostEur).toBe(0);
+    expect(chickenItem.proportionalCostEur).toBe(0);
+    expect(chickenItem.packsNeeded).toBe(1);
+    expect(spinachItem.packPriceEur).toBe(0);
+    expect(spinachItem.estimatedCostEur).toBe(0);
+    expect(spinachItem.proportionalCostEur).toBe(0);
+    expect(spinachItem.packsNeeded).toBe(1);
+    expect(legacySummary.totalBasketCostEur).toBe(deletedSummary.totalBasketCostEur);
+    expect(legacySummary.mealProportionalCostEur).toBe(deletedSummary.mealProportionalCostEur);
+    expect(legacySummary.totalBasketCostEur).toBeGreaterThanOrEqual(
+      legacySummary.mealProportionalCostEur
+    );
   });
 });
