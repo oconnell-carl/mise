@@ -78,6 +78,15 @@ describe('recipeDisplay helpers', () => {
     expect(safeExternalUrl('https://[::ffff:198.51.100.1]/photo.jpg')).toBe(
       'https://[::ffff:c633:6401]/photo.jpg'
     );
+    expect(safeExternalUrl('https://[::ffff:c633:6401]/photo.jpg')).toBe(
+      'https://[::ffff:c633:6401]/photo.jpg'
+    );
+    expect(safeExternalUrl('https://chef:secret@example.com/photo.jpg')).toBe(
+      'https://example.com/photo.jpg'
+    );
+    expect(safeExternalUrl('https://user@example.com/recipe')).toBe(
+      'https://example.com/recipe'
+    );
     expect(safeExternalUrl('https://172.15.255.254/photo.jpg')).toBe(
       'https://172.15.255.254/photo.jpg'
     );

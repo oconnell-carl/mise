@@ -10,6 +10,7 @@ import {
   inferAllergensFromName,
   isBlockedIp,
   isHttpUrl,
+  isSafeRecipeImageUrl,
   matchCatalogIngredient,
   parseIngredientLine,
   parseRecipeFromHtml,
@@ -29,14 +30,33 @@ describe('urlImporter SSRF & parsing', () => {
     expect(isBlockedIp('169.254.169.254')).toBe(true);
     expect(isBlockedIp('100.64.0.1')).toBe(true);
     expect(isBlockedIp('::1')).toBe(true);
+    expect(isBlockedIp('::ffff:7f00:1')).toBe(true);
+    expect(isBlockedIp('::ffff:c0a8:101')).toBe(true);
+    expect(isBlockedIp('::ffff:6440:1')).toBe(true);
+    expect(isBlockedIp('0:0:0:0:0:ffff:7f00:1')).toBe(true);
     expect(isBlockedIp('198.51.100.1')).toBe(false);
+    expect(isBlockedIp('::ffff:c633:6401')).toBe(false);
+    expect(isBlockedIp('::ffff:198.51.100.1')).toBe(false);
   });
 
-  it('rejects non-http schemes and localhost URLs', async () => {
+  it('rejects non-http schemes, localhost, and private hex IPv4-mapped IPv6 URLs while allowing public ones', async () => {
     await expect(assertSafePublicUrl('file:///etc/passwd')).rejects.toThrow();
     await expect(assertSafePublicUrl('http://localhost:3847/api/bootstrap')).rejects.toThrow();
     await expect(assertSafePublicUrl('http://192.168.0.2:8080')).rejects.toThrow();
     await expect(assertSafePublicUrl('https://node.example.ts.net')).rejects.toThrow();
+    await expect(assertSafePublicUrl('https://[::ffff:7f00:1]/recipe')).rejects.toThrow();
+    await expect(assertSafePublicUrl('https://[::ffff:c0a8:101]/recipe')).rejects.toThrow();
+    await expect(assertSafePublicUrl('https://[::ffff:6440:1]/recipe')).rejects.toThrow();
+
+    const mappedPublic = await assertSafePublicUrl('https://[::ffff:198.51.100.1]/recipe');
+    expect(mappedPublic.address).toBe('::ffff:c633:6401');
+    expect(mappedPublic.family).toBe(6);
+    expect(mappedPublic.url.toString()).toBe('https://[::ffff:c633:6401]/recipe');
+
+    expect(isSafeRecipeImageUrl('https://[::ffff:c633:6401]/photo.jpg')).toBe(true);
+    expect(isSafeRecipeImageUrl('https://[::ffff:7f00:1]/photo.jpg')).toBe(false);
+    expect(isSafeRecipeImageUrl('https://[::ffff:c0a8:101]/photo.jpg')).toBe(false);
+    expect(isSafeRecipeImageUrl('https://[::ffff:6440:1]/photo.jpg')).toBe(false);
   });
 
   it('parses ingredient lines with metric and US units cleanly', () => {
@@ -185,6 +205,15 @@ describe('urlImporter SSRF & parsing', () => {
     expect(
       extractRecipeImageUrl('http://localhost:3847/api/health', 'https://example.com/r')
     ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('https://[::ffff:c633:6401]/dish.jpg', 'https://example.com/r')
+    ).toBe('https://[::ffff:c633:6401]/dish.jpg');
+    expect(
+      extractRecipeImageUrl('https://[::ffff:7f00:1]/dish.jpg', 'https://example.com/r')
+    ).toBeUndefined();
+    expect(
+      extractRecipeImageUrl('https://chef:secret@cdn.example.com/pasta.jpg', 'https://example.com/r')
+    ).toBe('https://cdn.example.com/pasta.jpg');
 
     const html = `
       <html><head>
