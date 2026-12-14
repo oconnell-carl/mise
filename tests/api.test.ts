@@ -141,6 +141,16 @@ describe('mise API integration', () => {
       { priceEur: 4.75, packSize: 0 },
       { priceEur: 4.75, packSize: -100 },
       { priceEur: 4.75, packSize: 100001 },
+      { priceEur: 4.75, packSize: 500, packUnit: '' },
+      { priceEur: 4.75, packSize: 500, packUnit: '   ' },
+      { priceEur: 4.75, packSize: 500, packUnit: 'kg' },
+      { priceEur: 4.75, packSize: 500, packUnit: 'oz' },
+      { priceEur: 4.75, packSize: 500, packUnit: 'G' },
+      { priceEur: 4.75, packSize: 500, packUnit: null },
+      { priceEur: 4.75, packSize: 500, packUnit: 123 },
+      { priceEur: 4.75, packSize: 500, packUnit: true },
+      { priceEur: 4.75, packSize: 500, packUnit: [] },
+      { priceEur: 4.75, packSize: 500, packUnit: {} },
     ];
 
     for (const payload of invalidPayloads) {
@@ -155,7 +165,13 @@ describe('mise API integration', () => {
     const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
     expect(bootRes.status).toBe(200);
     const boot = (await bootRes.json()) as {
-      prices: Array<{ storeId: string; ingredientId: string; priceEur: number; packSize: number }>;
+      prices: Array<{
+        storeId: string;
+        ingredientId: string;
+        priceEur: number;
+        packSize: number;
+        packUnit: string;
+      }>;
     };
     const stored = boot.prices.find(
       (p) => p.storeId === 'aldi-ie' && p.ingredientId === 'chicken-breast'
@@ -163,6 +179,30 @@ describe('mise API integration', () => {
     expect(stored).toBeDefined();
     expect(stored?.priceEur).toBe(4.75);
     expect(stored?.packSize).toBe(500);
+    expect(stored?.packUnit).toBe('g');
+
+    const validPackUnits: Array<{ ingredientId: string; packSize: number; packUnit: 'g' | 'ml' | 'pcs' }> = [
+      { ingredientId: 'chicken-breast', packSize: 500, packUnit: 'g' },
+      { ingredientId: 'olive-oil', packSize: 500, packUnit: 'ml' },
+      { ingredientId: 'onion', packSize: 3, packUnit: 'pcs' },
+    ];
+    for (const validCase of validPackUnits) {
+      const validPackUnitRes = await fetch(
+        `${baseUrl}/api/stores/aldi-ie/prices/${validCase.ingredientId}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            priceEur: 4.75,
+            packSize: validCase.packSize,
+            packUnit: validCase.packUnit,
+          }),
+        }
+      );
+      expect(validPackUnitRes.status).toBe(200);
+      const validPackUnitBody = (await validPackUnitRes.json()) as { packUnit: string };
+      expect(validPackUnitBody.packUnit).toBe(validCase.packUnit);
+    }
 
     const unpricedIngRes = await fetch(`${baseUrl}/api/ingredients`, {
       method: 'POST',
@@ -693,6 +733,29 @@ describe('mise API integration', () => {
       }),
     });
     expect(emptyPriceCoerceRes.status).toBe(400);
+
+    for (const invalidInitialPrice of [0, -1.5, 0.001]) {
+      const nonPositivePriceRes = await fetch(`${baseUrl}/api/ingredients`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Satay paste',
+          aisle: 'Spices & Oils',
+          baseUnit: 'g',
+          allergens: ['peanuts'],
+          initialPrice: {
+            storeId: 'tesco-ie',
+            priceEur: invalidInitialPrice,
+            packSize: 200,
+            packUnit: 'g',
+          },
+        }),
+      });
+      expect(
+        nonPositivePriceRes.status,
+        `expected 400 for initialPrice.priceEur=${invalidInitialPrice}`
+      ).toBe(400);
+    }
 
     const overMaxPriceRes = await fetch(`${baseUrl}/api/ingredients`, {
       method: 'POST',
@@ -1262,5 +1325,125 @@ describe('mise API integration', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('surfaces legacy €0 SQLite store price rows in missingPriceIngredientIds without mutating them on read', async () => {
+    const createIngRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'legacy-zero-price-ing',
+        name: 'Legacy Zero Herb',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: [],
+      }),
+    });
+    expect(createIngRes.status).toBe(201);
+
+    db.upsertStorePrice({
+      storeId: 'tesco-ie',
+      ingredientId: 'legacy-zero-price-ing',
+      packSize: 50,
+      packUnit: 'g',
+      priceEur: 0,
+      productName: 'Legacy Zero Herb 50g',
+      source: 'local',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+
+    const recipeRes = await fetch(`${baseUrl}/api/recipes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Legacy Zero Herb Soup',
+        servings: 2,
+        ingredients: [
+          {
+            id: 'ing-legacy-zero',
+            ingredientId: 'legacy-zero-price-ing',
+            name: 'Legacy Zero Herb',
+            quantity: 10,
+            unit: 'g',
+            orderIndex: 0,
+          },
+          {
+            id: 'ing-priced-onion',
+            ingredientId: 'onion',
+            name: 'Onion',
+            quantity: 1,
+            unit: 'pcs',
+            orderIndex: 1,
+          },
+        ],
+        steps: [
+          {
+            id: 'step-legacy-zero',
+            stageIndex: 0,
+            stageLabel: 'Simmer',
+            instruction: 'Simmer onion with herb.',
+            ingredientIds: ['ing-legacy-zero', 'ing-priced-onion'],
+          },
+        ],
+      }),
+    });
+    expect(recipeRes.status).toBe(201);
+    const createdRecipe = (await recipeRes.json()) as { id: string };
+
+    const settingsRes = await fetch(`${baseUrl}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selectedStoreId: 'tesco-ie' }),
+    });
+    expect(settingsRes.status).toBe(200);
+
+    const recipesRes = await fetch(`${baseUrl}/api/recipes`);
+    expect(recipesRes.status).toBe(200);
+    const recipesData = (await recipesRes.json()) as {
+      metricsByRecipeId: Record<
+        string,
+        { totalCostEur: number; missingPriceIngredientIds: string[] }
+      >;
+    };
+    const metrics = recipesData.metricsByRecipeId[createdRecipe.id];
+    expect(metrics).toBeDefined();
+    expect(metrics?.missingPriceIngredientIds).toEqual(['legacy-zero-price-ing']);
+    expect(metrics?.totalCostEur).toBeGreaterThan(0);
+
+    const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
+    expect(bootRes.status).toBe(200);
+    const storedRow = db
+      .getStorePrices('tesco-ie')
+      .find((p) => p.ingredientId === 'legacy-zero-price-ing');
+    expect(storedRow).toBeDefined();
+    expect(storedRow?.priceEur).toBe(0);
+    expect(storedRow?.packSize).toBe(50);
+    expect(storedRow?.productName).toBe('Legacy Zero Herb 50g');
+  });
+
+  it('accepts minimum valid positive initialPrice.priceEur (€0.01) on POST /api/ingredients', async () => {
+    const minPriceRes = await fetch(`${baseUrl}/api/ingredients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'min-cent-ingredient',
+        name: 'Pinch of Salt Pack',
+        aisle: 'Spices & Oils',
+        baseUnit: 'g',
+        allergens: [],
+        initialPrice: {
+          storeId: 'tesco-ie',
+          priceEur: 0.01,
+          packSize: 100,
+          packUnit: 'g',
+        },
+      }),
+    });
+    expect(minPriceRes.status).toBe(201);
+    const created = (await minPriceRes.json()) as {
+      storePrice: { priceEur: number; packUnit: string } | null;
+    };
+    expect(created.storePrice?.priceEur).toBe(0.01);
+    expect(created.storePrice?.packUnit).toBe('g');
   });
 });

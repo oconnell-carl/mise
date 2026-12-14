@@ -840,11 +840,18 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       if (
         typeof rawPrice.priceEur !== 'number' ||
         !Number.isFinite(rawPrice.priceEur) ||
-        rawPrice.priceEur < 0 ||
+        rawPrice.priceEur <= 0 ||
         rawPrice.priceEur > INGREDIENT_BOUNDS.maxStorePriceEur
       ) {
         res.status(400).json({
-          error: `initialPrice.priceEur must be a number between 0 and ${INGREDIENT_BOUNDS.maxStorePriceEur}.`,
+          error: `initialPrice.priceEur must be a number greater than 0 and at most ${INGREDIENT_BOUNDS.maxStorePriceEur}.`,
+        });
+        return;
+      }
+      const roundedPriceEur = Math.round(rawPrice.priceEur * 100) / 100;
+      if (roundedPriceEur <= 0) {
+        res.status(400).json({
+          error: `initialPrice.priceEur must be at least €0.01 and at most €${INGREDIENT_BOUNDS.maxStorePriceEur}.`,
         });
         return;
       }
@@ -859,7 +866,6 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
         });
         return;
       }
-      const priceEur = rawPrice.priceEur;
       const packSize = rawPrice.packSize;
       const packUnit =
         rawPrice.packUnit !== undefined
@@ -880,7 +886,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
         storeId,
         packSize: Math.round(packSize * 100) / 100,
         packUnit,
-        priceEur: Math.round(priceEur * 100) / 100,
+        priceEur: roundedPriceEur,
         productName:
           typeof rawPrice.productName === 'string' && rawPrice.productName.trim()
             ? rawPrice.productName.trim().slice(0, 160)
@@ -981,11 +987,18 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       return;
     }
     const validBaseUnitSet = new Set<string>(ALL_BASE_UNITS);
+    if (
+      body.packUnit !== undefined &&
+      (typeof body.packUnit !== 'string' || !validBaseUnitSet.has(body.packUnit))
+    ) {
+      res.status(400).json({
+        error: `packUnit must be one of ${ALL_BASE_UNITS.join(', ')}.`,
+      });
+      return;
+    }
     const existing = db.getStorePrices(storeId).find((p) => p.ingredientId === ingredientId);
     const packUnit: BaseUnit =
-      typeof body.packUnit === 'string' && validBaseUnitSet.has(body.packUnit)
-        ? (body.packUnit as BaseUnit)
-        : existing?.packUnit ?? 'g';
+      body.packUnit !== undefined ? (body.packUnit as BaseUnit) : existing?.packUnit ?? 'g';
     const updated: StorePrice = {
       storeId,
       ingredientId,

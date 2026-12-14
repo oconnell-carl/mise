@@ -25,6 +25,16 @@ export function priceKey(storeId: StoreId, ingredientId: string): string {
   return `${storeId}:${ingredientId}`;
 }
 
+function hasValidStorePrice(price: StorePrice | undefined): price is StorePrice {
+  return (
+    price !== undefined &&
+    Number.isFinite(price.packSize) &&
+    price.packSize > 0 &&
+    Number.isFinite(price.priceEur) &&
+    price.priceEur > 0
+  );
+}
+
 export function calculateRecipeMetrics(
   recipe: Recipe,
   targetServings: number,
@@ -69,7 +79,7 @@ export function calculateRecipeMetrics(
     nutritionTotal.fatG += nutr.fatG * factor;
     nutritionTotal.fiberG += nutr.fiberG * factor;
 
-    if (price && price.packSize > 0) {
+    if (hasValidStorePrice(price)) {
       const unitCost = price.priceEur / price.packSize;
       totalCostEur += base.amount * unitCost;
     } else {
@@ -158,14 +168,16 @@ export function aggregateShoppingList(
   let totalBasketCostEur = 0;
 
   for (const [key, acc] of map.entries()) {
-    const price = priceMap.get(priceKey(storeId, acc.ingredientId));
-    const packSize = price?.packSize && price.packSize > 0 ? price.packSize : acc.totalBaseQty;
+    const rawPrice = priceMap.get(priceKey(storeId, acc.ingredientId));
+    const price = hasValidStorePrice(rawPrice) ? rawPrice : undefined;
+    const packSize = price ? price.packSize : acc.totalBaseQty;
     const packUnit = price?.packUnit ?? acc.baseUnit;
     const packPriceEur = price?.priceEur ?? 0;
     const packsNeeded = packSize > 0 ? Math.max(1, Math.ceil(acc.totalBaseQty / packSize)) : 1;
     const estimatedCostEur = round2(packsNeeded * packPriceEur);
-    const proportionalCostEur =
-      price && price.packSize > 0 ? round2((acc.totalBaseQty / price.packSize) * price.priceEur) : 0;
+    const proportionalCostEur = price
+      ? round2((acc.totalBaseQty / price.packSize) * price.priceEur)
+      : 0;
     totalBasketCostEur += estimatedCostEur;
 
     items.push({
