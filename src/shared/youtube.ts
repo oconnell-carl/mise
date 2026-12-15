@@ -12,11 +12,6 @@ const YOUTUBE_HOSTS = new Set([
 const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 export const MAX_VIDEO_TIMESTAMP_SEC = 86400;
 
-export function isYouTubeHostname(rawHostname: string): boolean {
-  const normalized = rawHostname.trim().toLowerCase().replace(/\.+$/, '');
-  return YOUTUBE_HOSTS.has(normalized);
-}
-
 export function isValidYouTubeVideoId(raw?: string | null): raw is string {
   return typeof raw === 'string' && YOUTUBE_VIDEO_ID_RE.test(raw);
 }

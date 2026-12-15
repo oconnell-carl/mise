@@ -62,6 +62,7 @@ interface DraftStepRow {
   stageLabel: string;
   instruction: string;
   durationMin?: number;
+  originalTimestampSec?: number;
   timestampText: string;
 }
 
@@ -104,6 +105,7 @@ function ImportDraftEditor({
       stageLabel: step.stageLabel,
       instruction: step.instruction,
       durationMin: step.durationMin,
+      originalTimestampSec: step.videoTimestampSec,
       timestampText:
         step.videoTimestampSec !== undefined ? formatTimestamp(step.videoTimestampSec) : '',
     }))
@@ -188,14 +190,17 @@ function ImportDraftEditor({
       nonEmptySteps.length > 0
         ? derived.map((step, idx) => {
             const edited = nonEmptySteps[idx]!;
-            const parsedSec = edited.timestampText.trim()
-              ? parseTimestampToSeconds(edited.timestampText)
-              : null;
+            const rawTs = edited.timestampText.trim();
+            const resolvedTimestampSec = !rawTs
+              ? undefined
+              : parseTimestampToSeconds(rawTs) ?? edited.originalTimestampSec;
             return {
               ...step,
               stageLabel: edited.stageLabel.trim() || step.stageLabel,
               ...(edited.durationMin ? { durationMin: edited.durationMin } : {}),
-              ...(parsedSec !== null ? { videoTimestampSec: parsedSec } : {}),
+              ...(resolvedTimestampSec !== undefined
+                ? { videoTimestampSec: resolvedTimestampSec }
+                : {}),
             };
           })
         : derived;

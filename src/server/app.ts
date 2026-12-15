@@ -41,6 +41,7 @@ import { round2 } from '../shared/units.js';
 import { sanitizeVideoTimestampSec } from '../shared/youtube.js';
 import { MiseDb } from './db.js';
 import {
+  createFallbackCatalogItem,
   importRecipeFromUrl,
   isHttpUrl,
   isSafeRecipeImageUrl,
@@ -314,7 +315,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   };
 
   app.post('/api/recipes', async (req, res) => {
-    const body = req.body as Partial<Recipe>;
+    const body = req.body as Partial<Recipe> & { autoCreateCustomIngredients?: boolean };
     if (!body.title || !body.title.trim()) {
       res.status(400).json({ error: 'Recipe title is required.' });
       return;
@@ -328,6 +329,24 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     }
     const imageUrl = await sanitizeImageUrl(body.imageUrl, true);
     const nowIso = new Date().toISOString();
+    const ingredients = Array.isArray(body.ingredients) ? body.ingredients : [];
+    if (body.autoCreateCustomIngredients) {
+      const existingIds = new Set(db.getIngredients().map((i) => i.id));
+      for (const ing of ingredients) {
+        if (
+          typeof ing?.ingredientId === 'string' &&
+          /^custom-[a-z0-9-]{1,48}$/.test(ing.ingredientId) &&
+          typeof ing.name === 'string' &&
+          ing.name.trim().length > 0 &&
+          !existingIds.has(ing.ingredientId)
+        ) {
+          db.upsertIngredient(
+            createFallbackCatalogItem(ing.ingredientId, ing.name.trim(), ing.unit ?? 'g')
+          );
+          existingIds.add(ing.ingredientId);
+        }
+      }
+    }
     const recipe: Recipe = {
       id: requestedId || `recipe-${crypto.randomBytes(4).toString('hex')}`,
       title: body.title.trim(),
@@ -348,7 +367,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       isFavorite: Boolean(body.isFavorite),
       dietaryTags: Array.isArray(body.dietaryTags) ? body.dietaryTags : [],
       appliances: Array.isArray(body.appliances) && body.appliances.length > 0 ? body.appliances : ['hob'],
-      ingredients: Array.isArray(body.ingredients) ? body.ingredients : [],
+      ingredients,
       steps: sanitizeSteps(body.steps),
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -439,7 +458,6 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       if (isDraftOnly) {
         res.status(200).json({
           recipe: result.recipe,
-          newCatalogItems: result.newCatalogItems,
           newIngredientsAdded: result.newCatalogItems.length,
           sourceType: result.sourceType,
           isPartialDraft: result.isPartialDraft,

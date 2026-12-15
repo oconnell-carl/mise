@@ -80,7 +80,6 @@ export interface CreateIngredientPayload {
 
 export interface ImportRecipeResponse {
   recipe: Recipe;
-  newCatalogItems?: IngredientCatalogItem[];
   newIngredientsAdded: number;
   sourceType?: 'recipe-page' | 'youtube';
   isPartialDraft?: boolean;
@@ -91,8 +90,17 @@ export const api = {
   bootstrap: () => jsonFetch<BootstrapPayload>('/api/bootstrap'),
   updateSettings: (patch: SettingsPatch) =>
     jsonFetch<HouseholdSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
-  createRecipe: (recipe: Partial<Recipe>) =>
-    jsonFetch<Recipe>('/api/recipes', { method: 'POST', body: JSON.stringify(recipe) }),
+  createRecipe: (
+    recipe: Partial<Recipe>,
+    options?: { autoCreateCustomIngredients?: boolean }
+  ) =>
+    jsonFetch<Recipe>('/api/recipes', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...recipe,
+        ...(options?.autoCreateCustomIngredients ? { autoCreateCustomIngredients: true } : {}),
+      }),
+    }),
   updateRecipe: (id: string, patch: Partial<Recipe>) =>
     jsonFetch<Recipe>(`/api/recipes/${encodeURIComponent(id)}`, {
       method: 'PUT',

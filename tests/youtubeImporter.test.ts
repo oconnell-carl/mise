@@ -326,13 +326,25 @@ describe('youtubeImporter fixture parsing', () => {
     ]);
   });
 
-  it('enforces strict caption URL origin allowlist', () => {
+  it('enforces strict caption URL origin, port, and timedtext path allowlist', () => {
     expect(
       isAllowedYouTubeCaptionUrl(
         'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=en',
         'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
       )
     ).toBe(true);
+    expect(
+      isAllowedYouTubeCaptionUrl(
+        'https://www.youtube.com:8443/api/timedtext?v=dQw4w9WgXcQ&lang=en',
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+      )
+    ).toBe(false);
+    expect(
+      isAllowedYouTubeCaptionUrl(
+        'https://www.youtube.com/account',
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+      )
+    ).toBe(false);
     expect(
       isAllowedYouTubeCaptionUrl(
         'https://evil.example.com/api/timedtext',
@@ -483,7 +495,8 @@ describe('importRecipeFromUrl YouTube SSRF-safe HTTP & API flows', () => {
         res.end(
           buildYouTubeWatchHtml({
             title: 'Draft Tomato Soup',
-            description: 'Ingredients:\n400g chopped tomatoes\n1 onion\n\nChapters:\n0:30 Sweat onions\n2:00 Simmer tomatoes',
+            description:
+              'Ingredients:\n400g chopped tomatoes\n1 onion\n2 tbsp yuzu kosho\n200g raw king prawns\n\nChapters:\n0:30 Sweat onions\n2:00 Simmer tomatoes',
           })
         );
         return;
@@ -522,6 +535,7 @@ describe('importRecipeFromUrl YouTube SSRF-safe HTTP & API flows', () => {
           id: string;
           title: string;
           sourceUrl?: string;
+          ingredients: Array<{ id: string; ingredientId: string; name: string; quantity: number; unit: string; orderIndex: number }>;
           steps: Array<{ videoTimestampSec?: number }>;
         };
         sourceType: string;
@@ -531,6 +545,17 @@ describe('importRecipeFromUrl YouTube SSRF-safe HTTP & API flows', () => {
       expect(draftPayload.recipe.title).toBe('Draft Tomato Soup');
       expect(draftPayload.recipe.steps.map((s) => s.videoTimestampSec)).toEqual([30, 120]);
       expect(db.getRecipes()).toHaveLength(initialCount);
+
+      const novelYuzuKosho = draftPayload.recipe.ingredients.find((i) =>
+        i.name.toLowerCase().includes('yuzu kosho')
+      );
+      const novelPrawns = draftPayload.recipe.ingredients.find((i) =>
+        i.name.toLowerCase().includes('prawn')
+      );
+      expect(novelYuzuKosho?.ingredientId).toMatch(/^custom-/);
+      expect(novelPrawns?.ingredientId).toMatch(/^custom-/);
+      expect(db.getIngredient(novelYuzuKosho!.ingredientId)).toBeNull();
+      expect(db.getIngredient(novelPrawns!.ingredientId)).toBeNull();
 
       const overwriteRes = await fetch(`http://127.0.0.1:${apiPort}/api/recipes`, {
         method: 'POST',
@@ -549,6 +574,8 @@ describe('importRecipeFromUrl YouTube SSRF-safe HTTP & API flows', () => {
         body: JSON.stringify({
           title: 'Edited Draft Tomato Soup',
           sourceUrl: draftPayload.recipe.sourceUrl,
+          ingredients: draftPayload.recipe.ingredients,
+          autoCreateCustomIngredients: true,
           steps: [
             {
               id: 'step-1',
@@ -577,6 +604,8 @@ describe('importRecipeFromUrl YouTube SSRF-safe HTTP & API flows', () => {
       expect(saved.steps[0]?.videoTimestampSec).toBe(30);
       expect(saved.steps[1]?.videoTimestampSec).toBeUndefined();
       expect(db.getRecipes()).toHaveLength(initialCount + 1);
+      expect(db.getIngredient(novelYuzuKosho!.ingredientId)?.name).toBe('yuzu kosho');
+      expect(db.getIngredient(novelPrawns!.ingredientId)?.allergens).toContain('shellfish');
     } finally {
       await new Promise<void>((resolve) => apiServer.close(() => resolve()));
       db.close();

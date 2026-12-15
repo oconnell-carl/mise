@@ -262,7 +262,9 @@ export function App() {
     setSavingImportDraft(true);
     setImportError(null);
     try {
-      const created = await api.createRecipe(draftRecipe);
+      const created = await api.createRecipe(draftRecipe, {
+        autoCreateCustomIngredients: true,
+      });
       setShowImportSheet(false);
       setImportDraft(null);
       setNotice(`Saved "${created.title}" with Cooking for Engineers table ready.`);

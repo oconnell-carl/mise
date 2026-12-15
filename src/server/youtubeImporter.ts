@@ -416,8 +416,15 @@ export function isAllowedYouTubeCaptionUrl(rawCaptionUrl: string, pageFinalUrl: 
     return false;
   }
 
+  if (
+    captionParsed.pathname !== '/api/timedtext' &&
+    captionParsed.pathname !== '/timedtext'
+  ) {
+    return false;
+  }
+
   if (captionParsed.protocol === 'https:') {
-    return true;
+    return captionParsed.port === '' || captionParsed.port === '443';
   }
 
   if (

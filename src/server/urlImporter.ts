@@ -653,6 +653,27 @@ export async function extractSafeRecipeImageUrl(
   return undefined;
 }
 
+export function createFallbackCatalogItem(
+  ingredientId: string,
+  name: string,
+  unit: Unit
+): IngredientCatalogItem {
+  return {
+    id: ingredientId,
+    name: name.trim(),
+    aisle: 'Other',
+    baseUnit:
+      unit === 'ml' || unit === 'l' || unit === 'tbsp' || unit === 'tsp'
+        ? 'ml'
+        : unit === 'pcs' || unit === 'clove'
+          ? 'pcs'
+          : 'g',
+    gramsPerPiece: 100,
+    nutritionPer100: { kcal: 100, proteinG: 4, carbsG: 12, fatG: 3, fiberG: 2 },
+    allergens: inferAllergensFromName(name),
+  };
+}
+
 export function buildRecipeIngredientsFromLines(
   rawLines: string[],
   catalog: IngredientCatalogItem[]
@@ -677,20 +698,7 @@ export function buildRecipeIngredientsFromLines(
             .slice(0, 32) +
           '-' +
           crypto.randomBytes(2).toString('hex');
-        newCatalogItems.push({
-          id: ingredientId,
-          name: parsed.name,
-          aisle: 'Other',
-          baseUnit:
-            parsed.unit === 'ml' || parsed.unit === 'l' || parsed.unit === 'tbsp' || parsed.unit === 'tsp'
-              ? 'ml'
-              : parsed.unit === 'pcs' || parsed.unit === 'clove'
-                ? 'pcs'
-                : 'g',
-          gramsPerPiece: 100,
-          nutritionPer100: { kcal: 100, proteinG: 4, carbsG: 12, fatG: 3, fiberG: 2 },
-          allergens: inferAllergensFromName(parsed.name),
-        });
+        newCatalogItems.push(createFallbackCatalogItem(ingredientId, parsed.name, parsed.unit));
       }
       return {
         id: `ing-${idx + 1}`,
