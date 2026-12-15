@@ -11,6 +11,7 @@ import {
   FileCode2,
   FileImage,
   FileText,
+  Play,
   Printer,
 } from 'lucide-react';
 import type {
@@ -28,6 +29,10 @@ import {
   formatCfeTableMarkdown,
   slugifyFilename,
 } from '../../shared/export.js';
+import {
+  buildYouTubeTimestampUrl,
+  formatTimestamp,
+} from '../../shared/youtube.js';
 import {
   copyTextToClipboard,
   downloadBlob,
@@ -336,6 +341,10 @@ export function CfeTableView({
               {layout.prepSteps.map((step) => {
                 const stepKey = `prep:${step.id}`;
                 const done = Boolean(checkedSteps[stepKey]);
+                const prepTimestampUrl = buildYouTubeTimestampUrl(
+                  recipe.sourceUrl,
+                  step.videoTimestampSec
+                );
                 return (
                   <tr key={stepKey}>
                     <td
@@ -358,20 +367,38 @@ export function CfeTableView({
                           </span>
                           <span className="text-xs text-ink">{step.instruction}</span>
                         </button>
-                        {step.durationMin && onToggleTimer && onRestartTimer && onDismissTimer ? (
-                          <KitchenTimerPill
-                            descriptor={{
-                              id: step.id,
-                              label: step.stageLabel || 'Prep',
-                              durationMin: step.durationMin,
-                            }}
-                            timer={timers[step.id]}
-                            compact
-                            onToggleStartPause={onToggleTimer}
-                            onRestart={onRestartTimer}
-                            onDismiss={onDismissTimer}
-                          />
-                        ) : null}
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {prepTimestampUrl && step.videoTimestampSec !== undefined ? (
+                            <a
+                              href={prepTimestampUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Watch ${step.stageLabel || 'Prep'} at ${formatTimestamp(step.videoTimestampSec)} on YouTube`}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums transition-colors duration-150 ${
+                                inkSaver
+                                  ? 'border-ink/35 bg-white text-ink hover:bg-ink hover:text-white'
+                                  : 'border-copper/35 bg-copper-soft text-copper hover:bg-copper hover:text-ivory'
+                              }`}
+                            >
+                              <Play className="h-2.5 w-2.5 fill-current stroke-[1.75]" />
+                              <span>{formatTimestamp(step.videoTimestampSec)}</span>
+                            </a>
+                          ) : null}
+                          {step.durationMin && onToggleTimer && onRestartTimer && onDismissTimer ? (
+                            <KitchenTimerPill
+                              descriptor={{
+                                id: step.id,
+                                label: step.stageLabel || 'Prep',
+                                durationMin: step.durationMin,
+                              }}
+                              timer={timers[step.id]}
+                              compact
+                              onToggleStartPause={onToggleTimer}
+                              onRestart={onRestartTimer}
+                              onDismiss={onDismissTimer}
+                            />
+                          ) : null}
+                        </div>
                       </div>
                     </td>
                   </tr>
@@ -434,6 +461,14 @@ export function CfeTableView({
                         const stepKey = `${cell.stepId ?? stage.stageIndex}:${row.ingredient.id}:${colIdx}`;
                         const stepDone = Boolean(checkedSteps[stepKey]);
                         const stepTitle = cell.stageLabel || stage.label;
+                        const stepTimestampUrl = buildYouTubeTimestampUrl(
+                          recipe.sourceUrl,
+                          cell.videoTimestampSec
+                        );
+                        const hasCellPills = Boolean(
+                          cell.durationMin ||
+                            (stepTimestampUrl && cell.videoTimestampSec !== undefined)
+                        );
                         const stepBgClass = inkSaver
                           ? stepDone
                             ? 'bg-neutral-50'
@@ -457,7 +492,7 @@ export function CfeTableView({
                                 onClick={() => toggleStep(stepKey)}
                                 aria-pressed={stepDone}
                                 className={`flex w-full flex-1 flex-col items-center justify-center gap-1.5 px-3 pt-3 text-center transition-opacity duration-150 hover:brightness-[0.98] ${
-                                  cell.durationMin ? 'pb-1.5' : 'pb-3'
+                                  hasCellPills ? 'pb-1.5' : 'pb-3'
                                 } ${stepDone ? 'opacity-45' : ''}`}
                               >
                                 {cell.mergeGroupLabel && (
@@ -486,33 +521,53 @@ export function CfeTableView({
                                   </span>
                                 )}
                               </button>
-                              {cell.durationMin ? (
-                                <div className="px-3 pb-2.5 pt-0.5">
-                                  {onToggleTimer && onRestartTimer && onDismissTimer ? (
-                                    <KitchenTimerPill
-                                      descriptor={{
-                                        id: cell.stepId ?? stepKey,
-                                        label: stepTitle,
-                                        durationMin: cell.durationMin,
-                                      }}
-                                      timer={timers[cell.stepId ?? stepKey]}
-                                      compact
-                                      subtleTone={cell.isFinalStage && !inkSaver}
-                                      onToggleStartPause={onToggleTimer}
-                                      onRestart={onRestartTimer}
-                                      onDismiss={onDismissTimer}
-                                    />
-                                  ) : (
-                                    <span
-                                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
-                                        cell.isFinalStage && !inkSaver
-                                          ? 'border-herb/30 bg-ivory text-herb'
-                                          : 'border-rule bg-linen text-umber'
+                              {hasCellPills ? (
+                                <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 pb-2.5 pt-0.5">
+                                  {stepTimestampUrl && cell.videoTimestampSec !== undefined ? (
+                                    <a
+                                      href={stepTimestampUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      aria-label={`Watch ${stepTitle} at ${formatTimestamp(cell.videoTimestampSec)} on YouTube`}
+                                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums transition-colors duration-150 ${
+                                        inkSaver
+                                          ? 'border-ink/35 bg-white text-ink hover:bg-ink hover:text-white'
+                                          : cell.isFinalStage
+                                            ? 'border-herb/35 bg-ivory text-herb hover:bg-herb hover:text-ivory'
+                                            : 'border-copper/35 bg-copper-soft text-copper hover:bg-copper hover:text-ivory'
                                       }`}
                                     >
-                                      {cell.durationMin}m
-                                    </span>
-                                  )}
+                                      <Play className="h-2.5 w-2.5 fill-current stroke-[1.75]" />
+                                      <span>{formatTimestamp(cell.videoTimestampSec)}</span>
+                                    </a>
+                                  ) : null}
+                                  {cell.durationMin ? (
+                                    onToggleTimer && onRestartTimer && onDismissTimer ? (
+                                      <KitchenTimerPill
+                                        descriptor={{
+                                          id: cell.stepId ?? stepKey,
+                                          label: stepTitle,
+                                          durationMin: cell.durationMin,
+                                        }}
+                                        timer={timers[cell.stepId ?? stepKey]}
+                                        compact
+                                        subtleTone={cell.isFinalStage && !inkSaver}
+                                        onToggleStartPause={onToggleTimer}
+                                        onRestart={onRestartTimer}
+                                        onDismiss={onDismissTimer}
+                                      />
+                                    ) : (
+                                      <span
+                                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                                          cell.isFinalStage && !inkSaver
+                                            ? 'border-herb/30 bg-ivory text-herb'
+                                            : 'border-rule bg-linen text-umber'
+                                        }`}
+                                      >
+                                        {cell.durationMin}m
+                                      </span>
+                                    )
+                                  ) : null}
                                 </div>
                               ) : null}
                             </div>
@@ -545,27 +600,49 @@ export function CfeTableView({
               Additional notes and steps
             </div>
             <ul className="list-disc space-y-1 pl-5 text-xs text-umber">
-              {layout.extraSteps.map((s) => (
-                <li key={s.id} className="flex flex-wrap items-center gap-2">
-                  <span>
-                    <span className="font-medium text-ink">{s.stageLabel}:</span> {s.instruction}
-                  </span>
-                  {s.durationMin && onToggleTimer && onRestartTimer && onDismissTimer ? (
-                    <KitchenTimerPill
-                      descriptor={{
-                        id: s.id,
-                        label: s.stageLabel,
-                        durationMin: s.durationMin,
-                      }}
-                      timer={timers[s.id]}
-                      compact
-                      onToggleStartPause={onToggleTimer}
-                      onRestart={onRestartTimer}
-                      onDismiss={onDismissTimer}
-                    />
-                  ) : null}
-                </li>
-              ))}
+              {layout.extraSteps.map((s) => {
+                const extraTimestampUrl = buildYouTubeTimestampUrl(
+                  recipe.sourceUrl,
+                  s.videoTimestampSec
+                );
+                return (
+                  <li key={s.id} className="flex flex-wrap items-center gap-2">
+                    <span>
+                      <span className="font-medium text-ink">{s.stageLabel}:</span> {s.instruction}
+                    </span>
+                    {extraTimestampUrl && s.videoTimestampSec !== undefined ? (
+                      <a
+                        href={extraTimestampUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Watch ${s.stageLabel} at ${formatTimestamp(s.videoTimestampSec)} on YouTube`}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums transition-colors duration-150 ${
+                          inkSaver
+                            ? 'border-ink/35 bg-white text-ink hover:bg-ink hover:text-white'
+                            : 'border-copper/35 bg-copper-soft text-copper hover:bg-copper hover:text-ivory'
+                        }`}
+                      >
+                        <Play className="h-2.5 w-2.5 fill-current stroke-[1.75]" />
+                        <span>{formatTimestamp(s.videoTimestampSec)}</span>
+                      </a>
+                    ) : null}
+                    {s.durationMin && onToggleTimer && onRestartTimer && onDismissTimer ? (
+                      <KitchenTimerPill
+                        descriptor={{
+                          id: s.id,
+                          label: s.stageLabel,
+                          durationMin: s.durationMin,
+                        }}
+                        timer={timers[s.id]}
+                        compact
+                        onToggleStartPause={onToggleTimer}
+                        onRestart={onRestartTimer}
+                        onDismiss={onDismissTimer}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}

@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { Plus, Trash2, X, Save } from 'lucide-react';
 import type { Recipe, RecipeStep } from '../../shared/types.js';
+import {
+  formatTimestamp,
+  isYouTubeUrl,
+  parseTimestampToSeconds,
+} from '../../shared/youtube.js';
 import { PrimaryButton } from './ui/index.js';
 
 interface Props {
@@ -13,7 +18,17 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
   const [steps, setSteps] = useState<RecipeStep[]>(() =>
     recipe.steps.map((s) => ({ ...s, ingredientIds: [...s.ingredientIds] }))
   );
+  const [timestampInputs, setTimestampInputs] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      recipe.steps
+        .filter((s) => s.videoTimestampSec !== undefined)
+        .map((s) => [s.id, formatTimestamp(s.videoTimestampSec!)])
+    )
+  );
   const [saving, setSaving] = useState(false);
+
+  const showVideoTimestamps =
+    isYouTubeUrl(recipe.sourceUrl) || steps.some((s) => s.videoTimestampSec !== undefined);
 
   const updateStep = (idx: number, patch: Partial<RecipeStep>) => {
     setSteps((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
@@ -55,7 +70,22 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
   const handleSave = async () => {
     setSaving(true);
     try {
-      await onSave(steps.filter((s) => s.instruction.trim().length > 0));
+      const normalized = steps
+        .filter((s) => s.instruction.trim().length > 0)
+        .map((s) => {
+          const rawTs = (timestampInputs[s.id] ?? '').trim();
+          if (!rawTs) {
+            const copy: RecipeStep = { ...s };
+            delete copy.videoTimestampSec;
+            return copy;
+          }
+          const parsedSec = parseTimestampToSeconds(rawTs);
+          return {
+            ...s,
+            videoTimestampSec: parsedSec !== null ? parsedSec : s.videoTimestampSec,
+          };
+        });
+      await onSave(normalized);
       onClose();
     } finally {
       setSaving(false);
@@ -123,6 +153,29 @@ export function CfeEditModal({ recipe, onSave, onClose }: Props) {
                     className="w-14 rounded-lg border border-rule bg-linen px-2.5 py-1.5 text-xs tabular-nums text-ink focus:border-ink focus:outline-none"
                   />
                 </label>
+                {showVideoTimestamps && (
+                  <label className="flex items-center gap-1 text-xs font-medium text-umber">
+                    Video
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={timestampInputs[step.id] ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setTimestampInputs((prev) => ({ ...prev, [step.id]: val }));
+                        const parsed = parseTimestampToSeconds(val);
+                        if (!val.trim()) {
+                          updateStep(idx, { videoTimestampSec: undefined });
+                        } else if (parsed !== null) {
+                          updateStep(idx, { videoTimestampSec: parsed });
+                        }
+                      }}
+                      placeholder="1:20"
+                      aria-label={`Video timestamp for step ${idx + 1}`}
+                      className="w-16 rounded-lg border border-rule bg-linen px-2 py-1.5 font-mono text-xs tabular-nums text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                    />
+                  </label>
+                )}
                 <button
                   type="button"
                   onClick={() => removeStep(idx)}

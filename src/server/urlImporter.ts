@@ -19,6 +19,15 @@ import {
   sanitizePublicHttpUrl,
   unwrapHostname,
 } from '../shared/urlSafety.js';
+import { parseYouTubeVideoId } from '../shared/youtube.js';
+import {
+  buildYouTubeRecipeDraft,
+  extractYouTubePageData,
+  isAllowedYouTubeCaptionUrl,
+  parseYouTubeCaptions,
+  selectPreferredCaptionTrack,
+  type YouTubeTranscriptCue,
+} from './youtubeImporter.js';
 
 export { isBlockedIp } from '../shared/urlSafety.js';
 
@@ -54,6 +63,16 @@ export interface ResolveSafeImageUrlOptions {
 }
 
 const MAX_IMAGE_CANDIDATES = 5;
+const MAX_CAPTION_BYTES = 512 * 1024;
+const MAX_CAPTION_REDIRECTS = 2;
+
+export interface ImportRecipeResult {
+  recipe: Recipe;
+  newCatalogItems: IngredientCatalogItem[];
+  sourceType: 'recipe-page' | 'youtube';
+  isPartialDraft: boolean;
+  importNotice?: string;
+}
 
 async function defaultDnsLookup(
   hostname: string
@@ -634,6 +653,67 @@ export async function extractSafeRecipeImageUrl(
   return undefined;
 }
 
+export function createFallbackCatalogItem(
+  ingredientId: string,
+  name: string,
+  unit: Unit
+): IngredientCatalogItem {
+  return {
+    id: ingredientId,
+    name: name.trim(),
+    aisle: 'Other',
+    baseUnit:
+      unit === 'ml' || unit === 'l' || unit === 'tbsp' || unit === 'tsp'
+        ? 'ml'
+        : unit === 'pcs' || unit === 'clove'
+          ? 'pcs'
+          : 'g',
+    gramsPerPiece: 100,
+    nutritionPer100: { kcal: 100, proteinG: 4, carbsG: 12, fatG: 3, fiberG: 2 },
+    allergens: inferAllergensFromName(name),
+  };
+}
+
+export function buildRecipeIngredientsFromLines(
+  rawLines: string[],
+  catalog: IngredientCatalogItem[]
+): { ingredients: RecipeIngredient[]; newCatalogItems: IngredientCatalogItem[] } {
+  const newCatalogItems: IngredientCatalogItem[] = [];
+  const ingredients: RecipeIngredient[] = rawLines
+    .map((s) => stripHtml(s).trim())
+    .filter(Boolean)
+    .map((line, idx) => {
+      const parsed = parseIngredientLine(line);
+      const matched = matchCatalogIngredient(parsed.name, [...catalog, ...newCatalogItems]);
+      let ingredientId: string;
+      if (matched) {
+        ingredientId = matched.id;
+      } else {
+        ingredientId =
+          'custom-' +
+          parsed.name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')
+            .slice(0, 32) +
+          '-' +
+          crypto.randomBytes(2).toString('hex');
+        newCatalogItems.push(createFallbackCatalogItem(ingredientId, parsed.name, parsed.unit));
+      }
+      return {
+        id: `ing-${idx + 1}`,
+        ingredientId,
+        name: matched?.name ?? parsed.name,
+        quantity: parsed.quantity,
+        unit: parsed.unit,
+        prepNote: parsed.prepNote,
+        orderIndex: idx,
+      };
+    });
+
+  return { ingredients, newCatalogItems };
+}
+
 function parseRecipeFromHtmlInternal(
   html: string,
   sourceUrl: string,
@@ -654,52 +734,7 @@ function parseRecipeFromHtmlInternal(
 
   const rawIngs = Array.isArray(ld.recipeIngredient) ? ld.recipeIngredient.map(String) : [];
   const rawSteps = flattenInstructions(ld.recipeInstructions);
-
-  const newCatalogItems: IngredientCatalogItem[] = [];
-  const ingredients: RecipeIngredient[] = rawIngs
-    .map((s) => stripHtml(s).trim())
-    .filter(Boolean)
-    .map((line, idx) => {
-      const parsed = parseIngredientLine(line);
-      const matched = matchCatalogIngredient(parsed.name, [...catalog, ...newCatalogItems]);
-      let ingredientId: string;
-      if (matched) {
-        ingredientId = matched.id;
-      } else {
-        ingredientId =
-          'custom-' +
-          parsed.name
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-|-$/g, '')
-            .slice(0, 32) +
-          '-' +
-          crypto.randomBytes(2).toString('hex');
-        newCatalogItems.push({
-          id: ingredientId,
-          name: parsed.name,
-          aisle: 'Other',
-          baseUnit:
-            parsed.unit === 'ml' || parsed.unit === 'l' || parsed.unit === 'tbsp' || parsed.unit === 'tsp'
-              ? 'ml'
-              : parsed.unit === 'pcs' || parsed.unit === 'clove'
-                ? 'pcs'
-                : 'g',
-          gramsPerPiece: 100,
-          nutritionPer100: { kcal: 100, proteinG: 4, carbsG: 12, fatG: 3, fiberG: 2 },
-          allergens: inferAllergensFromName(parsed.name),
-        });
-      }
-      return {
-        id: `ing-${idx + 1}`,
-        ingredientId,
-        name: matched?.name ?? parsed.name,
-        quantity: parsed.quantity,
-        unit: parsed.unit,
-        prepNote: parsed.prepNote,
-        orderIndex: idx,
-      };
-    });
+  const { ingredients, newCatalogItems } = buildRecipeIngredientsFromLines(rawIngs, catalog);
 
   const steps = deriveCfeStepsFromText(ingredients, rawSteps);
   const nowIso = new Date().toISOString();
@@ -730,6 +765,18 @@ export function parseRecipeFromHtml(
   sourceUrl: string,
   catalog: IngredientCatalogItem[]
 ): { recipe: Recipe; newCatalogItems: IngredientCatalogItem[] } {
+  const youtubeVideoId = parseYouTubeVideoId(sourceUrl);
+  if (youtubeVideoId) {
+    const page = extractYouTubePageData(html, youtubeVideoId);
+    const draft = buildYouTubeRecipeDraft(page, [], catalog, buildRecipeIngredientsFromLines);
+    return {
+      recipe: {
+        ...draft.recipe,
+        imageUrl: extractRecipeImageUrl(draft.rawImageCandidates, sourceUrl),
+      },
+      newCatalogItems: draft.newCatalogItems,
+    };
+  }
   const { recipe, newCatalogItems } = parseRecipeFromHtmlInternal(html, sourceUrl, catalog);
   return { recipe, newCatalogItems };
 }
@@ -738,8 +785,51 @@ export async function importRecipeFromUrl(
   rawUrl: string,
   catalog: IngredientCatalogItem[],
   options?: FetchPublicHtmlOptions
-): Promise<{ recipe: Recipe; newCatalogItems: IngredientCatalogItem[] }> {
+): Promise<ImportRecipeResult> {
   const { html, finalUrl } = await fetchPublicHtml(rawUrl, undefined, undefined, options);
+  const youtubeVideoId = parseYouTubeVideoId(finalUrl) ?? parseYouTubeVideoId(rawUrl);
+
+  if (youtubeVideoId) {
+    const page = extractYouTubePageData(html, youtubeVideoId);
+    let transcriptCues: YouTubeTranscriptCue[] = [];
+    const preferredTrack = selectPreferredCaptionTrack(page.captionTracks);
+    if (preferredTrack && isAllowedYouTubeCaptionUrl(preferredTrack.baseUrl, finalUrl)) {
+      try {
+        const captionRes = await fetchPublicHtml(
+          preferredTrack.baseUrl,
+          MAX_CAPTION_REDIRECTS,
+          MAX_CAPTION_BYTES,
+          options
+        );
+        transcriptCues = parseYouTubeCaptions(captionRes.html);
+      } catch {
+        transcriptCues = [];
+      }
+    }
+
+    const draft = buildYouTubeRecipeDraft(
+      page,
+      transcriptCues,
+      catalog,
+      buildRecipeIngredientsFromLines
+    );
+    const imageUrl = await extractSafeRecipeImageUrl(
+      draft.rawImageCandidates,
+      finalUrl,
+      options?.lookupDns
+    );
+    return {
+      recipe: {
+        ...draft.recipe,
+        imageUrl,
+      },
+      newCatalogItems: draft.newCatalogItems,
+      sourceType: 'youtube',
+      isPartialDraft: draft.isPartialDraft,
+      importNotice: draft.importNotice,
+    };
+  }
+
   const { recipe, newCatalogItems, rawImage } = parseRecipeFromHtmlInternal(html, finalUrl, catalog);
   const imageUrl = await extractSafeRecipeImageUrl(rawImage, finalUrl, options?.lookupDns);
   return {
@@ -748,5 +838,7 @@ export async function importRecipeFromUrl(
       imageUrl,
     },
     newCatalogItems,
+    sourceType: 'recipe-page',
+    isPartialDraft: false,
   };
 }

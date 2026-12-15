@@ -20,7 +20,13 @@ import {
 import type { EligibleRecipe } from '../shared/planner.js';
 import { replaceUnknownIngredientInRecipe } from '../shared/ingredientResolution.js';
 import { formatEur } from '../shared/units.js';
-import { api, type BootstrapPayload, type CreateIngredientPayload } from './api.js';
+import { isYouTubeUrl } from '../shared/youtube.js';
+import {
+  api,
+  type BootstrapPayload,
+  type CreateIngredientPayload,
+  type ImportRecipeResponse,
+} from './api.js';
 import { safeExternalUrl } from './recipeDisplay.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
@@ -50,12 +56,15 @@ export function App() {
   const [tab, setTab] = useState<Tab>('plan');
   const [selectedWeek, setSelectedWeek] = useState<string>('');
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
+  const [selectedRecipeTab, setSelectedRecipeTab] = useState<'ingredients' | 'cfe'>('ingredients');
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showWeeklyQuiz, setShowWeeklyQuiz] = useState(false);
 
   const [shopList, setShopList] = useState<ShoppingListSummary | null>(null);
 
   const [importing, setImporting] = useState(false);
+  const [savingImportDraft, setSavingImportDraft] = useState(false);
+  const [importDraft, setImportDraft] = useState<ImportRecipeResponse | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [showImportSheet, setShowImportSheet] = useState(false);
   const [showNewRecipe, setShowNewRecipe] = useState(false);
@@ -225,15 +234,49 @@ export function App() {
     setError(null);
     setNotice(null);
     try {
-      const res = await api.importRecipeUrl(url.trim());
+      const trimmedUrl = url.trim();
+      if (isYouTubeUrl(trimmedUrl)) {
+        const res = await api.importRecipeUrl(trimmedUrl, { draft: true });
+        setImportDraft(res);
+        return;
+      }
+      const res = await api.importRecipeUrl(trimmedUrl);
       setShowImportSheet(false);
-      setNotice(`Imported "${res.recipe.title}" with Cooking for Engineers table ready.`);
+      setImportDraft(null);
+      setNotice(
+        res.importNotice || `Imported "${res.recipe.title}" with Cooking for Engineers table ready.`
+      );
       await loadAll(selectedWeek);
+      setSelectedRecipeTab(
+        res.recipe.steps.some((s) => s.videoTimestampSec !== undefined) ? 'cfe' : 'ingredients'
+      );
       setSelectedRecipeId(res.recipe.id);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Import failed.');
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleSaveImportDraft = async (draftRecipe: Partial<Recipe>) => {
+    setSavingImportDraft(true);
+    setImportError(null);
+    try {
+      const created = await api.createRecipe(draftRecipe, {
+        autoCreateCustomIngredients: true,
+      });
+      setShowImportSheet(false);
+      setImportDraft(null);
+      setNotice(`Saved "${created.title}" with Cooking for Engineers table ready.`);
+      await loadAll(selectedWeek);
+      setSelectedRecipeTab(
+        created.steps.some((s) => s.videoTimestampSec !== undefined) ? 'cfe' : 'ingredients'
+      );
+      setSelectedRecipeId(created.id);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Could not save imported draft.');
+    } finally {
+      setSavingImportDraft(false);
     }
   };
 
@@ -537,6 +580,7 @@ export function App() {
           <RecipeDetail
             recipe={selectedRecipe}
             defaultServings={data.settings.servings}
+            initialTab={selectedRecipeTab}
             storeId={data.settings.selectedStoreId}
             storeName={selectedStore?.name ?? data.settings.selectedStoreId}
             supportsLiveStoreSearch={Boolean(selectedStore?.supportsLiveFetch)}
@@ -574,7 +618,10 @@ export function App() {
                 onSelectWeek={(w) => setSelectedWeek(w)}
                 onSelectStore={(storeId) => handleUpdateSettings({ selectedStoreId: storeId })}
                 onRegeneratePlan={handleGeneratePlan}
-                onSelectRecipe={(id) => setSelectedRecipeId(id)}
+                onSelectRecipe={(id) => {
+                  setSelectedRecipeTab('ingredients');
+                  setSelectedRecipeId(id);
+                }}
                 onOpenSwap={handleOpenSwap}
                 onToggleLock={handleToggleLock}
                 onGoToShop={() => setTab('shop')}
@@ -586,7 +633,10 @@ export function App() {
               <RecipesView
                 recipes={data.recipes}
                 metricsByRecipeId={data.metricsByRecipeId}
-                onSelectRecipe={(id) => setSelectedRecipeId(id)}
+                onSelectRecipe={(id) => {
+                  setSelectedRecipeTab('ingredients');
+                  setSelectedRecipeId(id);
+                }}
                 onToggleFavorite={async (id) => {
                   await api.toggleFavorite(id);
                   await loadAll(selectedWeek);
@@ -594,6 +644,7 @@ export function App() {
                 onAddToWeek={handleOpenAddToWeek}
                 onOpenImportSheet={() => {
                   setImportError(null);
+                  setImportDraft(null);
                   setShowImportSheet(true);
                 }}
               />
@@ -790,13 +841,25 @@ export function App() {
       {showImportSheet && (
         <ImportRecipeSheet
           importing={importing}
+          savingDraft={savingImportDraft}
           error={importError}
+          draft={importDraft}
+          catalog={data.ingredients}
           onImport={handleImportUrl}
+          onSaveDraft={handleSaveImportDraft}
+          onDiscardDraft={() => {
+            setImportDraft(null);
+            setImportError(null);
+          }}
           onOpenManual={() => {
             setShowImportSheet(false);
+            setImportDraft(null);
             setShowNewRecipe(true);
           }}
-          onClose={() => setShowImportSheet(false)}
+          onClose={() => {
+            setShowImportSheet(false);
+            setImportDraft(null);
+          }}
         />
       )}
 

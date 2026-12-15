@@ -7,6 +7,7 @@ import {
   Heart,
   ExternalLink,
   Minus,
+  Play,
   Plus,
   Flame,
   Users,
@@ -24,6 +25,7 @@ import type {
 import { calculateRecipeMetrics, priceKey } from '../../shared/calculations.js';
 import { findUnresolvedIngredients } from '../../shared/ingredientResolution.js';
 import { formatEur, formatQuantity, scaleQuantity } from '../../shared/units.js';
+import { buildYouTubeTimestampUrl, formatTimestamp } from '../../shared/youtube.js';
 import type { CreateIngredientPayload } from '../api.js';
 import {
   computeMacroSegments,
@@ -41,6 +43,7 @@ import { PrimaryButton, SecondaryButton, SegmentedControl } from './ui/index.js'
 interface Props {
   recipe: Recipe;
   defaultServings: number;
+  initialTab?: DetailTab;
   storeId: StoreId;
   storeName: string;
   supportsLiveStoreSearch?: boolean;
@@ -73,6 +76,7 @@ const DETAIL_TABS: ReadonlyArray<{ value: DetailTab; label: string }> = [
 export function RecipeDetail({
   recipe,
   defaultServings,
+  initialTab = 'ingredients',
   storeId,
   storeName,
   supportsLiveStoreSearch = false,
@@ -86,13 +90,19 @@ export function RecipeDetail({
   onResolveCreate,
 }: Props) {
   const [prevServingsKey, setPrevServingsKey] = useState(`${recipe.id}:${defaultServings}`);
+  const [prevRecipeId, setPrevRecipeId] = useState(recipe.id);
   const [servings, setServings] = useState(defaultServings);
-  const [activeTab, setActiveTab] = useState<DetailTab>('ingredients');
+  const [activeTab, setActiveTab] = useState<DetailTab>(initialTab);
   const [editingCfe, setEditingCfe] = useState(false);
   const [resolvingIngredientId, setResolvingIngredientId] = useState<string | null>(null);
   const [prevImageUrl, setPrevImageUrl] = useState(recipe.imageUrl);
   const [imgError, setImgError] = useState(false);
   const kitchenTimers = useKitchenTimers(recipe.id);
+
+  if (prevRecipeId !== recipe.id) {
+    setPrevRecipeId(recipe.id);
+    setActiveTab(initialTab);
+  }
 
   const servingsKey = `${recipe.id}:${defaultServings}`;
   if (prevServingsKey !== servingsKey) {
@@ -540,35 +550,53 @@ export function RecipeDetail({
             </div>
 
             <ol className="space-y-3">
-              {sortedSteps.map((step, i) => (
-                <li
-                  key={step.id}
-                  className="flex gap-3.5 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]"
-                >
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-copper-soft text-xs font-semibold tabular-nums text-copper">
-                    {i + 1}
-                  </span>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-ink">{step.stageLabel}</span>
-                      {step.durationMin ? (
-                        <KitchenTimerPill
-                          descriptor={{
-                            id: step.id,
-                            label: step.stageLabel,
-                            durationMin: step.durationMin,
-                          }}
-                          timer={kitchenTimers.timers[step.id]}
-                          onToggleStartPause={kitchenTimers.toggleStartPause}
-                          onRestart={kitchenTimers.restartById}
-                          onDismiss={kitchenTimers.dismissById}
-                        />
-                      ) : null}
+              {sortedSteps.map((step, i) => {
+                const stepTimestampUrl = buildYouTubeTimestampUrl(
+                  recipe.sourceUrl,
+                  step.videoTimestampSec
+                );
+                return (
+                  <li
+                    key={step.id}
+                    className="flex gap-3.5 rounded-2xl border border-rule bg-ivory p-4 shadow-[var(--shadow-card)]"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-copper-soft text-xs font-semibold tabular-nums text-copper">
+                      {i + 1}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-ink">{step.stageLabel}</span>
+                        {stepTimestampUrl && step.videoTimestampSec !== undefined ? (
+                          <a
+                            href={stepTimestampUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Watch ${step.stageLabel} at ${formatTimestamp(step.videoTimestampSec)} on YouTube`}
+                            className="inline-flex items-center gap-1 rounded-full border border-copper/35 bg-copper-soft px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-copper transition-colors duration-150 hover:bg-copper hover:text-ivory"
+                          >
+                            <Play className="h-2.5 w-2.5 fill-current stroke-[1.75]" />
+                            <span>{formatTimestamp(step.videoTimestampSec)}</span>
+                          </a>
+                        ) : null}
+                        {step.durationMin ? (
+                          <KitchenTimerPill
+                            descriptor={{
+                              id: step.id,
+                              label: step.stageLabel,
+                              durationMin: step.durationMin,
+                            }}
+                            timer={kitchenTimers.timers[step.id]}
+                            onToggleStartPause={kitchenTimers.toggleStartPause}
+                            onRestart={kitchenTimers.restartById}
+                            onDismiss={kitchenTimers.dismissById}
+                          />
+                        ) : null}
+                      </div>
+                      <p className="text-sm leading-relaxed text-umber">{step.instruction}</p>
                     </div>
-                    <p className="text-sm leading-relaxed text-umber">{step.instruction}</p>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ol>
           </div>
         )}

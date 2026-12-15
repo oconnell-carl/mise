@@ -78,12 +78,29 @@ export interface CreateIngredientPayload {
   };
 }
 
+export interface ImportRecipeResponse {
+  recipe: Recipe;
+  newIngredientsAdded: number;
+  sourceType?: 'recipe-page' | 'youtube';
+  isPartialDraft?: boolean;
+  importNotice?: string;
+}
+
 export const api = {
   bootstrap: () => jsonFetch<BootstrapPayload>('/api/bootstrap'),
   updateSettings: (patch: SettingsPatch) =>
     jsonFetch<HouseholdSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
-  createRecipe: (recipe: Partial<Recipe>) =>
-    jsonFetch<Recipe>('/api/recipes', { method: 'POST', body: JSON.stringify(recipe) }),
+  createRecipe: (
+    recipe: Partial<Recipe>,
+    options?: { autoCreateCustomIngredients?: boolean }
+  ) =>
+    jsonFetch<Recipe>('/api/recipes', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...recipe,
+        ...(options?.autoCreateCustomIngredients ? { autoCreateCustomIngredients: true } : {}),
+      }),
+    }),
   updateRecipe: (id: string, patch: Partial<Recipe>) =>
     jsonFetch<Recipe>(`/api/recipes/${encodeURIComponent(id)}`, {
       method: 'PUT',
@@ -93,10 +110,10 @@ export const api = {
     jsonFetch<Recipe>(`/api/recipes/${encodeURIComponent(id)}/favorite`, { method: 'POST' }),
   deleteRecipe: (id: string) =>
     jsonFetch<{ ok: boolean }>(`/api/recipes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  importRecipeUrl: (url: string) =>
-    jsonFetch<{ recipe: Recipe; newIngredientsAdded: number }>('/api/recipes/import', {
+  importRecipeUrl: (url: string, options?: { draft?: boolean }) =>
+    jsonFetch<ImportRecipeResponse>('/api/recipes/import', {
       method: 'POST',
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, ...(options?.draft ? { draft: true } : {}) }),
     }),
   generatePlan: (weekStart: string, keepLocked = true) =>
     jsonFetch<{
