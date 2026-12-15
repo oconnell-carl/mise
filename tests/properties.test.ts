@@ -24,17 +24,25 @@ import {
   startOrResumeTimer,
   tickTimers,
 } from '../src/shared/kitchenTimers.js';
-import { generateWeeklyPlan } from '../src/shared/planner.js';
-import type {
-  Allergen,
-  Appliance,
-  HouseholdSettings,
-  IngredientCatalogItem,
-  MealPlanDay,
-  Recipe,
-  RecipeIngredient,
-  RecipeStep,
-  StorePrice,
+import {
+  filterEligibleRecipes,
+  findSwapCandidates,
+  generateWeeklyPlan,
+} from '../src/shared/planner.js';
+import {
+  ALL_DIETARY_TAGS,
+  type Allergen,
+  type Appliance,
+  type DietaryTag,
+  type HouseholdSettings,
+  type IngredientCatalogItem,
+  type MealPlanDay,
+  type PriceSource,
+  type Recipe,
+  type RecipeIngredient,
+  type RecipeStep,
+  type ShoppingListItem,
+  type StorePrice,
 } from '../src/shared/types.js';
 import { round2 } from '../src/shared/units.js';
 import {
@@ -128,7 +136,8 @@ function makeRecipe(
   servings: number,
   ingredients: RecipeIngredient[],
   steps: RecipeStep[],
-  appliances: Appliance[] = ['hob']
+  appliances: Appliance[] = ['hob'],
+  dietaryTags: DietaryTag[] = []
 ): Recipe {
   return {
     id,
@@ -138,12 +147,34 @@ function makeRecipe(
     prepMin: 10,
     cookMin: 20,
     isFavorite: false,
-    dietaryTags: [],
+    dietaryTags,
     appliances,
     ingredients,
     steps,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+function makeShoppingListItem(index: number, priceSource: PriceSource): ShoppingListItem {
+  return {
+    key: `item-${index}::g`,
+    ingredientId: `item-${index}`,
+    name: `Item ${index}`,
+    productName: `Store Item ${index}`,
+    aisle: 'Pantry & Tins',
+    totalBaseQty: 250,
+    baseUnit: 'g',
+    displayQty: '250 g',
+    packsNeeded: 1,
+    packSize: 500,
+    packUnit: 'g',
+    packPriceEur: 2.0,
+    estimatedCostEur: 2.0,
+    proportionalCostEur: 1.0,
+    priceSource,
+    checked: false,
+    sourceRecipes: ['Test Recipe'],
   };
 }
 
@@ -474,9 +505,7 @@ describe('Domain property-based invariants', () => {
           );
 
           const pricingLabel = getPricingModeLabel(summary.items);
-          expect(['Everyday prices', 'Live prices', 'Live & everyday prices']).toContain(
-            pricingLabel
-          );
+          expect(pricingLabel).toBe('Everyday prices');
 
           const text = formatShoppingListText(summary, 'Dunnes Stores', storePacks);
           expect(text).toContain(`Week of ${isoWeek}`);
@@ -548,6 +577,386 @@ describe('Domain property-based invariants', () => {
         }
       ),
       { numRuns: 100 }
+    );
+  });
+
+  it('generateWeeklyPlan and findSwapCandidates strictly enforce dietaryPreferences on seed recipes', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 15, max: 140 }),
+        fc.integer({ min: 1, max: 4 }),
+        fc.subarray(ALL_DIETARY_TAGS, { minLength: 1, maxLength: 3 }),
+        fc.subarray(ALLERGENS, { maxLength: 2 }),
+        fc.subarray(APPLIANCES, { minLength: 1, maxLength: APPLIANCES.length }),
+        fc.integer({ min: 1, max: 10000 }),
+        fc.integer({ min: 0, max: 6 }),
+        (
+          weeklyBudgetEur,
+          servings,
+          dietaryPreferences,
+          blockedAllergens,
+          availableAppliances,
+          seed,
+          swapDayIndex
+        ) => {
+          const settings: HouseholdSettings = {
+            servings,
+            weeklyBudgetEur,
+            selectedStoreId: 'dunnes',
+            blockedAllergens,
+            dietaryPreferences,
+            availableAppliances,
+            foodPriorities: [],
+            kidFriendly: false,
+            nutritionTargets: {},
+            onboardingCompleted: true,
+          };
+
+          const blockedSet = new Set(blockedAllergens);
+          const applianceSet = new Set(availableAppliances);
+          const eligible = filterEligibleRecipes(
+            SEED_RECIPES,
+            settings,
+            seedCatalogMap,
+            seedPriceMap
+          );
+          const eligibleIds = new Set(eligible.map((item) => item.recipe.id));
+
+          for (const recipe of SEED_RECIPES) {
+            const metrics = calculateRecipeMetrics(
+              recipe,
+              servings,
+              settings.selectedStoreId,
+              seedCatalogMap,
+              seedPriceMap
+            );
+            const matchesDiet = dietaryPreferences.every((tag) => recipe.dietaryTags.includes(tag));
+            const matchesAllergens = metrics.allergens.every((a) => !blockedSet.has(a));
+            const matchesAppliances = recipe.appliances.every((app) => applianceSet.has(app));
+            const shouldBeEligible =
+              metrics.unknownIngredientIds.length === 0 &&
+              matchesDiet &&
+              matchesAllergens &&
+              matchesAppliances;
+            expect(eligibleIds.has(recipe.id)).toBe(shouldBeEligible);
+          }
+
+          const result = generateWeeklyPlan(
+            SEED_RECIPES,
+            settings,
+            seedCatalogMap,
+            seedPriceMap,
+            [],
+            seed
+          );
+
+          if (!result.ok) {
+            expect(result.reason.length).toBeGreaterThan(0);
+            expect(result.eligibleCount).toBe(eligible.length);
+            if (eligible.length > 0) {
+              expect(result.minimumPossibleCostEur).toBeGreaterThan(weeklyBudgetEur);
+            }
+            return;
+          }
+
+          expect(result.days).toHaveLength(7);
+          expect(result.totalCostEur).toBeLessThanOrEqual(weeklyBudgetEur + 0.001);
+
+          const recipesById = new Map(SEED_RECIPES.map((r) => [r.id, r]));
+          for (const day of result.days) {
+            const recipe = recipesById.get(day.recipeId);
+            expect(recipe).toBeDefined();
+            expect(eligibleIds.has(recipe!.id)).toBe(true);
+            for (const requiredTag of dietaryPreferences) {
+              expect(recipe!.dietaryTags).toContain(requiredTag);
+            }
+          }
+
+          const swaps = findSwapCandidates(
+            result.days,
+            swapDayIndex,
+            SEED_RECIPES,
+            settings,
+            seedCatalogMap,
+            seedPriceMap
+          );
+          for (const candidate of swaps) {
+            expect(eligibleIds.has(candidate.recipe.id)).toBe(true);
+            for (const requiredTag of dietaryPreferences) {
+              expect(candidate.recipe.dietaryTags).toContain(requiredTag);
+            }
+          }
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('dietaryPreferences filtering rejects disallowed recipes and disallowed locked days across synthetic tagged recipe pools', () => {
+    fc.assert(
+      fc.property(
+        syntheticCatalogArb,
+        fc.array(fc.subarray(ALL_DIETARY_TAGS), { minLength: 2, maxLength: 10 }),
+        fc.subarray(ALL_DIETARY_TAGS, { minLength: 1, maxLength: 4 }),
+        fc.integer({ min: 1, max: 10000 }),
+        fc.integer({ min: 0, max: 6 }),
+        (catalog, recipeTagSets, dietaryPreferences, seed, lockedDayIndex) => {
+          const baseItem = catalog[0]!;
+          const catalogMap = new Map<string, IngredientCatalogItem>([[baseItem.id, baseItem]]);
+          const priceMap = buildPriceMapForCatalog([baseItem], [2], [500]);
+
+          const recipes = recipeTagSets.map((tags, idx) =>
+            makeRecipe(
+              `syn-diet-${idx}`,
+              4,
+              [
+                {
+                  id: `ri-${idx}`,
+                  ingredientId: baseItem.id,
+                  name: baseItem.name,
+                  quantity: 100,
+                  unit: baseItem.baseUnit,
+                  orderIndex: 0,
+                },
+              ],
+              [],
+              ['hob'],
+              tags
+            )
+          );
+
+          const settings: HouseholdSettings = {
+            servings: 4,
+            weeklyBudgetEur: 200,
+            selectedStoreId: 'dunnes',
+            blockedAllergens: [],
+            dietaryPreferences,
+            availableAppliances: ['hob'],
+            foodPriorities: [],
+            kidFriendly: false,
+            nutritionTargets: {},
+            onboardingCompleted: true,
+          };
+
+          const expectedAllowedIds = new Set(
+            recipes
+              .filter((r) => dietaryPreferences.every((tag) => r.dietaryTags.includes(tag)))
+              .map((r) => r.id)
+          );
+
+          const eligible = filterEligibleRecipes(recipes, settings, catalogMap, priceMap);
+          expect(new Set(eligible.map((e) => e.recipe.id))).toEqual(expectedAllowedIds);
+
+          const result = generateWeeklyPlan(recipes, settings, catalogMap, priceMap, [], seed);
+          if (expectedAllowedIds.size === 0) {
+            expect(result.ok).toBe(false);
+            if (!result.ok) {
+              expect(result.eligibleCount).toBe(0);
+            }
+          } else {
+            expect(result.ok).toBe(true);
+            if (result.ok) {
+              const recipesById = new Map(recipes.map((r) => [r.id, r]));
+              for (const day of result.days) {
+                expect(expectedAllowedIds.has(day.recipeId)).toBe(true);
+                const chosen = recipesById.get(day.recipeId)!;
+                for (const requiredTag of dietaryPreferences) {
+                  expect(chosen.dietaryTags).toContain(requiredTag);
+                }
+              }
+
+              const swaps = findSwapCandidates(
+                result.days,
+                lockedDayIndex,
+                recipes,
+                settings,
+                catalogMap,
+                priceMap
+              );
+              for (const candidate of swaps) {
+                expect(expectedAllowedIds.has(candidate.recipe.id)).toBe(true);
+              }
+            }
+          }
+
+          const disallowedRecipe = recipes.find((r) => !expectedAllowedIds.has(r.id));
+          if (disallowedRecipe) {
+            const lockedResult = generateWeeklyPlan(
+              recipes,
+              settings,
+              catalogMap,
+              priceMap,
+              [{ dayIndex: lockedDayIndex, recipeId: disallowedRecipe.id, servings: 4, locked: true }],
+              seed
+            );
+            expect(lockedResult.ok).toBe(false);
+          }
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('getPricingModeLabel returns exact labels for empty, all-local, all-live, and mixed price-source item lists', () => {
+    expect(getPricingModeLabel([])).toBe('Everyday prices');
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 15 }),
+        fc.array(fc.constantFrom<PriceSource>('local', 'cached'), { minLength: 1, maxLength: 15 }),
+        fc.integer({ min: 1, max: 10 }),
+        fc.integer({ min: 1, max: 10 }),
+        fc.constantFrom<'local' | 'cached'>('local', 'cached'),
+        fc.integer({ min: 0, max: 20 }),
+        fc.array(fc.constantFrom<PriceSource>('local', 'cached', 'live'), {
+          minLength: 1,
+          maxLength: 20,
+        }),
+        (
+          itemCount,
+          nonLiveSources,
+          liveCount,
+          nonLiveCount,
+          nonLiveVariant,
+          rotation,
+          arbitrarySources
+        ) => {
+          const allLocal = Array.from({ length: itemCount }, (_, idx) =>
+            makeShoppingListItem(idx, 'local')
+          );
+          expect(getPricingModeLabel(allLocal)).toBe('Everyday prices');
+
+          const allNonLive = nonLiveSources.map((source, idx) =>
+            makeShoppingListItem(idx, source)
+          );
+          expect(getPricingModeLabel(allNonLive)).toBe('Everyday prices');
+
+          const allLive = Array.from({ length: itemCount }, (_, idx) =>
+            makeShoppingListItem(idx, 'live')
+          );
+          expect(getPricingModeLabel(allLive)).toBe('Live prices');
+
+          const rawMixedSources: PriceSource[] = [
+            ...Array.from({ length: liveCount }, (): PriceSource => 'live'),
+            ...Array.from({ length: nonLiveCount }, (): PriceSource => nonLiveVariant),
+          ];
+          const offset = rotation % rawMixedSources.length;
+          const rotatedMixedSources = [
+            ...rawMixedSources.slice(offset),
+            ...rawMixedSources.slice(0, offset),
+          ];
+          const mixedItems = rotatedMixedSources.map((source, idx) =>
+            makeShoppingListItem(idx, source)
+          );
+          expect(getPricingModeLabel(mixedItems)).toBe('Live & everyday prices');
+
+          const arbitraryItems = arbitrarySources.map((source, idx) =>
+            makeShoppingListItem(idx, source)
+          );
+          const expectedArbitraryLabel = arbitrarySources.every((s) => s === 'live')
+            ? 'Live prices'
+            : arbitrarySources.some((s) => s === 'live')
+              ? 'Live & everyday prices'
+              : 'Everyday prices';
+          expect(getPricingModeLabel(arbitraryItems)).toBe(expectedArbitraryLabel);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+
+  it('aggregateShoppingList feeds exact all-local, all-live, and mixed price sources into getPricingModeLabel', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: SEED_RECIPES.length - 1 }), {
+          minLength: 1,
+          maxLength: 5,
+        }),
+        fc.integer({ min: 1, max: 4 }),
+        fc.array(fc.constantFrom<PriceSource>('local', 'cached', 'live'), {
+          minLength: 1,
+          maxLength: 30,
+        }),
+        (recipeIndices, servings, sourcePattern) => {
+          const days: MealPlanDay[] = recipeIndices.map((recipeIdx, dayIndex) => ({
+            dayIndex,
+            recipeId: SEED_RECIPES[recipeIdx]!.id,
+            servings,
+            locked: false,
+          }));
+          const recipesMap = new Map(SEED_RECIPES.map((r) => [r.id, r]));
+
+          const localSummary = aggregateShoppingList(
+            '2026-12-07',
+            days,
+            recipesMap,
+            'dunnes',
+            seedCatalogMap,
+            seedPriceMap
+          );
+          expect(getPricingModeLabel(localSummary.items)).toBe('Everyday prices');
+
+          const allLivePriceMap = new Map<string, StorePrice>();
+          for (const [key, price] of seedPriceMap.entries()) {
+            allLivePriceMap.set(key, { ...price, source: 'live' });
+          }
+          const liveSummary = aggregateShoppingList(
+            '2026-12-07',
+            days,
+            recipesMap,
+            'dunnes',
+            seedCatalogMap,
+            allLivePriceMap
+          );
+          expect(liveSummary.items.length).toBeGreaterThan(0);
+          expect(getPricingModeLabel(liveSummary.items)).toBe('Live prices');
+
+          const variedPriceMap = new Map<string, StorePrice>();
+          let idx = 0;
+          for (const [key, price] of seedPriceMap.entries()) {
+            const source = sourcePattern[idx % sourcePattern.length]!;
+            variedPriceMap.set(key, { ...price, source });
+            idx += 1;
+          }
+          const variedSummary = aggregateShoppingList(
+            '2026-12-07',
+            days,
+            recipesMap,
+            'dunnes',
+            seedCatalogMap,
+            variedPriceMap
+          );
+          const expectedVaried =
+            variedSummary.items.length === 0
+              ? 'Everyday prices'
+              : variedSummary.items.every((item) => item.priceSource === 'live')
+                ? 'Live prices'
+                : variedSummary.items.some((item) => item.priceSource === 'live')
+                  ? 'Live & everyday prices'
+                  : 'Everyday prices';
+          expect(getPricingModeLabel(variedSummary.items)).toBe(expectedVaried);
+
+          if (localSummary.items.length >= 2) {
+            const mixedPriceMap = new Map<string, StorePrice>(seedPriceMap);
+            const firstId = localSummary.items[0]!.ingredientId;
+            const firstKey = priceKey('dunnes', firstId);
+            const existing = mixedPriceMap.get(firstKey);
+            if (existing) {
+              mixedPriceMap.set(firstKey, { ...existing, source: 'live' });
+              const mixedSummary = aggregateShoppingList(
+                '2026-12-07',
+                days,
+                recipesMap,
+                'dunnes',
+                seedCatalogMap,
+                mixedPriceMap
+              );
+              expect(getPricingModeLabel(mixedSummary.items)).toBe('Live & everyday prices');
+            }
+          }
+        }
+      ),
+      { numRuns: 80 }
     );
   });
 });
