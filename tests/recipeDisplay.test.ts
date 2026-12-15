@@ -4,6 +4,7 @@ import {
   extractCuisines,
   filterRecipes,
   formatChefAttribution,
+  getCfeDesktopMaxWidthClass,
   getIngredientEmoji,
   queryRecipes,
   safeExternalUrl,
@@ -399,5 +400,15 @@ describe('recipe discovery filtering & sorting', () => {
     expect(formatChefAttribution('Inspired by Bon Appétit')).toBe('Inspired by Bon Appétit');
     expect(formatChefAttribution('  ')).toBeNull();
     expect(formatChefAttribution(undefined)).toBeNull();
+  });
+
+  it('scales desktop Engineers Table container width classes by stage count', () => {
+    expect(getCfeDesktopMaxWidthClass(0)).toBe('lg:max-w-3xl');
+    expect(getCfeDesktopMaxWidthClass(1)).toBe('lg:max-w-3xl');
+    expect(getCfeDesktopMaxWidthClass(2)).toBe('lg:max-w-3xl');
+    expect(getCfeDesktopMaxWidthClass(3)).toBe('lg:max-w-5xl');
+    expect(getCfeDesktopMaxWidthClass(4)).toBe('lg:max-w-6xl');
+    expect(getCfeDesktopMaxWidthClass(5)).toBe('lg:max-w-7xl');
+    expect(getCfeDesktopMaxWidthClass(8)).toBe('lg:max-w-7xl');
   });
 });

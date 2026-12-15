@@ -572,9 +572,21 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-6">
-        {error && <NoticeBanner tone="error" message={error} onDismiss={() => setError(null)} />}
-        {notice && <NoticeBanner tone="success" message={notice} onDismiss={() => setNotice(null)} />}
+      <main
+        className={`mx-auto space-y-5 px-4 py-5 sm:px-6 ${
+          selectedRecipe ? 'max-w-5xl lg:max-w-7xl' : 'max-w-5xl'
+        }`}
+      >
+        {error && (
+          <div className={selectedRecipe ? 'mx-auto max-w-3xl' : undefined}>
+            <NoticeBanner tone="error" message={error} onDismiss={() => setError(null)} />
+          </div>
+        )}
+        {notice && (
+          <div className={selectedRecipe ? 'mx-auto max-w-3xl' : undefined}>
+            <NoticeBanner tone="success" message={notice} onDismiss={() => setNotice(null)} />
+          </div>
+        )}
 
         {selectedRecipe ? (
           <RecipeDetail

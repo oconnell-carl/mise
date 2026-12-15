@@ -120,4 +120,39 @@ test.describe('Mobile Shop flow (390px viewport)', () => {
     expect(navBox).not.toBeNull();
     expect(dockBox!.y + dockBox!.height).toBeLessThanOrEqual(navBox!.y - 4);
   });
+
+  test('keeps mobile Engineers Table scroll contained inside the card with zero page overflow', async ({
+    page,
+    appServer,
+  }) => {
+    await page.goto(appServer.baseUrl);
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    await page
+      .getByRole('navigation', { name: 'Mobile navigation' })
+      .getByRole('button', { name: /Recipes/i })
+      .click();
+
+    await page.getByPlaceholder(/search/i).fill('Creamy Tuscan Chicken Pasta');
+    await page.getByRole('button', { name: /Creamy Tuscan Chicken Pasta/i }).first().click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Creamy Tuscan Chicken Pasta' })
+    ).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Engineers Table' }).click();
+    await expect(page.locator('table')).toBeVisible();
+
+    const metrics = await page.locator('table').evaluate((tableEl) => {
+      const scrollWrap = tableEl.parentElement;
+      return {
+        scrollWidth: scrollWrap?.scrollWidth ?? 0,
+        clientWidth: scrollWrap?.clientWidth ?? 0,
+        pageScrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+      };
+    });
+
+    expect(metrics.pageScrollWidth).toBeLessThanOrEqual(metrics.viewportWidth);
+    expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
+  });
 });
