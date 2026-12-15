@@ -302,3 +302,10 @@ export function getRecipeFallbackEmoji(recipe: Recipe): string {
   }
   return '🍽️';
 }
+
+export function getCfeDesktopMaxWidthClass(stageCount: number): string {
+  if (stageCount >= 5) return 'lg:max-w-7xl';
+  if (stageCount >= 4) return 'lg:max-w-6xl';
+  if (stageCount >= 3) return 'lg:max-w-5xl';
+  return 'lg:max-w-3xl';
+}

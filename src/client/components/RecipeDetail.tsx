@@ -30,6 +30,7 @@ import type { CreateIngredientPayload } from '../api.js';
 import {
   computeMacroSegments,
   formatChefAttribution,
+  getCfeDesktopMaxWidthClass,
   safeExternalUrl,
 } from '../recipeDisplay.js';
 import { useKitchenTimers } from '../hooks/useKitchenTimers.js';
@@ -153,9 +154,26 @@ export function RecipeDetail({
     [recipe.steps]
   );
 
+  const cfeStageCount = useMemo(
+    () => new Set(recipe.steps.map((step) => step.stageIndex)).size,
+    [recipe.steps]
+  );
+
+  const isCfeTab = activeTab === 'cfe';
+  const hasActiveTimers = kitchenTimers.activeTimers.length > 0;
+  const cfeDesktopMaxWidthClass = getCfeDesktopMaxWidthClass(cfeStageCount);
+
   return (
-    <div className="-mx-4 -mt-5 min-h-[calc(100vh-3.5rem)] bg-linen text-ink sm:mx-auto sm:mt-0 sm:max-w-3xl sm:overflow-hidden sm:rounded-2xl sm:border sm:border-rule sm:shadow-[var(--shadow-raised)]">
-      <div className="relative h-60 w-full overflow-hidden sm:h-76">
+    <div
+      className={`-mx-4 -mt-5 min-h-[calc(100vh-3.5rem)] bg-linen text-ink sm:mx-auto sm:mt-0 sm:max-w-3xl sm:overflow-hidden sm:rounded-2xl sm:border sm:border-rule sm:shadow-[var(--shadow-raised)] lg:min-h-0 lg:max-w-none lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent lg:shadow-none ${
+        isCfeTab ? 'lg:space-y-5' : ''
+      } ${isCfeTab && hasActiveTimers ? 'lg:pb-24' : ''}`}
+    >
+      <div
+        data-recipe-detail-card="true"
+        className="lg:mx-auto lg:max-w-3xl lg:overflow-hidden lg:rounded-2xl lg:border lg:border-rule lg:bg-linen lg:shadow-[var(--shadow-raised)]"
+      >
+        <div className="relative h-60 w-full overflow-hidden sm:h-76">
         {heroImageUrl ? (
           <img
             src={heroImageUrl}
@@ -210,7 +228,11 @@ export function RecipeDetail({
 
       <div
         className={`relative -mt-6 space-y-5 rounded-t-2xl bg-linen px-5 pt-6 ${
-          kitchenTimers.activeTimers.length > 0 ? 'pb-48 sm:pb-28' : 'pb-10'
+          isCfeTab
+            ? 'pb-5 lg:pb-6'
+            : hasActiveTimers
+              ? 'pb-48 sm:pb-28'
+              : 'pb-10'
         }`}
       >
         <div className="flex flex-wrap items-center gap-1.5">
@@ -600,8 +622,16 @@ export function RecipeDetail({
             </ol>
           </div>
         )}
+      </div>
+      </div>
 
-        {activeTab === 'cfe' && (
+      {isCfeTab && (
+        <div
+          data-cfe-layout-container="true"
+          className={`px-5 lg:mx-auto lg:w-full lg:px-0 ${cfeDesktopMaxWidthClass} ${
+            hasActiveTimers ? 'pb-48 sm:pb-28 lg:pb-0' : 'pb-10 lg:pb-0'
+          }`}
+        >
           <CfeTableView
             recipe={recipe}
             servings={servings}
@@ -612,8 +642,8 @@ export function RecipeDetail({
             onRestartTimer={kitchenTimers.restartById}
             onDismissTimer={kitchenTimers.dismissById}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       <KitchenTimerDock
         activeTimers={kitchenTimers.activeTimers}

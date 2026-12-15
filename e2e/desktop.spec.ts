@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { expect, test } from './fixtures.js';
 
 const WEEKDAYS = [
@@ -326,5 +327,151 @@ test.describe('Desktop core flows', () => {
     const containingCell = firstTimestampLink.locator('xpath=ancestor::td');
     const stepButton = containingCell.locator('button[aria-pressed]');
     await expect(stepButton).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('fits 3-4 stage Engineers Tables without horizontal overflow at 1440px, preserves non-table reading width and exports, and falls back cleanly on very wide tables', async ({
+    page,
+    appServer,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(appServer.baseUrl);
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    await page
+      .getByRole('navigation', { name: 'Primary navigation' })
+      .getByRole('button', { name: 'Recipes' })
+      .click();
+
+    const searchInput = page.getByPlaceholder(/search/i);
+
+    const openRecipeFromLibrary = async (title: string) => {
+      await searchInput.fill(title);
+      await page.getByRole('button', { name: new RegExp(title, 'i') }).first().click();
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    };
+
+    const measureTableOverflow = () =>
+      page.locator('table').evaluate((tableEl) => {
+        const scrollWrap = tableEl.parentElement;
+        return {
+          scrollWidth: scrollWrap?.scrollWidth ?? 0,
+          clientWidth: scrollWrap?.clientWidth ?? 0,
+          pageScrollWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+        };
+      });
+
+    await openRecipeFromLibrary('Coconut Red Lentil & Spinach Dahl');
+    const headerCard = page.locator('[data-recipe-detail-card="true"]');
+    const beforeTabBox = await headerCard.boundingBox();
+    expect(beforeTabBox).not.toBeNull();
+    expect(beforeTabBox!.width).toBeLessThanOrEqual(770);
+
+    await page.getByRole('tab', { name: 'Engineers Table' }).click();
+    await expect(page.locator('table')).toBeVisible();
+
+    const afterTabBox = await headerCard.boundingBox();
+    expect(afterTabBox).not.toBeNull();
+    expect(Math.abs(afterTabBox!.x - beforeTabBox!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(afterTabBox!.width - beforeTabBox!.width)).toBeLessThanOrEqual(1);
+
+    const cfeContainerBox = await page
+      .locator('[data-cfe-layout-container="true"]')
+      .boundingBox();
+    expect(cfeContainerBox).not.toBeNull();
+    expect(cfeContainerBox!.width).toBeGreaterThan(768);
+
+    const threeStageMetrics = await measureTableOverflow();
+    expect(threeStageMetrics.scrollWidth).toBeLessThanOrEqual(threeStageMetrics.clientWidth);
+    expect(threeStageMetrics.pageScrollWidth).toBeLessThanOrEqual(threeStageMetrics.viewportWidth);
+
+    await page.getByRole('button', { name: 'Back' }).click();
+    await openRecipeFromLibrary('Creamy Tuscan Chicken Pasta');
+    await page.getByRole('tab', { name: 'Engineers Table' }).click();
+    await expect(page.locator('table')).toBeVisible();
+
+    const fourStageMetrics = await measureTableOverflow();
+    expect(fourStageMetrics.scrollWidth).toBeLessThanOrEqual(fourStageMetrics.clientWidth);
+    expect(fourStageMetrics.pageScrollWidth).toBeLessThanOrEqual(fourStageMetrics.viewportWidth);
+
+    await page.getByRole('switch', { name: /Show conversions/i }).click();
+    const fourStageWithConversions = await measureTableOverflow();
+    expect(fourStageWithConversions.scrollWidth).toBeLessThanOrEqual(
+      fourStageWithConversions.clientWidth
+    );
+
+    const inkSaverButton = page.getByRole('button', { name: /Ink saver/i });
+    await inkSaverButton.click();
+    await expect(inkSaverButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('article[data-ink-saver="true"]')).toBeVisible();
+
+    await page.getByRole('button', { name: /^Export$/i }).click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: /Download PNG card/i }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/\.png$/);
+    const pngPath = await download.path();
+    expect(pngPath).not.toBeNull();
+    const pngBytes = fs.readFileSync(pngPath!);
+    expect(pngBytes.length).toBeGreaterThan(1000);
+    expect(pngBytes.subarray(0, 4).toString('hex')).toBe('89504e47');
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    const tabletMetrics = await measureTableOverflow();
+    expect(tabletMetrics.pageScrollWidth).toBeLessThanOrEqual(tabletMetrics.viewportWidth);
+    expect(tabletMetrics.scrollWidth).toBeGreaterThan(tabletMetrics.clientWidth);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const createRes = await page.request.post(`${appServer.baseUrl}/api/recipes`, {
+      data: {
+        title: 'Eight Stage Banquet Pasta',
+        description: 'Multi-stage banquet recipe to exercise horizontal scroll fallback.',
+        servings: 4,
+        prepMin: 20,
+        cookMin: 40,
+        cuisine: 'Italian',
+        dietaryTags: [],
+        appliances: ['hob'],
+        ingredients: [
+          {
+            id: 'ing-1',
+            ingredientId: 'spaghetti',
+            name: 'Spaghetti',
+            quantity: 400,
+            unit: 'g',
+            orderIndex: 0,
+          },
+          {
+            id: 'ing-2',
+            ingredientId: 'garlic',
+            name: 'Garlic',
+            quantity: 4,
+            unit: 'clove',
+            orderIndex: 1,
+          },
+        ],
+        steps: Array.from({ length: 8 }, (_, idx) => ({
+          id: `stage-${idx + 1}`,
+          stageIndex: idx,
+          stageLabel: `Stage ${idx + 1}`,
+          instruction: `Complete stage ${idx + 1} carefully.`,
+          ingredientIds: idx === 0 ? ['ing-1'] : ['ing-1', 'ing-2'],
+        })),
+      },
+    });
+    expect(createRes.status()).toBe(201);
+
+    await page.reload();
+    await page
+      .getByRole('navigation', { name: 'Primary navigation' })
+      .getByRole('button', { name: 'Recipes' })
+      .click();
+    await openRecipeFromLibrary('Eight Stage Banquet Pasta');
+    await page.getByRole('tab', { name: 'Engineers Table' }).click();
+    await expect(page.locator('table')).toBeVisible();
+
+    const eightStageMetrics = await measureTableOverflow();
+    expect(eightStageMetrics.scrollWidth).toBeGreaterThan(eightStageMetrics.clientWidth);
+    expect(eightStageMetrics.pageScrollWidth).toBeLessThanOrEqual(eightStageMetrics.viewportWidth);
   });
 });
