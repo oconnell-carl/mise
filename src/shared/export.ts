@@ -15,6 +15,7 @@ import {
 } from './groceryList.js';
 import { formatEur } from './units.js';
 import { sanitizePublicHttpUrl } from './urlSafety.js';
+import { buildYouTubeTimestampUrl, formatTimestamp } from './youtube.js';
 
 export function slugifyFilename(input: string): string {
   return (
@@ -250,7 +251,12 @@ export function formatCfeTableMarkdown(
     lines.push('');
     lines.push('## Prep');
     for (const s of prepSteps) {
-      lines.push(`- ${s.instruction}`);
+      const tsUrl = buildYouTubeTimestampUrl(recipe.sourceUrl, s.videoTimestampSec);
+      const tsSuffix =
+        tsUrl && s.videoTimestampSec !== undefined
+          ? ` ([${formatTimestamp(s.videoTimestampSec)}](${tsUrl}))`
+          : '';
+      lines.push(`- ${s.instruction}${tsSuffix}`);
     }
   }
 
@@ -275,8 +281,13 @@ export function formatCfeTableMarkdown(
       if (cell) {
         if (cell.kind === 'step') {
           const dur = cell.durationMin ? ` (${cell.durationMin}m)` : '';
+          const tsUrl = buildYouTubeTimestampUrl(recipe.sourceUrl, cell.videoTimestampSec);
+          const tsSuffix =
+            tsUrl && cell.videoTimestampSec !== undefined
+              ? ` ([${formatTimestamp(cell.videoTimestampSec)}](${tsUrl}))`
+              : '';
           const titlePrefix = cell.stageLabel ? `**${cell.stageLabel}:** ` : '';
-          const text = `${titlePrefix}${cell.instruction ?? ''}${dur}`;
+          const text = `${titlePrefix}${cell.instruction ?? ''}${dur}${tsSuffix}`;
           cols.push(escapeMdCell(text));
           if (cell.rowSpan > 1) {
             activeSpanByCol.set(c, { remaining: cell.rowSpan - 1, label: '↑' });
@@ -331,10 +342,14 @@ export function formatCfeTableHtml(
   const safeHref = sanitizePublicHttpUrl(options?.safeSourceUrl, { allowLocalAsset: false });
 
   const prepRowsHtml = layout.prepSteps
-    .map(
-      (s) =>
-        `<tr><td class="cell prep-cell" colspan="${layout.totalColumns}"><span class="prep-tag">prep</span><span>${escapeHtml(s.instruction)}</span></td></tr>`
-    )
+    .map((s) => {
+      const tsUrl = buildYouTubeTimestampUrl(recipe.sourceUrl, s.videoTimestampSec);
+      const tsHtml =
+        tsUrl && s.videoTimestampSec !== undefined
+          ? ` <a class="ts-pill" href="${escapeHtml(tsUrl)}" target="_blank" rel="noopener noreferrer">&#9654; ${escapeHtml(formatTimestamp(s.videoTimestampSec))}</a>`
+          : '';
+      return `<tr><td class="cell prep-cell" colspan="${layout.totalColumns}"><span class="prep-tag">prep</span><span>${escapeHtml(s.instruction)}</span>${tsHtml}</td></tr>`;
+    })
     .join('\n');
 
   const bodyRowsHtml = layout.rows
@@ -361,7 +376,12 @@ export function formatCfeTableHtml(
             const durHtml = cell.durationMin
               ? `<div class="dur">${cell.durationMin} min</div>`
               : '';
-            return `<td class="cell step-cell${finalClass}" rowspan="${cell.rowSpan}" colspan="${cell.colSpan}">${mergeBadgeHtml}<div class="step-title">${escapeHtml(titleText)}</div><div class="step-text">${escapeHtml(cell.instruction ?? '')}</div>${durHtml}</td>`;
+            const tsUrl = buildYouTubeTimestampUrl(recipe.sourceUrl, cell.videoTimestampSec);
+            const tsHtml =
+              tsUrl && cell.videoTimestampSec !== undefined
+                ? `<a class="ts-pill" href="${escapeHtml(tsUrl)}" target="_blank" rel="noopener noreferrer">&#9654; ${escapeHtml(formatTimestamp(cell.videoTimestampSec))}</a>`
+                : '';
+            return `<td class="cell step-cell${finalClass}" rowspan="${cell.rowSpan}" colspan="${cell.colSpan}">${mergeBadgeHtml}<div class="step-title">${escapeHtml(titleText)}</div><div class="step-text">${escapeHtml(cell.instruction ?? '')}</div>${durHtml}${tsHtml}</td>`;
           }
           return `<td class="cell blank-cell" rowspan="${cell.rowSpan}" colspan="${cell.colSpan}"></td>`;
         })
@@ -429,6 +449,7 @@ export function formatCfeTableHtml(
     .step-title { font-weight: 700; font-size: 13.5px; color: var(--ink); margin-bottom: 5px; }
     .step-text { font-size: 12.5px; line-height: 1.45; color: var(--ink); }
     .dur { display: inline-block; margin-top: 8px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--rule); background: var(--pill-bg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; color: var(--muted); }
+    .ts-pill { display: inline-block; margin-top: 8px; margin-left: 6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--rule); background: var(--pill-bg); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; color: var(--qty); text-decoration: none; }
     .blank-cell { background: var(--blank); }
     .notes { margin-top: 14px; border: 1px solid var(--rule); border-radius: 10px; padding: 12px 16px; font-size: 12.5px; }
     .notes h2 { margin: 0 0 6px; font-size: 12.5px; }

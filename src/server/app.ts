@@ -23,6 +23,7 @@ import {
   type NutritionProfile,
   type NutritionTargets,
   type Recipe,
+  type RecipeStep,
   type StoreId,
   type StorePrice,
 } from '../shared/types.js';
@@ -37,6 +38,7 @@ import {
 } from '../shared/ingredientResolution.js';
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
 import { round2 } from '../shared/units.js';
+import { sanitizeVideoTimestampSec } from '../shared/youtube.js';
 import { MiseDb } from './db.js';
 import {
   importRecipeFromUrl,
@@ -280,16 +282,54 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     res.json({ recipes, metricsByRecipeId });
   });
 
+  const sanitizeSteps = (raw: unknown): RecipeStep[] => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+      .map((s, idx) => {
+        const videoTimestampSec = sanitizeVideoTimestampSec(s.videoTimestampSec);
+        const durationMin =
+          typeof s.durationMin === 'number' && Number.isFinite(s.durationMin) && s.durationMin > 0
+            ? Math.round(s.durationMin)
+            : undefined;
+        const stageIndex =
+          typeof s.stageIndex === 'number' && Number.isFinite(s.stageIndex) && s.stageIndex >= 0
+            ? Math.floor(s.stageIndex)
+            : idx;
+        return {
+          id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : `step-${idx + 1}`,
+          stageIndex,
+          stageLabel:
+            typeof s.stageLabel === 'string' && s.stageLabel.trim()
+              ? s.stageLabel.trim()
+              : `Step ${idx + 1}`,
+          instruction: typeof s.instruction === 'string' ? s.instruction.trim() : '',
+          ingredientIds: Array.isArray(s.ingredientIds)
+            ? s.ingredientIds.filter((id): id is string => typeof id === 'string')
+            : [],
+          ...(durationMin !== undefined ? { durationMin } : {}),
+          ...(videoTimestampSec !== undefined ? { videoTimestampSec } : {}),
+        };
+      });
+  };
+
   app.post('/api/recipes', async (req, res) => {
     const body = req.body as Partial<Recipe>;
     if (!body.title || !body.title.trim()) {
       res.status(400).json({ error: 'Recipe title is required.' });
       return;
     }
+    const requestedId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : undefined;
+    if (requestedId && db.getRecipe(requestedId)) {
+      res.status(409).json({
+        error: 'A recipe with this ID already exists. Update it explicitly instead of overwriting.',
+      });
+      return;
+    }
     const imageUrl = await sanitizeImageUrl(body.imageUrl, true);
     const nowIso = new Date().toISOString();
     const recipe: Recipe = {
-      id: body.id || `recipe-${crypto.randomBytes(4).toString('hex')}`,
+      id: requestedId || `recipe-${crypto.randomBytes(4).toString('hex')}`,
       title: body.title.trim(),
       description: (body.description ?? '').trim(),
       servings: body.servings && body.servings > 0 ? Math.round(body.servings) : 4,
@@ -309,7 +349,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       dietaryTags: Array.isArray(body.dietaryTags) ? body.dietaryTags : [],
       appliances: Array.isArray(body.appliances) && body.appliances.length > 0 ? body.appliances : ['hob'],
       ingredients: Array.isArray(body.ingredients) ? body.ingredients : [],
-      steps: Array.isArray(body.steps) ? body.steps : [],
+      steps: sanitizeSteps(body.steps),
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -354,6 +394,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
             : undefined
           : existing.sourceUrl,
       imageUrl: body.imageUrl !== undefined ? resolvedImageUrl : existing.imageUrl,
+      steps: body.steps !== undefined ? sanitizeSteps(body.steps) : existing.steps,
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),
     };
@@ -387,18 +428,36 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
 
   app.post('/api/recipes/import', async (req, res) => {
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const isDraftOnly = Boolean(req.body?.draft);
     if (!url) {
       res.status(400).json({ error: 'Please provide a recipe URL.' });
       return;
     }
     try {
       const catalog = db.getIngredients();
-      const { recipe, newCatalogItems } = await importRecipeFromUrl(url, catalog, importFetchOptions);
-      for (const item of newCatalogItems) {
+      const result = await importRecipeFromUrl(url, catalog, importFetchOptions);
+      if (isDraftOnly) {
+        res.status(200).json({
+          recipe: result.recipe,
+          newCatalogItems: result.newCatalogItems,
+          newIngredientsAdded: result.newCatalogItems.length,
+          sourceType: result.sourceType,
+          isPartialDraft: result.isPartialDraft,
+          importNotice: result.importNotice,
+        });
+        return;
+      }
+      for (const item of result.newCatalogItems) {
         db.upsertIngredient(item);
       }
-      db.saveRecipe(recipe);
-      res.status(201).json({ recipe, newIngredientsAdded: newCatalogItems.length });
+      db.saveRecipe(result.recipe);
+      res.status(201).json({
+        recipe: result.recipe,
+        newIngredientsAdded: result.newCatalogItems.length,
+        sourceType: result.sourceType,
+        isPartialDraft: result.isPartialDraft,
+        importNotice: result.importNotice,
+      });
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Failed to import recipe from URL.',

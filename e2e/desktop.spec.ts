@@ -208,4 +208,123 @@ test.describe('Desktop core flows', () => {
     await dockRow.getByRole('button', { name: /^Dismiss / }).click();
     await expect(dock).toBeHidden();
   });
+
+  test('imports a YouTube video into an editable draft, saves it, and renders clickable timestamp pills on the Engineers Table', async ({
+    page,
+    appServer,
+  }) => {
+    await page.route('**/api/recipes/import', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          sourceType: 'youtube',
+          isPartialDraft: false,
+          importNotice:
+            'Imported from YouTube with 2 clickable step timestamp links. Review and edit before saving.',
+          newIngredientsAdded: 0,
+          recipe: {
+            id: 'imported-yt-draft',
+            title: 'YouTube Garlic Pasta',
+            description: 'Imported from Test Kitchen on YouTube.',
+            servings: 4,
+            prepMin: 5,
+            cookMin: 15,
+            inspiredBy: 'Test Kitchen',
+            sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            isFavorite: false,
+            dietaryTags: [],
+            appliances: ['hob'],
+            ingredients: [
+              {
+                id: 'ing-1',
+                ingredientId: 'spaghetti',
+                name: 'Spaghetti',
+                quantity: 400,
+                unit: 'g',
+                orderIndex: 0,
+              },
+              {
+                id: 'ing-2',
+                ingredientId: 'garlic',
+                name: 'Garlic',
+                quantity: 4,
+                unit: 'clove',
+                orderIndex: 1,
+              },
+            ],
+            steps: [
+              {
+                id: 'step-1',
+                stageIndex: 0,
+                stageLabel: 'Boil Pasta',
+                instruction: 'Boil spaghetti in salted water.',
+                ingredientIds: ['ing-1'],
+                videoTimestampSec: 45,
+              },
+              {
+                id: 'step-2',
+                stageIndex: 1,
+                stageLabel: 'Garlic Toss',
+                instruction: 'Saute garlic and toss with spaghetti.',
+                ingredientIds: ['ing-1', 'ing-2'],
+                videoTimestampSec: 135,
+              },
+            ],
+            createdAt: '2026-12-15T00:00:00.000Z',
+            updatedAt: '2026-12-15T00:00:00.000Z',
+          },
+        }),
+      });
+    });
+
+    await page.goto(appServer.baseUrl);
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Recipes' }).click();
+    await page.getByRole('button', { name: /Import/i }).first().click();
+
+    const urlInput = page.getByLabel('Recipe link');
+    await urlInput.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    await expect(page.getByText(/YouTube video detected/i)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Build editable draft' }).click();
+    await expect(page.getByRole('heading', { name: 'Review recipe draft' })).toBeVisible();
+    await expect(page.getByText(/2 clickable step timestamp links/i)).toBeVisible();
+
+    const titleInput = page.getByLabel('Title');
+    await titleInput.fill('Weeknight YouTube Garlic Pasta');
+    await page.getByRole('button', { name: 'Save recipe' }).click();
+
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Weeknight YouTube Garlic Pasta' })
+    ).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Engineers Table' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+
+    const firstTimestampLink = page.getByRole('link', {
+      name: 'Watch Boil Pasta at 0:45 on YouTube',
+    });
+    await expect(firstTimestampLink).toBeVisible();
+    await expect(firstTimestampLink).toHaveAttribute(
+      'href',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=45s'
+    );
+    await expect(firstTimestampLink).toHaveAttribute('target', '_blank');
+    await expect(firstTimestampLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const secondTimestampLink = page.getByRole('link', {
+      name: 'Watch Garlic Toss at 2:15 on YouTube',
+    });
+    await expect(secondTimestampLink).toHaveAttribute(
+      'href',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=135s'
+    );
+
+    const containingCell = firstTimestampLink.locator('xpath=ancestor::td');
+    const stepButton = containingCell.locator('button[aria-pressed]');
+    await expect(stepButton).toHaveAttribute('aria-pressed', 'false');
+  });
 });

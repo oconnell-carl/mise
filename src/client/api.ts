@@ -78,6 +78,15 @@ export interface CreateIngredientPayload {
   };
 }
 
+export interface ImportRecipeResponse {
+  recipe: Recipe;
+  newCatalogItems?: IngredientCatalogItem[];
+  newIngredientsAdded: number;
+  sourceType?: 'recipe-page' | 'youtube';
+  isPartialDraft?: boolean;
+  importNotice?: string;
+}
+
 export const api = {
   bootstrap: () => jsonFetch<BootstrapPayload>('/api/bootstrap'),
   updateSettings: (patch: SettingsPatch) =>
@@ -93,10 +102,10 @@ export const api = {
     jsonFetch<Recipe>(`/api/recipes/${encodeURIComponent(id)}/favorite`, { method: 'POST' }),
   deleteRecipe: (id: string) =>
     jsonFetch<{ ok: boolean }>(`/api/recipes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  importRecipeUrl: (url: string) =>
-    jsonFetch<{ recipe: Recipe; newIngredientsAdded: number }>('/api/recipes/import', {
+  importRecipeUrl: (url: string, options?: { draft?: boolean }) =>
+    jsonFetch<ImportRecipeResponse>('/api/recipes/import', {
       method: 'POST',
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({ url, ...(options?.draft ? { draft: true } : {}) }),
     }),
   generatePlan: (weekStart: string, keepLocked = true) =>
     jsonFetch<{

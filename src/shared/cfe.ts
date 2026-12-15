@@ -12,6 +12,7 @@ export interface CfeCell {
   stageLabel?: string;
   instruction?: string;
   durationMin?: number;
+  videoTimestampSec?: number;
   rowSpan: number;
   colSpan: number;
   isMerge: boolean;
@@ -273,6 +274,7 @@ export function buildCfeTable(recipe: Recipe, targetServings?: number): CfeTable
         stageLabel: step.stageLabel,
         instruction: step.instruction,
         durationMin: step.durationMin,
+        videoTimestampSec: step.videoTimestampSec,
         rowSpan: span,
         colSpan: 1,
         isMerge,

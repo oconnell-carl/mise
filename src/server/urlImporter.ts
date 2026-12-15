@@ -19,6 +19,15 @@ import {
   sanitizePublicHttpUrl,
   unwrapHostname,
 } from '../shared/urlSafety.js';
+import { parseYouTubeVideoId } from '../shared/youtube.js';
+import {
+  buildYouTubeRecipeDraft,
+  extractYouTubePageData,
+  isAllowedYouTubeCaptionUrl,
+  parseYouTubeCaptions,
+  selectPreferredCaptionTrack,
+  type YouTubeTranscriptCue,
+} from './youtubeImporter.js';
 
 export { isBlockedIp } from '../shared/urlSafety.js';
 
@@ -54,6 +63,16 @@ export interface ResolveSafeImageUrlOptions {
 }
 
 const MAX_IMAGE_CANDIDATES = 5;
+const MAX_CAPTION_BYTES = 512 * 1024;
+const MAX_CAPTION_REDIRECTS = 2;
+
+export interface ImportRecipeResult {
+  recipe: Recipe;
+  newCatalogItems: IngredientCatalogItem[];
+  sourceType: 'recipe-page' | 'youtube';
+  isPartialDraft: boolean;
+  importNotice?: string;
+}
 
 async function defaultDnsLookup(
   hostname: string
@@ -634,29 +653,12 @@ export async function extractSafeRecipeImageUrl(
   return undefined;
 }
 
-function parseRecipeFromHtmlInternal(
-  html: string,
-  sourceUrl: string,
+export function buildRecipeIngredientsFromLines(
+  rawLines: string[],
   catalog: IngredientCatalogItem[]
-): { recipe: Recipe; newCatalogItems: IngredientCatalogItem[]; rawImage: unknown } {
-  const ld = extractRecipeJsonLd(html);
-  if (!ld) {
-    throw new Error(
-      'No schema.org Recipe metadata found at that URL. You can still add the recipe manually.'
-    );
-  }
-
-  const title = stripHtml(String(ld.name ?? 'Imported Recipe')).trim();
-  const description = stripHtml(String(ld.description ?? '')).trim().slice(0, 300);
-  const servings = parseServings(ld.recipeYield);
-  const prepMin = parseIsoDurationMinutes(String(ld.prepTime ?? '')) || 10;
-  const cookMin = parseIsoDurationMinutes(String(ld.cookTime ?? '')) || 20;
-
-  const rawIngs = Array.isArray(ld.recipeIngredient) ? ld.recipeIngredient.map(String) : [];
-  const rawSteps = flattenInstructions(ld.recipeInstructions);
-
+): { ingredients: RecipeIngredient[]; newCatalogItems: IngredientCatalogItem[] } {
   const newCatalogItems: IngredientCatalogItem[] = [];
-  const ingredients: RecipeIngredient[] = rawIngs
+  const ingredients: RecipeIngredient[] = rawLines
     .map((s) => stripHtml(s).trim())
     .filter(Boolean)
     .map((line, idx) => {
@@ -701,6 +703,31 @@ function parseRecipeFromHtmlInternal(
       };
     });
 
+  return { ingredients, newCatalogItems };
+}
+
+function parseRecipeFromHtmlInternal(
+  html: string,
+  sourceUrl: string,
+  catalog: IngredientCatalogItem[]
+): { recipe: Recipe; newCatalogItems: IngredientCatalogItem[]; rawImage: unknown } {
+  const ld = extractRecipeJsonLd(html);
+  if (!ld) {
+    throw new Error(
+      'No schema.org Recipe metadata found at that URL. You can still add the recipe manually.'
+    );
+  }
+
+  const title = stripHtml(String(ld.name ?? 'Imported Recipe')).trim();
+  const description = stripHtml(String(ld.description ?? '')).trim().slice(0, 300);
+  const servings = parseServings(ld.recipeYield);
+  const prepMin = parseIsoDurationMinutes(String(ld.prepTime ?? '')) || 10;
+  const cookMin = parseIsoDurationMinutes(String(ld.cookTime ?? '')) || 20;
+
+  const rawIngs = Array.isArray(ld.recipeIngredient) ? ld.recipeIngredient.map(String) : [];
+  const rawSteps = flattenInstructions(ld.recipeInstructions);
+  const { ingredients, newCatalogItems } = buildRecipeIngredientsFromLines(rawIngs, catalog);
+
   const steps = deriveCfeStepsFromText(ingredients, rawSteps);
   const nowIso = new Date().toISOString();
 
@@ -730,6 +757,18 @@ export function parseRecipeFromHtml(
   sourceUrl: string,
   catalog: IngredientCatalogItem[]
 ): { recipe: Recipe; newCatalogItems: IngredientCatalogItem[] } {
+  const youtubeVideoId = parseYouTubeVideoId(sourceUrl);
+  if (youtubeVideoId) {
+    const page = extractYouTubePageData(html, youtubeVideoId);
+    const draft = buildYouTubeRecipeDraft(page, [], catalog, buildRecipeIngredientsFromLines);
+    return {
+      recipe: {
+        ...draft.recipe,
+        imageUrl: extractRecipeImageUrl(draft.rawImageCandidates, sourceUrl),
+      },
+      newCatalogItems: draft.newCatalogItems,
+    };
+  }
   const { recipe, newCatalogItems } = parseRecipeFromHtmlInternal(html, sourceUrl, catalog);
   return { recipe, newCatalogItems };
 }
@@ -738,8 +777,51 @@ export async function importRecipeFromUrl(
   rawUrl: string,
   catalog: IngredientCatalogItem[],
   options?: FetchPublicHtmlOptions
-): Promise<{ recipe: Recipe; newCatalogItems: IngredientCatalogItem[] }> {
+): Promise<ImportRecipeResult> {
   const { html, finalUrl } = await fetchPublicHtml(rawUrl, undefined, undefined, options);
+  const youtubeVideoId = parseYouTubeVideoId(finalUrl) ?? parseYouTubeVideoId(rawUrl);
+
+  if (youtubeVideoId) {
+    const page = extractYouTubePageData(html, youtubeVideoId);
+    let transcriptCues: YouTubeTranscriptCue[] = [];
+    const preferredTrack = selectPreferredCaptionTrack(page.captionTracks);
+    if (preferredTrack && isAllowedYouTubeCaptionUrl(preferredTrack.baseUrl, finalUrl)) {
+      try {
+        const captionRes = await fetchPublicHtml(
+          preferredTrack.baseUrl,
+          MAX_CAPTION_REDIRECTS,
+          MAX_CAPTION_BYTES,
+          options
+        );
+        transcriptCues = parseYouTubeCaptions(captionRes.html);
+      } catch {
+        transcriptCues = [];
+      }
+    }
+
+    const draft = buildYouTubeRecipeDraft(
+      page,
+      transcriptCues,
+      catalog,
+      buildRecipeIngredientsFromLines
+    );
+    const imageUrl = await extractSafeRecipeImageUrl(
+      draft.rawImageCandidates,
+      finalUrl,
+      options?.lookupDns
+    );
+    return {
+      recipe: {
+        ...draft.recipe,
+        imageUrl,
+      },
+      newCatalogItems: draft.newCatalogItems,
+      sourceType: 'youtube',
+      isPartialDraft: draft.isPartialDraft,
+      importNotice: draft.importNotice,
+    };
+  }
+
   const { recipe, newCatalogItems, rawImage } = parseRecipeFromHtmlInternal(html, finalUrl, catalog);
   const imageUrl = await extractSafeRecipeImageUrl(rawImage, finalUrl, options?.lookupDns);
   return {
@@ -748,5 +830,7 @@ export async function importRecipeFromUrl(
       imageUrl,
     },
     newCatalogItems,
+    sourceType: 'recipe-page',
+    isPartialDraft: false,
   };
 }

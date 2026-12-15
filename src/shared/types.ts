@@ -181,6 +181,7 @@ export interface RecipeStep {
   instruction: string;
   ingredientIds: string[];
   durationMin?: number;
+  videoTimestampSec?: number;
 }
 
 export interface Recipe {
