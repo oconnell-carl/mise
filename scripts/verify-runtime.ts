@@ -5,10 +5,11 @@ import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/server/app.js';
 import { MiseDb } from '../src/server/db.js';
 import { buildCfeTable } from '../src/shared/cfe.js';
-import type { Recipe, ShoppingListSummary } from '../src/shared/types.js';
+import type { MealPlan, Recipe, ShoppingListSummary } from '../src/shared/types.js';
 
 async function reserveEphemeralPort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -108,6 +109,66 @@ async function runCheck(
   }
 }
 
+export async function verifyMealSwap(baseUrl: string, weekStart: string): Promise<string> {
+  assert.ok(weekStart, 'Missing weekStart for meal-swap check');
+
+  const candidatesRes = await fetch(`${baseUrl}/api/plans/${weekStart}/swap-candidates/0`);
+  assert.equal(candidatesRes.status, 200);
+  const candidatesPayload = (await candidatesRes.json()) as {
+    candidates?: Array<{ recipe?: { id?: string } }>;
+  };
+  const candidates = Array.isArray(candidatesPayload.candidates)
+    ? candidatesPayload.candidates
+    : [];
+  assert.ok(
+    candidates.length > 0,
+    `No eligible swap candidates returned for week ${weekStart} day 0`
+  );
+  const candidateId = candidates[0]?.recipe?.id ?? '';
+  assert.ok(
+    candidateId,
+    `First eligible swap candidate for week ${weekStart} day 0 is missing recipe.id`
+  );
+
+  const res = await fetch(`${baseUrl}/api/plans/${weekStart}/swap`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dayIndex: 0, recipeId: candidateId }),
+  });
+  assert.equal(res.status, 200);
+  const swapped = (await res.json()) as {
+    plan: MealPlan;
+    shoppingList: ShoppingListSummary;
+  };
+  const swappedDay0 = swapped.plan.days.find((d) => d.dayIndex === 0);
+  assert.equal(
+    swappedDay0?.recipeId,
+    candidateId,
+    `Swap response day 0 recipeId mismatch (expected ${candidateId}, got ${swappedDay0?.recipeId ?? 'missing'})`
+  );
+
+  const bootstrapRes = await fetch(`${baseUrl}/api/bootstrap`);
+  assert.equal(bootstrapRes.status, 200);
+  const bootstrapData = (await bootstrapRes.json()) as { plans: MealPlan[] };
+  const persistedPlan = bootstrapData.plans.find((p) => p.weekStart === weekStart);
+  const persistedDay0 = persistedPlan?.days.find((d) => d.dayIndex === 0);
+  assert.equal(
+    persistedDay0?.recipeId,
+    candidateId,
+    `Persisted plan day 0 recipeId mismatch (expected ${candidateId}, got ${persistedDay0?.recipeId ?? 'missing'})`
+  );
+
+  const freshRes = await fetch(`${baseUrl}/api/shopping-list/${weekStart}`);
+  assert.equal(freshRes.status, 200);
+  const fresh = (await freshRes.json()) as ShoppingListSummary;
+  assert.ok(fresh.totalCount > 0, 'Expected non-empty shopping list after meal swap');
+  assert.deepEqual(
+    swapped.shoppingList.items.map((i) => i.key),
+    fresh.items.map((i) => i.key)
+  );
+  return `day 0 swapped to ${candidateId}, ${fresh.totalCount} items in sync`;
+}
+
 async function main(): Promise<void> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-runtime-verify-'));
   const dbPath = path.join(tmpDir, 'mise.db');
@@ -123,7 +184,6 @@ async function main(): Promise<void> {
   try {
     let currentWeek = '';
     let firstRecipe: Recipe | null = null;
-    let alternateRecipeId = '';
 
     await runCheck(results, 'Scrubbed-env zero-key child boot', async () =>
       verifyScrubbedEnvBoot(tmpDir)
@@ -142,7 +202,6 @@ async function main(): Promise<void> {
       assert.match(data.currentWeek, /^\d{4}-\d{2}-\d{2}$/);
       currentWeek = data.currentWeek;
       firstRecipe = data.recipes[0] ?? null;
-      alternateRecipeId = data.recipes[1]?.id ?? '';
       return `${data.recipes.length} recipes, ${data.stores.length} stores, week ${currentWeek}`;
     });
 
@@ -184,24 +243,9 @@ async function main(): Promise<void> {
       return `7 days, €${data.totalCostEur.toFixed(2)}/€85.00, ${data.shoppingList.totalCount} grocery items`;
     });
 
-    await runCheck(results, 'Meal swap refreshes shopping list atomically', async () => {
-      assert.ok(alternateRecipeId, 'Missing alternate recipe');
-      const res = await fetch(`${baseUrl}/api/plans/${currentWeek}/swap`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dayIndex: 0, recipeId: alternateRecipeId }),
-      });
-      assert.equal(res.status, 200);
-      const swapped = (await res.json()) as { shoppingList: ShoppingListSummary };
-      const freshRes = await fetch(`${baseUrl}/api/shopping-list/${currentWeek}`);
-      assert.equal(freshRes.status, 200);
-      const fresh = (await freshRes.json()) as ShoppingListSummary;
-      assert.deepEqual(
-        swapped.shoppingList.items.map((i) => i.key),
-        fresh.items.map((i) => i.key)
-      );
-      return `day 0 swapped, ${fresh.totalCount} items in sync`;
-    });
+    await runCheck(results, 'Meal swap refreshes shopping list atomically', async () =>
+      verifyMealSwap(baseUrl, currentWeek)
+    );
 
     await runCheck(results, 'Cooking for Engineers table preserves recipe fidelity', async () => {
       assert.ok(firstRecipe, 'Missing recipe');
@@ -249,4 +293,12 @@ async function main(): Promise<void> {
   console.log(`\nRuntime verification passed (${results.length}/${results.length} checks).`);
 }
 
-void main();
+function isDirectEntrypoint(): boolean {
+  const entry = process.argv[1];
+  if (!entry || !fs.existsSync(entry)) return false;
+  return fs.realpathSync(entry) === fs.realpathSync(fileURLToPath(import.meta.url));
+}
+
+if (isDirectEntrypoint()) {
+  void main();
+}
