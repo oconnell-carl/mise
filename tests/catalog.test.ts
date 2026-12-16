@@ -6,15 +6,46 @@ import { describe, expect, it } from 'vitest';
 import { calculateRecipeMetrics, priceKey } from '../src/shared/calculations.js';
 import { buildCfeTable } from '../src/shared/cfe.js';
 import { IRISH_STORES, type Recipe } from '../src/shared/types.js';
-import { MiseDb } from '../src/server/db.js';
+import { CURRENT_SCHEMA_VERSION, MiseDb } from '../src/server/db.js';
 import {
+  buildSeedRecipeImageUrl,
   buildSeedRecipes,
   buildSeedStorePrices,
+  buildV5SeedRecipes,
   SEED_INGREDIENTS,
   SEED_RECIPE_IMAGES,
 } from '../src/server/seedData.js';
 
 const ASSETS_DIR = path.resolve(import.meta.dirname, '../src/server/assets/recipes');
+
+function readJpegDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  let offset = 2;
+  while (offset + 9 < buf.length) {
+    if (buf[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    const marker = buf[offset + 1]!;
+    offset += 2;
+    if (marker === 0xd9 || marker === 0xda) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    const segmentLength = buf.readUInt16BE(offset);
+    if (segmentLength < 2 || offset + segmentLength > buf.length) break;
+    if (
+      marker === 0xc0 ||
+      marker === 0xc1 ||
+      marker === 0xc2 ||
+      marker === 0xc3
+    ) {
+      const height = buf.readUInt16BE(offset + 3);
+      const width = buf.readUInt16BE(offset + 5);
+      return { width, height };
+    }
+    offset += segmentLength;
+  }
+  return null;
+}
 
 describe('expanded recipe catalog', () => {
   const nowIso = '2026-12-07T00:00:00.000Z';
@@ -23,8 +54,8 @@ describe('expanded recipe catalog', () => {
   const catalogMap = new Map(SEED_INGREDIENTS.map((i) => [i.id, i]));
   const priceMap = new Map(prices.map((p) => [priceKey(p.storeId, p.ingredientId), p]));
 
-  it('contains at least 60 unique seeded recipes spanning Babish, Joshua Weissman, Bon Appétit, and Mise Classics', () => {
-    expect(recipes.length).toBeGreaterThanOrEqual(60);
+  it('contains at least 160 unique seeded recipes spanning top TV/social chefs, recipe sites, and Mise Classics', () => {
+    expect(recipes.length).toBeGreaterThanOrEqual(160);
 
     const uniqueIds = new Set(recipes.map((r) => r.id));
     expect(uniqueIds.size).toBe(recipes.length);
@@ -36,10 +67,27 @@ describe('expanded recipe catalog', () => {
       bySource.set(r.inspiredBy!, (bySource.get(r.inspiredBy!) ?? 0) + 1);
     }
 
-    expect(bySource.get('Binging with Babish') ?? 0).toBeGreaterThanOrEqual(9);
-    expect(bySource.get('Joshua Weissman') ?? 0).toBeGreaterThanOrEqual(9);
-    expect(bySource.get('Bon Appétit') ?? 0).toBeGreaterThanOrEqual(10);
-    expect(bySource.get('Mise Classics') ?? 0).toBeGreaterThanOrEqual(14);
+    const expectedMinimums: ReadonlyArray<readonly [string, number]> = [
+      ['Binging with Babish', 14],
+      ['Joshua Weissman', 14],
+      ['Bon Appétit', 14],
+      ['Mise Classics', 18],
+      ['Gordon Ramsay', 8],
+      ['Jamie Oliver', 8],
+      ['J. Kenji López-Alt', 8],
+      ['Ethan Chlebowski', 7],
+      ['Andy Cooks', 7],
+      ['Mob', 7],
+      ['Yotam Ottolenghi', 7],
+      ['Serious Eats', 8],
+      ['NYT Cooking', 8],
+      ['RecipeTin Eats', 8],
+      ['BBC Good Food', 8],
+      ['Budget Bytes', 8],
+    ];
+    for (const [source, minCount] of expectedMinimums) {
+      expect(bySource.get(source) ?? 0, `source ${source} count`).toBeGreaterThanOrEqual(minCount);
+    }
   });
 
   it('has every ingredient in SEED_INGREDIENTS and zero missing prices across all 5 Irish supermarkets', () => {
@@ -103,20 +151,31 @@ describe('expanded recipe catalog', () => {
     }
   });
 
-  it('bundles a local JPEG photo on disk for every seeded recipe', () => {
+  it('bundles a crisp landscape JPEG hero photo (>= 800px wide) on disk for every seeded recipe', () => {
+    const expectedFiles = new Set<string>();
     for (const recipe of recipes) {
-      expect(recipe.imageUrl, `${recipe.id} missing imageUrl`).toBe(`/api/recipe-images/${recipe.id}.jpg`);
+      expect(recipe.imageUrl, `${recipe.id} missing imageUrl`).toBe(buildSeedRecipeImageUrl(recipe.id));
       expect(SEED_RECIPE_IMAGES[recipe.id]).toBe(recipe.imageUrl);
 
-      const filePath = path.join(ASSETS_DIR, `${recipe.id}.jpg`);
+      const fileName = `${recipe.id}.jpg`;
+      expectedFiles.add(fileName);
+      const filePath = path.join(ASSETS_DIR, fileName);
       expect(fs.existsSync(filePath), `missing bundled image file ${filePath}`).toBe(true);
 
       const buf = fs.readFileSync(filePath);
-      expect(buf.length, `bundled image too small: ${filePath}`).toBeGreaterThan(5000);
+      expect(buf.length, `bundled image too small: ${filePath}`).toBeGreaterThan(15_000);
       expect(buf[0]).toBe(0xff);
       expect(buf[1]).toBe(0xd8);
       expect(buf[2]).toBe(0xff);
+
+      const dims = readJpegDimensions(buf);
+      expect(dims, `failed to parse JPEG dimensions for ${filePath}`).not.toBeNull();
+      expect(dims!.width, `image width < 800px for ${filePath}`).toBeGreaterThanOrEqual(800);
+      expect(dims!.width, `image not landscape for ${filePath}`).toBeGreaterThan(dims!.height);
     }
+
+    const diskFiles = fs.readdirSync(ASSETS_DIR).filter((f) => f.endsWith('.jpg'));
+    expect(diskFiles.length).toBe(expectedFiles.size);
   });
 });
 
@@ -292,7 +351,7 @@ describe('MiseDb idempotent catalog migrations', () => {
 
       const migrated = new MiseDb(dbPath);
       const ver = migrated.db.prepare('PRAGMA user_version').get() as { user_version: number };
-      expect(ver.user_version).toBe(4);
+      expect(ver.user_version).toBe(CURRENT_SCHEMA_VERSION);
 
       const ingredients = migrated.getIngredients();
       expect(ingredients.length).toBe(SEED_INGREDIENTS.length);
@@ -339,9 +398,9 @@ describe('MiseDb idempotent catalog migrations', () => {
     const allSeedRecipes = buildSeedRecipes(v2Timestamp);
     const v2SeedRecipes = allSeedRecipes.filter((r) => !V3_ADDED_RECIPE_IDS.has(r.id));
 
-    expect(allSeedRecipes.length).toBe(60);
+    expect(allSeedRecipes.length).toBeGreaterThanOrEqual(160);
     expect(V3_ADDED_RECIPE_IDS.size).toBe(16);
-    expect(v2SeedRecipes.length).toBe(44);
+    expect(v2SeedRecipes.length).toBe(allSeedRecipes.length - 16);
 
     let raw: DatabaseSync | undefined;
     let migrated: MiseDb | undefined;
@@ -470,7 +529,7 @@ describe('MiseDb idempotent catalog migrations', () => {
       const preVersion = raw.prepare('PRAGMA user_version').get() as { user_version: number };
       const preCount = raw.prepare('SELECT COUNT(*) as c FROM recipes').get() as { c: number };
       expect(preVersion.user_version).toBe(2);
-      expect(preCount.c).toBe(45);
+      expect(preCount.c).toBe(v2SeedRecipes.length + 1);
       for (const v3Id of V3_ADDED_RECIPE_IDS) {
         const row = raw.prepare('SELECT id FROM recipes WHERE id = ?').get(v3Id);
         expect(row, `v2 fixture unexpectedly contained v3 recipe ${v3Id}`).toBeUndefined();
@@ -480,10 +539,10 @@ describe('MiseDb idempotent catalog migrations', () => {
 
       migrated = new MiseDb(dbPath);
       const postVersion = migrated.db.prepare('PRAGMA user_version').get() as { user_version: number };
-      expect(postVersion.user_version).toBe(4);
+      expect(postVersion.user_version).toBe(CURRENT_SCHEMA_VERSION);
 
       const migratedRecipes = migrated.getRecipes();
-      expect(migratedRecipes.length).toBe(61);
+      expect(migratedRecipes.length).toBe(allSeedRecipes.length + 1);
       for (const seedRecipe of allSeedRecipes) {
         const stored = migrated.getRecipe(seedRecipe.id);
         expect(stored, `missing seeded recipe ${seedRecipe.id} after v2 -> v3 migration`).not.toBeNull();
@@ -512,7 +571,7 @@ describe('MiseDb idempotent catalog migrations', () => {
 
       reopened = new MiseDb(dbPath);
       const reopenedVersion = reopened.db.prepare('PRAGMA user_version').get() as { user_version: number };
-      expect(reopenedVersion.user_version).toBe(4);
+      expect(reopenedVersion.user_version).toBe(CURRENT_SCHEMA_VERSION);
 
       const secondOpenSnapshot = reopened.getRecipes().sort((a, b) => a.id.localeCompare(b.id));
       expect(secondOpenSnapshot).toEqual(firstOpenSnapshot);
@@ -528,9 +587,9 @@ describe('MiseDb idempotent catalog migrations', () => {
       const thirdVersion = reopenedAfterDelete.db.prepare('PRAGMA user_version').get() as {
         user_version: number;
       };
-      expect(thirdVersion.user_version).toBe(4);
+      expect(thirdVersion.user_version).toBe(CURRENT_SCHEMA_VERSION);
       expect(reopenedAfterDelete.getRecipe('irish-beef-and-stout-pie')).toBeNull();
-      expect(reopenedAfterDelete.getRecipes().length).toBe(60);
+      expect(reopenedAfterDelete.getRecipes().length).toBe(allSeedRecipes.length);
       reopenedAfterDelete.close();
       reopenedAfterDelete = undefined;
     } finally {
@@ -538,6 +597,103 @@ describe('MiseDb idempotent catalog migrations', () => {
       migrated?.close();
       reopened?.close();
       reopenedAfterDelete?.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('upgrades an existing v4 database to v5 non-destructively, syncing only v5 additions, refreshing legacy image cache keys, and never resurrecting deleted pre-v5 recipes', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-v4-to-v5-'));
+    const dbPath = path.join(tmpDir, 'mise.db');
+    const allSeedRecipes = buildSeedRecipes('2026-12-16T00:00:00.000Z');
+    const newV5Ids = buildV5SeedRecipes('2026-12-16T00:00:00.000Z').map((r) => r.id);
+
+    let initial: MiseDb | undefined;
+    let upgraded: MiseDb | undefined;
+    let reopened: MiseDb | undefined;
+    try {
+      initial = new MiseDb(dbPath);
+      const member = initial.createUser({
+        email: 'chef@example.com',
+        displayName: 'Chef Member',
+        passwordHash: 'scrypt-hash-demo',
+      });
+      const customRecipe: Recipe = {
+        ...allSeedRecipes[0]!,
+        id: 'member-family-curry',
+        title: 'Member Family Curry',
+        imageUrl: 'https://example.com/custom-curry.jpg',
+        isFavorite: false,
+      };
+      initial.saveRecipe(customRecipe, member.id);
+      initial.toggleRecipeFavorite('tuscan-chicken-pasta', member.id);
+
+      const editedSeed: Recipe = {
+        ...allSeedRecipes[0]!,
+        title: 'Customised Tuscan Chicken Pasta',
+        imageUrl: '/api/recipe-images/tuscan-chicken-pasta.jpg',
+        isFavorite: false,
+      };
+      initial.db
+        .prepare('UPDATE recipes SET data_json = ? WHERE id = ?')
+        .run(JSON.stringify(editedSeed), editedSeed.id);
+
+      const customImageSeed: Recipe = {
+        ...allSeedRecipes[1]!,
+        imageUrl: 'https://example.com/my-custom-dahl.jpg',
+        isFavorite: false,
+      };
+      initial.db
+        .prepare('UPDATE recipes SET data_json = ? WHERE id = ?')
+        .run(JSON.stringify(customImageSeed), customImageSeed.id);
+
+      initial.db.prepare('DELETE FROM recipes WHERE id = ?').run('irish-beef-and-stout-pie');
+
+      const deleteRecipe = initial.db.prepare('DELETE FROM recipes WHERE id = ?');
+      for (const id of newV5Ids) {
+        deleteRecipe.run(id);
+      }
+      initial.db.prepare('DELETE FROM store_prices WHERE ingredient_id = ?').run('prawns');
+      initial.db.prepare('DELETE FROM ingredients WHERE id = ?').run('prawns');
+      initial.db.exec('PRAGMA user_version = 4');
+      initial.close();
+      initial = undefined;
+
+      upgraded = new MiseDb(dbPath);
+      const ver = upgraded.db.prepare('PRAGMA user_version').get() as { user_version: number };
+      expect(ver.user_version).toBe(CURRENT_SCHEMA_VERSION);
+      expect(upgraded.getIngredients().some((i) => i.id === 'prawns')).toBe(true);
+      expect(upgraded.getStorePrices('tesco-ie').some((p) => p.ingredientId === 'prawns')).toBe(true);
+      expect(upgraded.getRecipes(member.id).length).toBe(allSeedRecipes.length);
+      expect(upgraded.getRecipe('irish-beef-and-stout-pie', member.id)).toBeNull();
+      expect(upgraded.getRecipe('ramsay-crispy-skin-salmon-crushed-potatoes', member.id)).not.toBeNull();
+      expect(upgraded.getRecipeOwnerId('ramsay-crispy-skin-salmon-crushed-potatoes')).toBeNull();
+      expect(upgraded.getRecipe('member-family-curry', member.id)?.title).toBe('Member Family Curry');
+      expect(upgraded.getRecipe('member-family-curry', member.id)?.imageUrl).toBe(
+        'https://example.com/custom-curry.jpg'
+      );
+      expect(upgraded.getRecipeOwnerId('member-family-curry')).toBe(member.id);
+      expect(upgraded.getRecipe('tuscan-chicken-pasta', member.id)?.title).toBe(
+        'Customised Tuscan Chicken Pasta'
+      );
+      expect(upgraded.getRecipe('tuscan-chicken-pasta', member.id)?.imageUrl).toBe(
+        buildSeedRecipeImageUrl('tuscan-chicken-pasta')
+      );
+      expect(upgraded.getRecipe('tuscan-chicken-pasta', member.id)?.isFavorite).toBe(true);
+      expect(upgraded.getRecipe(customImageSeed.id, member.id)?.imageUrl).toBe(
+        'https://example.com/my-custom-dahl.jpg'
+      );
+      upgraded.close();
+      upgraded = undefined;
+
+      reopened = new MiseDb(dbPath);
+      expect(reopened.getRecipes().length).toBe(allSeedRecipes.length);
+      expect(reopened.getRecipe('irish-beef-and-stout-pie')).toBeNull();
+      reopened.close();
+      reopened = undefined;
+    } finally {
+      initial?.close();
+      upgraded?.close();
+      reopened?.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

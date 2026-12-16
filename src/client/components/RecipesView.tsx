@@ -18,6 +18,8 @@ import {
   CHEF_COLLECTION_TABS,
   QUICK_FILTER_OPTIONS,
   SORT_OPTIONS,
+  classifyCreatorGroup,
+  extractChefs,
   extractCuisines,
   formatChefAttribution,
   matchesCollection,
@@ -48,6 +50,7 @@ export function RecipesView({
   onOpenImportSheet,
 }: Props) {
   const [collection, setCollection] = useState<RecipeCollection>('all');
+  const [selectedChef, setSelectedChef] = useState<string>('');
   const [quickFilters, setQuickFilters] = useState<RecipeQuickFilter[]>([]);
   const [selectedCuisine, setSelectedCuisine] = useState<string>('');
   const [sortBy, setSortBy] = useState<RecipeSortOption>('featured');
@@ -55,25 +58,45 @@ export function RecipesView({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const cuisines = useMemo(() => extractCuisines(recipes), [recipes]);
+  const chefs = useMemo(() => extractChefs(recipes), [recipes]);
+  const chefsByGroup = useMemo(
+    () => ({
+      chefs: chefs.filter((c) => c.group === 'chefs'),
+      sites: chefs.filter((c) => c.group === 'sites'),
+      classics: chefs.filter((c) => c.group === 'classics'),
+    }),
+    [chefs]
+  );
 
   const collectionCounts = useMemo(() => {
     const counts: Record<RecipeCollection, number> = {
       all: recipes.length,
-      babish: 0,
-      weissman: 0,
-      'bon-appetit': 0,
+      chefs: 0,
+      sites: 0,
+      classics: 0,
       favorites: 0,
       imported: 0,
     };
     for (const r of recipes) {
-      if (matchesCollection(r, 'babish')) counts.babish++;
-      if (matchesCollection(r, 'weissman')) counts.weissman++;
-      if (matchesCollection(r, 'bon-appetit')) counts['bon-appetit']++;
+      if (matchesCollection(r, 'chefs')) counts.chefs++;
+      if (matchesCollection(r, 'sites')) counts.sites++;
+      if (matchesCollection(r, 'classics')) counts.classics++;
       if (matchesCollection(r, 'favorites')) counts.favorites++;
       if (matchesCollection(r, 'imported')) counts.imported++;
     }
     return counts;
   }, [recipes]);
+
+  const handleSelectCollection = (next: RecipeCollection) => {
+    setCollection(next);
+    if (
+      selectedChef &&
+      (next === 'chefs' || next === 'sites' || next === 'classics') &&
+      classifyCreatorGroup(selectedChef) !== next
+    ) {
+      setSelectedChef('');
+    }
+  };
 
   const filtered = useMemo(
     () =>
@@ -81,6 +104,7 @@ export function RecipesView({
         recipes,
         {
           collection,
+          chef: selectedChef || null,
           quickFilters,
           cuisine: selectedCuisine || null,
           searchQuery: search,
@@ -88,7 +112,7 @@ export function RecipesView({
         },
         metricsByRecipeId
       ),
-    [recipes, collection, quickFilters, selectedCuisine, search, sortBy, metricsByRecipeId]
+    [recipes, collection, selectedChef, quickFilters, selectedCuisine, search, sortBy, metricsByRecipeId]
   );
 
   const toggleQuickFilter = (qf: RecipeQuickFilter) => {
@@ -99,6 +123,7 @@ export function RecipesView({
 
   const hasActiveFilters =
     collection !== 'all' ||
+    selectedChef !== '' ||
     quickFilters.length > 0 ||
     selectedCuisine !== '' ||
     search.trim() !== '' ||
@@ -106,6 +131,7 @@ export function RecipesView({
 
   const resetFilters = () => {
     setCollection('all');
+    setSelectedChef('');
     setQuickFilters([]);
     setSelectedCuisine('');
     setSearch('');
@@ -142,7 +168,7 @@ export function RecipesView({
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setCollection(key)}
+              onClick={() => handleSelectCollection(key)}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper sm:text-sm ${
                 active
                   ? 'bg-ink text-ivory shadow-[var(--shadow-card)]'
@@ -217,6 +243,58 @@ export function RecipesView({
             </button>
           );
         })}
+
+        {chefs.length > 0 && (
+          <select
+            aria-label="Filter by chef or site"
+            value={selectedChef}
+            onChange={(e) => {
+              const nextChef = e.target.value;
+              setSelectedChef(nextChef);
+              if (
+                nextChef &&
+                (collection === 'chefs' || collection === 'sites' || collection === 'classics') &&
+                classifyCreatorGroup(nextChef) !== collection
+              ) {
+                setCollection('all');
+              }
+            }}
+            className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors duration-150 focus:border-ink focus:outline-none ${
+              selectedChef
+                ? 'bg-ink text-ivory'
+                : 'border border-rule bg-ivory text-umber hover:text-ink'
+            }`}
+          >
+            <option value="">All chefs &amp; sites</option>
+            {chefsByGroup.chefs.length > 0 && (
+              <optgroup label="TV &amp; Social Chefs">
+                {chefsByGroup.chefs.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name} ({c.count})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {chefsByGroup.sites.length > 0 && (
+              <optgroup label="Top Recipe Sites">
+                {chefsByGroup.sites.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name} ({c.count})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {chefsByGroup.classics.length > 0 && (
+              <optgroup label="House Collection">
+                {chefsByGroup.classics.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name} ({c.count})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        )}
 
         {cuisines.length > 0 && (
           <select

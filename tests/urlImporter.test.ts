@@ -108,15 +108,17 @@ describe('urlImporter SSRF & parsing', () => {
   it('does not falsely match novel ingredients or single-token lookalikes (F1 & F4 regressions)', () => {
     expect(matchCatalogIngredient('walnuts', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('ripe bananas', SEED_INGREDIENTS)).toBeNull();
-    expect(matchCatalogIngredient('raw prawns', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('raw sea scallops', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('caster sugar', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('lamb stock', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('buckwheat flour', SEED_INGREDIENTS)).toBeNull();
-    expect(matchCatalogIngredient('cayenne pepper', SEED_INGREDIENTS)).toBeNull();
+    expect(matchCatalogIngredient('habanero pepper', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('tomato chutney', SEED_INGREDIENTS)).toBeNull();
     expect(matchCatalogIngredient('cream cheese', SEED_INGREDIENTS)).toBeNull();
 
     expect(matchCatalogIngredient('chicken breast', SEED_INGREDIENTS)?.id).toBe('chicken-breast');
+    expect(matchCatalogIngredient('raw prawns', SEED_INGREDIENTS)?.id).toBe('prawns');
+    expect(matchCatalogIngredient('cayenne pepper', SEED_INGREDIENTS)?.id).toBe('cayenne-pepper');
     expect(matchCatalogIngredient('garlic cloves', SEED_INGREDIENTS)?.id).toBe('garlic');
     expect(matchCatalogIngredient('olive oil', SEED_INGREDIENTS)?.id).toBe('olive-oil');
     expect(matchCatalogIngredient('spaghetti', SEED_INGREDIENTS)?.id).toBe('spaghetti');

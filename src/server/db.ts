@@ -14,12 +14,19 @@ import {
   type UserRole,
   type UserSessionInfo,
 } from '../shared/types.js';
-import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS, SEED_RECIPE_IMAGES } from './seedData.js';
+import {
+  buildSeedRecipeImageUrl,
+  buildSeedRecipes,
+  buildSeedStorePrices,
+  buildV5SeedRecipes,
+  SEED_INGREDIENTS,
+  SEED_RECIPE_IMAGES,
+} from './seedData.js';
 
 export const DEFAULT_USER_ID = 'local-default';
 export const DEFAULT_USER_EMAIL = 'local@mise.internal';
 export const DEFAULT_USER_DISPLAY_NAME = 'Local Household';
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 export const DEFAULT_SETTINGS: HouseholdSettings = {
   servings: 4,
@@ -513,7 +520,7 @@ export class MiseDb {
           throw new Error(`Foreign key check failed after v4 migration (${fkIssues.length} issues).`);
         }
 
-        this.db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
+        this.db.exec('PRAGMA user_version = 4');
         this.db.exec('COMMIT');
       } catch (err) {
         this.db.exec('ROLLBACK');
@@ -521,6 +528,80 @@ export class MiseDb {
       }
     } finally {
       this.db.exec('PRAGMA foreign_keys = ON;');
+    }
+  }
+
+  private migrateToV5(): void {
+    const nowIso = new Date().toISOString();
+    this.db.exec('BEGIN');
+    try {
+      const insertIng = this.db.prepare(`
+        INSERT OR IGNORE INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const ing of SEED_INGREDIENTS) {
+        insertIng.run(
+          ing.id,
+          ing.name,
+          ing.aisle,
+          ing.baseUnit,
+          ing.gramsPerPiece,
+          JSON.stringify(ing.nutritionPer100),
+          JSON.stringify(ing.allergens)
+        );
+      }
+
+      const insertPrice = this.db.prepare(`
+        INSERT OR IGNORE INTO store_prices (store_id, ingredient_id, pack_size, pack_unit, price_eur, product_name, product_url, source, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const p of buildSeedStorePrices(nowIso)) {
+        insertPrice.run(
+          p.storeId,
+          p.ingredientId,
+          p.packSize,
+          p.packUnit,
+          p.priceEur,
+          p.productName,
+          p.productUrl ?? null,
+          p.source,
+          p.updatedAt
+        );
+      }
+
+      const insertRecipe = this.db.prepare(`
+        INSERT OR IGNORE INTO recipes (id, owner_user_id, data_json, updated_at)
+        VALUES (?, NULL, ?, ?)
+      `);
+      for (const seedRecipe of buildV5SeedRecipes(nowIso)) {
+        const storedRecipe: Recipe = { ...seedRecipe, isFavorite: false };
+        insertRecipe.run(seedRecipe.id, JSON.stringify(storedRecipe), seedRecipe.updatedAt);
+      }
+
+      const updateRecipeJson = this.db.prepare('UPDATE recipes SET data_json = ? WHERE id = ?');
+      const existingRows = this.db
+        .prepare('SELECT id, data_json FROM recipes WHERE owner_user_id IS NULL')
+        .all() as Array<{ id: string; data_json: string }>;
+      for (const row of existingRows) {
+        if (!Object.hasOwn(SEED_RECIPE_IMAGES, row.id)) continue;
+        try {
+          const parsed = JSON.parse(row.data_json) as Recipe;
+          const legacyUnversioned = `/api/recipe-images/${row.id}.jpg`;
+          const currentVersioned = buildSeedRecipeImageUrl(row.id);
+          if (parsed.imageUrl === legacyUnversioned && currentVersioned !== legacyUnversioned) {
+            parsed.imageUrl = currentVersioned;
+            updateRecipeJson.run(JSON.stringify(parsed), row.id);
+          }
+        } catch {
+          continue;
+        }
+      }
+
+      this.db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
     }
   }
 
@@ -609,6 +690,10 @@ export class MiseDb {
       }
       if (userVersion < 4) {
         this.migrateToV4();
+        userVersion = 4;
+      }
+      if (userVersion < 5) {
+        this.migrateToV5();
       }
       return;
     }

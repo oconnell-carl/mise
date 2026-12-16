@@ -5,11 +5,19 @@ export type RecipeFilterTab = 'all' | 'favorites' | 'imported';
 
 export type RecipeCollection =
   | 'all'
-  | 'babish'
-  | 'weissman'
-  | 'bon-appetit'
+  | 'chefs'
+  | 'sites'
+  | 'classics'
   | 'favorites'
   | 'imported';
+
+export type CreatorGroup = 'chefs' | 'sites' | 'classics';
+
+export interface CreatorOption {
+  name: string;
+  count: number;
+  group: CreatorGroup;
+}
 
 export type RecipeQuickFilter = 'quick-30' | 'high-protein' | 'veg' | 'budget';
 
@@ -22,6 +30,7 @@ export type RecipeSortOption =
 
 export interface RecipeQueryOptions {
   collection?: RecipeCollection;
+  chef?: string | null;
   quickFilters?: ReadonlyArray<RecipeQuickFilter>;
   cuisine?: string | null;
   searchQuery?: string;
@@ -30,12 +39,23 @@ export interface RecipeQueryOptions {
 
 export const CHEF_COLLECTION_TABS: ReadonlyArray<readonly [RecipeCollection, string]> = [
   ['all', 'All'],
-  ['babish', 'Binging with Babish'],
-  ['weissman', 'Joshua Weissman'],
-  ['bon-appetit', 'Bon Appétit'],
+  ['chefs', 'Chefs'],
+  ['sites', 'Sites'],
+  ['classics', 'Classics'],
   ['favorites', 'Favourites'],
   ['imported', 'Imported'],
 ];
+
+const SITE_CREATOR_KEYS = new Set([
+  'bon appetit',
+  'serious eats',
+  'nyt cooking',
+  'recipetin eats',
+  'bbc good food',
+  'budget bytes',
+]);
+
+const CLASSIC_CREATOR_KEYS = new Set(['mise classics']);
 
 export const QUICK_FILTER_OPTIONS: ReadonlyArray<readonly [RecipeQuickFilter, string]> = [
   ['quick-30', '≤ 30 min'],
@@ -118,6 +138,39 @@ export function extractCuisines(recipes: Recipe[]): string[] {
   return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
 }
 
+export function classifyCreatorGroup(inspiredBy?: string): CreatorGroup | null {
+  const key = normalizeText(inspiredBy).replace(/^inspired\s+by\s+/, '');
+  if (!key) return null;
+  if (CLASSIC_CREATOR_KEYS.has(key)) return 'classics';
+  if (SITE_CREATOR_KEYS.has(key)) return 'sites';
+  return 'chefs';
+}
+
+export function extractChefs(recipes: Recipe[]): CreatorOption[] {
+  const seen = new Map<string, CreatorOption>();
+  for (const r of recipes) {
+    const trimmed = r.inspiredBy?.trim();
+    if (!trimmed) continue;
+    const key = normalizeText(trimmed).replace(/^inspired\s+by\s+/, '');
+    const group = classifyCreatorGroup(trimmed);
+    if (!key || !group) continue;
+    const existing = seen.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      seen.set(key, {
+        name: trimmed.replace(/^inspired\s+by\s+/i, '').trim(),
+        count: 1,
+        group,
+      });
+    }
+  }
+  const groupOrder: Record<CreatorGroup, number> = { chefs: 0, sites: 1, classics: 2 };
+  return Array.from(seen.values()).sort(
+    (a, b) => groupOrder[a.group] - groupOrder[b.group] || a.name.localeCompare(b.name)
+  );
+}
+
 export function matchesCollection(recipe: Recipe, collection: RecipeCollection): boolean {
   switch (collection) {
     case 'all':
@@ -126,12 +179,12 @@ export function matchesCollection(recipe: Recipe, collection: RecipeCollection):
       return recipe.isFavorite;
     case 'imported':
       return Boolean(recipe.sourceUrl);
-    case 'babish':
-      return normalizeText(recipe.inspiredBy).includes('babish');
-    case 'weissman':
-      return normalizeText(recipe.inspiredBy).includes('weissman');
-    case 'bon-appetit':
-      return normalizeText(recipe.inspiredBy).includes('bon appetit');
+    case 'chefs':
+      return classifyCreatorGroup(recipe.inspiredBy) === 'chefs';
+    case 'sites':
+      return classifyCreatorGroup(recipe.inspiredBy) === 'sites';
+    case 'classics':
+      return classifyCreatorGroup(recipe.inspiredBy) === 'classics';
   }
 }
 
@@ -170,6 +223,7 @@ export function queryRecipes(
   metricsByRecipeId?: Record<string, RecipeMetrics>
 ): Recipe[] {
   const collection = options.collection ?? 'all';
+  const chefNorm = normalizeText(options.chef ?? undefined).replace(/^inspired\s+by\s+/, '');
   const quickFilters = options.quickFilters ?? [];
   const cuisineNorm = normalizeText(options.cuisine ?? undefined);
   const q = normalizeText(options.searchQuery);
@@ -177,6 +231,11 @@ export function queryRecipes(
 
   const filtered = recipes.filter((r) => {
     if (!matchesCollection(r, collection)) return false;
+
+    if (chefNorm) {
+      const recipeChefNorm = normalizeText(r.inspiredBy).replace(/^inspired\s+by\s+/, '');
+      if (recipeChefNorm !== chefNorm) return false;
+    }
 
     const metrics = metricsByRecipeId?.[r.id];
     for (const qf of quickFilters) {

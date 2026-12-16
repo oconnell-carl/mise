@@ -496,7 +496,7 @@ describe('importRecipeFromUrl YouTube SSRF-safe HTTP & API flows', () => {
           buildYouTubeWatchHtml({
             title: 'Draft Tomato Soup',
             description:
-              'Ingredients:\n400g chopped tomatoes\n1 onion\n2 tbsp yuzu kosho\n200g raw king prawns\n\nChapters:\n0:30 Sweat onions\n2:00 Simmer tomatoes',
+              'Ingredients:\n400g chopped tomatoes\n1 onion\n2 tbsp yuzu kosho\n200g fresh mussels\n\nChapters:\n0:30 Sweat onions\n2:00 Simmer tomatoes',
           })
         );
         return;
@@ -549,13 +549,13 @@ describe('importRecipeFromUrl YouTube SSRF-safe HTTP & API flows', () => {
       const novelYuzuKosho = draftPayload.recipe.ingredients.find((i) =>
         i.name.toLowerCase().includes('yuzu kosho')
       );
-      const novelPrawns = draftPayload.recipe.ingredients.find((i) =>
-        i.name.toLowerCase().includes('prawn')
+      const novelMussels = draftPayload.recipe.ingredients.find((i) =>
+        i.name.toLowerCase().includes('mussel')
       );
       expect(novelYuzuKosho?.ingredientId).toMatch(/^custom-/);
-      expect(novelPrawns?.ingredientId).toMatch(/^custom-/);
+      expect(novelMussels?.ingredientId).toMatch(/^custom-/);
       expect(db.getIngredient(novelYuzuKosho!.ingredientId)).toBeNull();
-      expect(db.getIngredient(novelPrawns!.ingredientId)).toBeNull();
+      expect(db.getIngredient(novelMussels!.ingredientId)).toBeNull();
 
       const overwriteRes = await fetch(`http://127.0.0.1:${apiPort}/api/recipes`, {
         method: 'POST',
@@ -605,7 +605,7 @@ describe('importRecipeFromUrl YouTube SSRF-safe HTTP & API flows', () => {
       expect(saved.steps[1]?.videoTimestampSec).toBeUndefined();
       expect(db.getRecipes()).toHaveLength(initialCount + 1);
       expect(db.getIngredient(novelYuzuKosho!.ingredientId)?.name).toBe('yuzu kosho');
-      expect(db.getIngredient(novelPrawns!.ingredientId)?.allergens).toContain('shellfish');
+      expect(db.getIngredient(novelMussels!.ingredientId)?.allergens).toContain('shellfish');
     } finally {
       await new Promise<void>((resolve) => apiServer.close(() => resolve()));
       db.close();

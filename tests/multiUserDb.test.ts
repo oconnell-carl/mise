@@ -156,11 +156,11 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
     }
   });
 
-  it('initializes fresh databases at schema v4 with DEFAULT_USER_ID and backward-compatible defaults', () => {
+  it('initializes fresh databases at current schema version with DEFAULT_USER_ID and backward-compatible defaults', () => {
     const db = createMemoryDb();
     const ver = db.db.prepare('PRAGMA user_version').get() as { user_version: number };
     expect(ver.user_version).toBe(CURRENT_SCHEMA_VERSION);
-    expect(CURRENT_SCHEMA_VERSION).toBe(4);
+    expect(CURRENT_SCHEMA_VERSION).toBe(5);
 
     const defaultUser = db.getUserById(DEFAULT_USER_ID);
     expect(defaultUser).not.toBeNull();
@@ -804,7 +804,7 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
     openDbs.push(migrated);
 
     const ver = migrated.db.prepare('PRAGMA user_version').get() as { user_version: number };
-    expect(ver.user_version).toBe(4);
+    expect(ver.user_version).toBe(CURRENT_SCHEMA_VERSION);
 
     const legacySettingsTable = migrated.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'settings'")
@@ -870,7 +870,7 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
     const reopened = new MiseDb(dbPath);
     openDbs.push(reopened);
     const reopenedVer = reopened.db.prepare('PRAGMA user_version').get() as { user_version: number };
-    expect(reopenedVer.user_version).toBe(4);
+    expect(reopenedVer.user_version).toBe(CURRENT_SCHEMA_VERSION);
     expect(reopened.getSettings()).toEqual(legacySettings);
     expect(reopened.getMealPlans()).toEqual([week2Plan, week1Plan]);
     expect(Array.from(reopened.getCheckedKeys('2026-12-07'))).toEqual(['chicken-breast']);

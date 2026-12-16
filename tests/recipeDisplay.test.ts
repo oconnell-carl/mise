@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifyCreatorGroup,
   computeMacroSegments,
+  extractChefs,
   extractCuisines,
   filterRecipes,
   formatChefAttribution,
@@ -105,7 +107,12 @@ describe('recipeDisplay helpers', () => {
     expect(safeExternalUrl('/api/recipe-images/tuscan-chicken-pasta.jpg')).toBe(
       '/api/recipe-images/tuscan-chicken-pasta.jpg'
     );
+    expect(safeExternalUrl('/api/recipe-images/tuscan-chicken-pasta.jpg?v=2')).toBe(
+      '/api/recipe-images/tuscan-chicken-pasta.jpg?v=2'
+    );
 
+    expect(safeExternalUrl('/api/recipe-images/tuscan-chicken-pasta.jpg?v=abc')).toBeNull();
+    expect(safeExternalUrl('/api/recipe-images/tuscan-chicken-pasta.jpg?v=2&x=1')).toBeNull();
     expect(safeExternalUrl('/api/recipe-images/../secret.txt')).toBeNull();
     expect(safeExternalUrl('/api/recipe-images/..\\secret.txt')).toBeNull();
     expect(safeExternalUrl('/api/recipe-images/%2e%2e/health')).toBeNull();
@@ -309,13 +316,29 @@ describe('recipe discovery filtering & sorting', () => {
     'r-plain': makeMetrics(4.1, 610, 38),
   };
 
-  it('filters by Chef Collections including accent-insensitive Bon Appétit and missing metadata', () => {
+  it('filters by grouped Creator Collections and exact chef/site picker including accent-insensitive names', () => {
     expect(queryRecipes(catalog, { collection: 'all' }).map((r) => r.id)).toHaveLength(5);
-    expect(queryRecipes(catalog, { collection: 'babish' }).map((r) => r.id)).toEqual(['r-babish']);
-    expect(queryRecipes(catalog, { collection: 'weissman' }).map((r) => r.id)).toEqual(['r-weissman']);
-    expect(queryRecipes(catalog, { collection: 'bon-appetit' }).map((r) => r.id)).toEqual(['r-ba']);
+    expect(queryRecipes(catalog, { collection: 'chefs' }).map((r) => r.id)).toEqual([
+      'r-babish',
+      'r-weissman',
+    ]);
+    expect(queryRecipes(catalog, { collection: 'sites' }).map((r) => r.id)).toEqual(['r-ba']);
+    expect(queryRecipes(catalog, { collection: 'classics' }).map((r) => r.id)).toEqual([]);
     expect(queryRecipes(catalog, { collection: 'favorites' }).map((r) => r.id)).toEqual(['r-weissman']);
     expect(queryRecipes(catalog, { collection: 'imported' }).map((r) => r.id)).toEqual(['r-imported']);
+
+    expect(queryRecipes(catalog, { chef: 'Binging with Babish' }).map((r) => r.id)).toEqual(['r-babish']);
+    expect(queryRecipes(catalog, { chef: 'Bon Appétit' }).map((r) => r.id)).toEqual(['r-ba']);
+    expect(classifyCreatorGroup('Gordon Ramsay')).toBe('chefs');
+    expect(classifyCreatorGroup('NYT Cooking')).toBe('sites');
+    expect(classifyCreatorGroup('Mise Classics')).toBe('classics');
+    expect(classifyCreatorGroup(undefined)).toBeNull();
+
+    expect(extractChefs(catalog)).toEqual([
+      { name: 'Binging with Babish', count: 1, group: 'chefs' },
+      { name: 'Joshua Weissman', count: 1, group: 'chefs' },
+      { name: 'Bon Appetit', count: 1, group: 'sites' },
+    ]);
   });
 
   it('applies quick filters individually and in combination (AND)', () => {
