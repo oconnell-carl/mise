@@ -845,7 +845,11 @@ export class MiseDb {
     };
   }
 
-  createIngredientWithOptionalPrice(item: IngredientCatalogItem, initialPrice?: StorePrice): void {
+  createIngredientWithOptionalPrice(
+    item: IngredientCatalogItem,
+    initialPrice?: StorePrice,
+    priceUserId?: string
+  ): void {
     this.db.exec('BEGIN');
     try {
       this.db
@@ -863,7 +867,11 @@ export class MiseDb {
           JSON.stringify(item.allergens)
         );
       if (initialPrice) {
-        this.upsertStorePrice(initialPrice);
+        if (priceUserId) {
+          this.upsertUserStorePrice(priceUserId, initialPrice);
+        } else {
+          this.upsertStorePrice(initialPrice);
+        }
       }
       this.db.exec('COMMIT');
     } catch (err) {

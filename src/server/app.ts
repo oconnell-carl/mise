@@ -14,6 +14,7 @@ import {
   type Aisle,
   type Allergen,
   type Appliance,
+  type AuthStatusPayload,
   type BaseUnit,
   type DietaryTag,
   type HouseholdSettings,
@@ -22,6 +23,7 @@ import {
   type MealPlanDay,
   type NutritionProfile,
   type NutritionTargets,
+  type PublicUser,
   type Recipe,
   type RecipeStep,
   type StoreId,
@@ -39,7 +41,29 @@ import {
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
 import { round2 } from '../shared/units.js';
 import { sanitizeVideoTimestampSec } from '../shared/youtube.js';
-import { MiseDb } from './db.js';
+import {
+  computeSessionExpiryIso,
+  extractSessionToken,
+  generateSessionToken,
+  hashPassword,
+  hashSessionToken,
+  isOriginAllowedForRequest,
+  isSecureCookieRequest,
+  isStateChangingMethod,
+  PASSWORD_MAX_LENGTH,
+  resolveAuthRequired,
+  resolveInviteCode,
+  serializeClearSessionCookie,
+  serializeSessionCookie,
+  shouldRenewSession,
+  validateDisplayName,
+  validateEmail,
+  validatePassword,
+  verifyDummyPassword,
+  verifyInviteCode,
+  verifyPassword,
+} from './auth.js';
+import { DEFAULT_USER_ID, MiseDb, RecipeOwnershipError, toPublicUser } from './db.js';
 import {
   createFallbackCatalogItem,
   importRecipeFromUrl,
@@ -73,15 +97,99 @@ export function getMondayIso(date = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function shouldTrustProxy(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.NODE_ENV === 'production' || Boolean(env.RAILWAY_ENVIRONMENT?.trim());
+}
+
 export interface CreateAppOptions {
   lookupDns?: PublicDnsLookup;
   requestHttp?: PinnedHttpRequest;
   requestHttps?: PinnedHttpRequest;
+  authRequired?: boolean;
+  inviteCode?: string;
+  secureCookies?: boolean;
+  trustProxy?: boolean;
+}
+
+interface RequestAuthState {
+  user: PublicUser | null;
+  tokenHash: string | null;
+}
+
+function asBodyObject(body: unknown): Record<string, unknown> {
+  if (body && typeof body === 'object' && !Array.isArray(body)) {
+    return body as Record<string, unknown>;
+  }
+  return {};
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = (err as { code?: unknown }).code;
+  return (
+    code === 'ERR_SQLITE_CONSTRAINT_UNIQUE' ||
+    err.message.includes('UNIQUE constraint failed')
+  );
 }
 
 export function createApp(db: MiseDb, options?: CreateAppOptions) {
   const app = express();
+  const trustProxy = options?.trustProxy ?? shouldTrustProxy();
+  if (trustProxy) {
+    app.set('trust proxy', 1);
+  }
   app.use(express.json({ limit: '1mb' }));
+
+  const authRequired = resolveAuthRequired(options?.authRequired);
+  const expectedInviteCode = resolveInviteCode(options?.inviteCode);
+  const requestAuthMap = new WeakMap<express.Request, RequestAuthState>();
+
+  const getAuthUser = (req: express.Request): PublicUser | null =>
+    requestAuthMap.get(req)?.user ?? null;
+
+  const getRequestUserId = (req: express.Request): string =>
+    getAuthUser(req)?.id ?? DEFAULT_USER_ID;
+
+  const canWriteGlobalCatalog = (req: express.Request): boolean => {
+    const user = getAuthUser(req);
+    return !user || user.id === DEFAULT_USER_ID || user.role === 'admin';
+  };
+
+  const canMutateRecipeForRequest = (
+    req: express.Request,
+    ownerUserId: string | null
+  ): boolean => {
+    const user = getAuthUser(req);
+    const userId = user?.id ?? DEFAULT_USER_ID;
+    if (ownerUserId === userId) return true;
+    if (ownerUserId === null && userId === DEFAULT_USER_ID) return true;
+    return user?.role === 'admin';
+  };
+
+  const issueSessionForUser = (
+    req: express.Request,
+    res: express.Response,
+    userId: string
+  ): void => {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const token = generateSessionToken();
+    const tokenHash = hashSessionToken(token);
+    const expiresAt = computeSessionExpiryIso(nowMs);
+    db.createSession({
+      tokenHash,
+      userId,
+      createdAt: nowIso,
+      expiresAt,
+      lastSeenAt: nowIso,
+    });
+    res.setHeader(
+      'Set-Cookie',
+      serializeSessionCookie(token, {
+        secure: isSecureCookieRequest(req, options?.secureCookies, trustProxy),
+      })
+    );
+  };
 
   const sanitizeImageUrl = (
     raw: unknown,
@@ -103,9 +211,9 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
         }
       : undefined;
 
-  const buildMaps = () => {
+  const buildMaps = (userId: string) => {
     const ingredients = db.getIngredients();
-    const prices = db.getStorePrices();
+    const prices = db.getStorePrices(undefined, userId);
     const catalogMap = new Map(ingredients.map((i) => [i.id, i]));
     const priceMap = new Map(prices.map((p) => [priceKey(p.storeId, p.ingredientId), p]));
     return { ingredients, prices, catalogMap, priceMap };
@@ -119,18 +227,244 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   app.use('/api/recipe-images', express.static(recipeImagesDir, { maxAge: '7d' }));
 
   app.use('/api', (req, res, next) => {
-    if (!req.path.startsWith('/recipe-images')) {
+    if (req.path !== '/recipe-images' && !req.path.startsWith('/recipe-images/')) {
       res.setHeader('Cache-Control', 'no-store');
     }
     next();
   });
 
-  const buildShoppingListForWeek = (weekStart: string) => {
-    const plan = db.getMealPlan(weekStart);
-    const settings = db.getSettings();
-    const { catalogMap, priceMap } = buildMaps();
-    const recipesMap = new Map(db.getRecipes().map((r) => [r.id, r]));
-    const checkedKeys = db.getCheckedKeys(weekStart);
+  app.use('/api', (req, res, next) => {
+    if (
+      req.path === '/health' ||
+      req.path === '/recipe-images' ||
+      req.path.startsWith('/recipe-images/')
+    ) {
+      next();
+      return;
+    }
+
+    const rawToken = extractSessionToken(req);
+    let authState: RequestAuthState = { user: null, tokenHash: null };
+    let pendingRenewal: {
+      rawToken: string;
+      tokenHash: string;
+      nowMs: number;
+      nowIso: string;
+    } | null = null;
+
+    if (rawToken) {
+      const tokenHash = hashSessionToken(rawToken);
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const session = db.getSessionByTokenHash(tokenHash, nowIso);
+      if (session && session.expiresAt > nowIso) {
+        const storedUser = db.getUserById(session.userId);
+        if (storedUser && storedUser.id !== DEFAULT_USER_ID) {
+          authState = { user: toPublicUser(storedUser), tokenHash };
+          if (
+            req.path !== '/auth/logout' &&
+            req.path !== '/auth/password' &&
+            shouldRenewSession(session, nowMs)
+          ) {
+            pendingRenewal = { rawToken, tokenHash, nowMs, nowIso };
+          }
+        }
+      }
+    }
+
+    requestAuthMap.set(req, authState);
+
+    if (
+      authState.user !== null &&
+      isStateChangingMethod(req.method) &&
+      !isOriginAllowedForRequest(req, trustProxy)
+    ) {
+      res.status(403).json({ error: 'Cross-site request blocked.' });
+      return;
+    }
+
+    if (pendingRenewal) {
+      const nextExpiresAt = computeSessionExpiryIso(pendingRenewal.nowMs);
+      db.touchSession(pendingRenewal.tokenHash, pendingRenewal.nowIso, nextExpiresAt);
+      res.setHeader(
+        'Set-Cookie',
+        serializeSessionCookie(pendingRenewal.rawToken, {
+          secure: isSecureCookieRequest(req, options?.secureCookies, trustProxy),
+        })
+      );
+    }
+
+    next();
+  });
+
+  app.get('/api/auth/me', (req, res) => {
+    const payload: AuthStatusPayload = {
+      user: getAuthUser(req),
+      authRequired,
+      inviteCodeRequired: expectedInviteCode !== null,
+    };
+    res.json(payload);
+  });
+
+  app.post('/api/auth/register', async (req, res) => {
+    const body = asBodyObject(req.body);
+    if (!verifyInviteCode(body.inviteCode, expectedInviteCode)) {
+      res.status(403).json({ error: 'Invalid or missing invite code.' });
+      return;
+    }
+
+    const emailCheck = validateEmail(body.email);
+    if (!emailCheck.ok) {
+      res.status(400).json({ error: emailCheck.error });
+      return;
+    }
+
+    const passwordCheck = validatePassword(body.password);
+    if (!passwordCheck.ok) {
+      res.status(400).json({ error: passwordCheck.error });
+      return;
+    }
+
+    const nameCheck = validateDisplayName(body.displayName);
+    if (!nameCheck.ok) {
+      res.status(400).json({ error: nameCheck.error });
+      return;
+    }
+
+    if (db.getUserByEmail(emailCheck.email)) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+
+    const passwordHash = await hashPassword(passwordCheck.password);
+    let createdUser;
+    try {
+      createdUser = db.createUser({
+        email: emailCheck.email,
+        displayName: nameCheck.displayName,
+        passwordHash,
+        role: 'member',
+      });
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        res.status(409).json({ error: 'An account with this email already exists.' });
+        return;
+      }
+      throw err;
+    }
+
+    issueSessionForUser(req, res, createdUser.id);
+    res.status(201).json({ user: toPublicUser(createdUser) });
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const body = asBodyObject(req.body);
+    const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const rawPassword = typeof body.password === 'string' ? body.password : '';
+
+    if (!rawEmail || !rawPassword) {
+      res.status(400).json({ error: 'Email and password are required.' });
+      return;
+    }
+
+    const user = db.getUserByEmail(rawEmail);
+    if (!user || user.id === DEFAULT_USER_ID) {
+      await verifyDummyPassword(rawPassword);
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+
+    const passwordMatches = await verifyPassword(rawPassword, user.passwordHash);
+    if (!passwordMatches) {
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+
+    db.deleteExpiredSessions();
+    issueSessionForUser(req, res, user.id);
+    res.status(200).json({ user: toPublicUser(user) });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const rawToken = extractSessionToken(req);
+    if (rawToken) {
+      db.deleteSession(hashSessionToken(rawToken));
+    }
+    res.setHeader(
+      'Set-Cookie',
+      serializeClearSessionCookie({
+        secure: isSecureCookieRequest(req, options?.secureCookies, trustProxy),
+      })
+    );
+    res.json({ ok: true });
+  });
+
+  app.post('/api/auth/password', async (req, res) => {
+    const authUser = getAuthUser(req);
+    if (!authUser || authUser.id === DEFAULT_USER_ID) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+
+    const body = asBodyObject(req.body);
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    if (!currentPassword) {
+      res.status(400).json({ error: 'Current password is required.' });
+      return;
+    }
+
+    const nextPasswordCheck = validatePassword(body.newPassword);
+    if (!nextPasswordCheck.ok) {
+      res.status(400).json({ error: nextPasswordCheck.error });
+      return;
+    }
+
+    const storedUser = db.getUserById(authUser.id);
+    if (!storedUser || storedUser.id === DEFAULT_USER_ID) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+
+    const validCurrent =
+      currentPassword.length <= PASSWORD_MAX_LENGTH &&
+      (await verifyPassword(currentPassword, storedUser.passwordHash));
+    if (!validCurrent) {
+      res.status(401).json({ error: 'Current password is incorrect.' });
+      return;
+    }
+
+    const nextHash = await hashPassword(nextPasswordCheck.password);
+    const nowIso = new Date().toISOString();
+    db.updateUserPasswordHash(storedUser.id, nextHash, nowIso);
+    db.deleteUserSessions(storedUser.id);
+    issueSessionForUser(req, res, storedUser.id);
+    res.json({ ok: true });
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (
+      req.path === '/health' ||
+      req.path === '/recipe-images' ||
+      req.path.startsWith('/recipe-images/') ||
+      req.path === '/auth' ||
+      req.path.startsWith('/auth/')
+    ) {
+      next();
+      return;
+    }
+    if (authRequired && !getAuthUser(req)) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    next();
+  });
+
+  const buildShoppingListForWeek = (weekStart: string, userId: string) => {
+    const plan = db.getMealPlan(weekStart, userId);
+    const settings = db.getSettings(userId);
+    const { catalogMap, priceMap } = buildMaps(userId);
+    const recipesMap = new Map(db.getRecipes(userId).map((r) => [r.id, r]));
+    const checkedKeys = db.getCheckedKeys(weekStart, userId);
     return aggregateShoppingList(
       weekStart,
       plan?.days ?? [],
@@ -142,11 +476,12 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     );
   };
 
-  app.get('/api/bootstrap', (_req, res) => {
-    const settings = db.getSettings();
-    const { ingredients, prices, catalogMap, priceMap } = buildMaps();
-    const recipes = db.getRecipes();
-    let plans = db.getMealPlans();
+  app.get('/api/bootstrap', (req, res) => {
+    const userId = getRequestUserId(req);
+    const settings = db.getSettings(userId);
+    const { ingredients, prices, catalogMap, priceMap } = buildMaps(userId);
+    const recipes = db.getRecipes(userId);
+    let plans = db.getMealPlans(userId);
     const currentWeek = getMondayIso();
 
     if (!plans.some((p) => p.weekStart === currentWeek)) {
@@ -160,8 +495,8 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
           days: gen.days,
           createdAt: new Date().toISOString(),
         };
-        db.saveMealPlan(newPlan);
-        plans = db.getMealPlans();
+        db.saveMealPlan(newPlan, userId);
+        plans = db.getMealPlans(userId);
       }
     }
 
@@ -185,7 +520,8 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   });
 
   app.put('/api/settings', (req, res) => {
-    const current = db.getSettings();
+    const userId = getRequestUserId(req);
+    const current = db.getSettings(userId);
     const body = (req.body ?? {}) as Partial<HouseholdSettings> & {
       nutritionTargets?: NutritionTargets | null;
     };
@@ -266,14 +602,15 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       kidFriendly:
         typeof body.kidFriendly === 'boolean' ? body.kidFriendly : Boolean(current.kidFriendly),
     };
-    db.saveSettings(updated);
+    db.saveSettings(updated, userId);
     res.json(updated);
   });
 
-  app.get('/api/recipes', (_req, res) => {
-    const settings = db.getSettings();
-    const { catalogMap, priceMap } = buildMaps();
-    const recipes = db.getRecipes();
+  app.get('/api/recipes', (req, res) => {
+    const userId = getRequestUserId(req);
+    const settings = db.getSettings(userId);
+    const { catalogMap, priceMap } = buildMaps(userId);
+    const recipes = db.getRecipes(userId);
     const metricsByRecipeId = Object.fromEntries(
       recipes.map((r) => [
         r.id,
@@ -315,13 +652,14 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   };
 
   app.post('/api/recipes', async (req, res) => {
+    const userId = getRequestUserId(req);
     const body = req.body as Partial<Recipe> & { autoCreateCustomIngredients?: boolean };
     if (!body.title || !body.title.trim()) {
       res.status(400).json({ error: 'Recipe title is required.' });
       return;
     }
     const requestedId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : undefined;
-    if (requestedId && db.getRecipe(requestedId)) {
+    if (requestedId && db.getRecipe(requestedId, userId)) {
       res.status(409).json({
         error: 'A recipe with this ID already exists. Update it explicitly instead of overwriting.',
       });
@@ -372,20 +710,35 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    db.saveRecipe(recipe);
+    try {
+      db.saveRecipe(recipe, userId);
+    } catch (err) {
+      if (err instanceof RecipeOwnershipError) {
+        res.status(409).json({
+          error: 'A recipe with this ID already exists. Update it explicitly instead of overwriting.',
+        });
+        return;
+      }
+      throw err;
+    }
     res.status(201).json(recipe);
   });
 
   app.put('/api/recipes/:id', async (req, res) => {
-    const initial = db.getRecipe(req.params.id);
-    if (!initial) {
+    const userId = getRequestUserId(req);
+    const ownerId = db.getRecipeOwnerId(req.params.id);
+    if (ownerId === undefined) {
       res.status(404).json({ error: 'Recipe not found.' });
+      return;
+    }
+    if (!canMutateRecipeForRequest(req, ownerId)) {
+      res.status(403).json({ error: 'Only the recipe creator can edit this recipe.' });
       return;
     }
     const body = req.body as Partial<Recipe>;
     const resolvedImageUrl =
       body.imageUrl !== undefined ? await sanitizeImageUrl(body.imageUrl, true) : undefined;
-    const existing = db.getRecipe(req.params.id);
+    const existing = db.getRecipe(req.params.id, userId);
     if (!existing) {
       res.status(404).json({ error: 'Recipe not found.' });
       return;
@@ -417,35 +770,45 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),
     };
-    db.saveRecipe(updated);
+    try {
+      db.saveRecipe(updated, userId);
+    } catch (err) {
+      if (err instanceof RecipeOwnershipError) {
+        res.status(403).json({ error: 'Only the recipe creator can edit this recipe.' });
+        return;
+      }
+      throw err;
+    }
     res.json(updated);
   });
 
   app.post('/api/recipes/:id/favorite', (req, res) => {
-    const existing = db.getRecipe(req.params.id);
-    if (!existing) {
+    const userId = getRequestUserId(req);
+    const updated = db.toggleRecipeFavorite(req.params.id, userId);
+    if (!updated) {
       res.status(404).json({ error: 'Recipe not found.' });
       return;
     }
-    const updated: Recipe = {
-      ...existing,
-      isFavorite: !existing.isFavorite,
-      updatedAt: new Date().toISOString(),
-    };
-    db.saveRecipe(updated);
     res.json(updated);
   });
 
   app.delete('/api/recipes/:id', (req, res) => {
-    const deleted = db.deleteRecipe(req.params.id);
-    if (!deleted) {
+    const userId = getRequestUserId(req);
+    const existingOwner = db.getRecipeOwnerId(req.params.id);
+    if (existingOwner === undefined) {
       res.status(404).json({ error: 'Recipe not found.' });
+      return;
+    }
+    const deleted = db.deleteRecipe(req.params.id, userId);
+    if (!deleted) {
+      res.status(403).json({ error: 'Only the recipe creator can delete this recipe.' });
       return;
     }
     res.json({ ok: true });
   });
 
   app.post('/api/recipes/import', async (req, res) => {
+    const userId = getRequestUserId(req);
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     const isDraftOnly = Boolean(req.body?.draft);
     if (!url) {
@@ -466,9 +829,11 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
         return;
       }
       for (const item of result.newCatalogItems) {
-        db.upsertIngredient(item);
+        if (!db.getIngredient(item.id)) {
+          db.upsertIngredient(item);
+        }
       }
-      db.saveRecipe(result.recipe);
+      db.saveRecipe(result.recipe, userId);
       res.status(201).json({
         recipe: result.recipe,
         newIngredientsAdded: result.newCatalogItems.length,
@@ -484,15 +849,16 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   });
 
   app.post('/api/plans/generate', (req, res) => {
-    const settings = db.getSettings();
-    const { catalogMap, priceMap } = buildMaps();
-    const recipes = db.getRecipes();
+    const userId = getRequestUserId(req);
+    const settings = db.getSettings(userId);
+    const { catalogMap, priceMap } = buildMaps(userId);
+    const recipes = db.getRecipes(userId);
     const weekStart =
       typeof req.body?.weekStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.weekStart)
         ? req.body.weekStart
         : getMondayIso();
     const keepLocked = req.body?.keepLocked !== false;
-    const existingAll = db.getMealPlan(weekStart);
+    const existingAll = db.getMealPlan(weekStart, userId);
     const existing = keepLocked ? existingAll : null;
     const lockedDays = existing ? existing.days.filter((d) => d.locked) : [];
     const previousUnlockedRecipeIds = existingAll
@@ -522,14 +888,14 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       days: result.days,
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
-    db.saveMealPlan(plan);
+    db.saveMealPlan(plan, userId);
     if (lockedDays.length === 0) {
-      db.clearCheckedKeys(weekStart);
+      db.clearCheckedKeys(weekStart, userId);
     } else {
-      const nextSummary = buildShoppingListForWeek(weekStart);
-      db.pruneCheckedKeys(weekStart, new Set(nextSummary.items.map((i) => i.key)));
+      const nextSummary = buildShoppingListForWeek(weekStart, userId);
+      db.pruneCheckedKeys(weekStart, new Set(nextSummary.items.map((i) => i.key)), userId);
     }
-    const shoppingList = buildShoppingListForWeek(weekStart);
+    const shoppingList = buildShoppingListForWeek(weekStart, userId);
     res.json({
       plan,
       totalCostEur: result.totalCostEur,
@@ -539,6 +905,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   });
 
   app.put('/api/plans/:weekStart', (req, res) => {
+    const userId = getRequestUserId(req);
     const weekStart = req.params.weekStart;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) {
       res.status(400).json({ error: 'Invalid weekStart format. Expected YYYY-MM-DD.' });
@@ -551,9 +918,9 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       return;
     }
 
-    const settings = db.getSettings();
-    const { catalogMap, priceMap } = buildMaps();
-    const recipesById = new Map(db.getRecipes().map((r) => [r.id, r]));
+    const settings = db.getSettings(userId);
+    const { catalogMap, priceMap } = buildMaps(userId);
+    const recipesById = new Map(db.getRecipes(userId).map((r) => [r.id, r]));
     const blockedAllergens = new Set(settings.blockedAllergens);
     const availableAppliances = new Set(settings.availableAppliances);
     const requiredDiets = settings.dietaryPreferences;
@@ -670,7 +1037,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     }
 
     validatedDays.sort((a, b) => a.dayIndex - b.dayIndex);
-    const existing = db.getMealPlan(weekStart);
+    const existing = db.getMealPlan(weekStart, userId);
     const plan: MealPlan = {
       id: `plan-${weekStart}`,
       weekStart,
@@ -679,10 +1046,10 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       days: validatedDays,
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
-    db.saveMealPlan(plan);
-    const prePruneList = buildShoppingListForWeek(weekStart);
-    db.pruneCheckedKeys(weekStart, new Set(prePruneList.items.map((i) => i.key)));
-    const shoppingList = buildShoppingListForWeek(weekStart);
+    db.saveMealPlan(plan, userId);
+    const prePruneList = buildShoppingListForWeek(weekStart, userId);
+    db.pruneCheckedKeys(weekStart, new Set(prePruneList.items.map((i) => i.key)), userId);
+    const shoppingList = buildShoppingListForWeek(weekStart, userId);
     res.json({
       plan,
       totalCostEur: roundedTotalCost,
@@ -692,30 +1059,32 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   });
 
   app.get('/api/plans/:weekStart/swap-candidates/:dayIndex', (req, res) => {
-    const plan = db.getMealPlan(req.params.weekStart);
+    const userId = getRequestUserId(req);
+    const plan = db.getMealPlan(req.params.weekStart, userId);
     if (!plan) {
       res.status(404).json({ error: 'Meal plan not found.' });
       return;
     }
     const dayIndex = Number(req.params.dayIndex);
-    const settings = db.getSettings();
-    const { catalogMap, priceMap } = buildMaps();
-    const recipes = db.getRecipes();
+    const settings = db.getSettings(userId);
+    const { catalogMap, priceMap } = buildMaps(userId);
+    const recipes = db.getRecipes(userId);
     const candidates = findSwapCandidates(plan.days, dayIndex, recipes, settings, catalogMap, priceMap);
     res.json({ candidates });
   });
 
   app.post('/api/plans/:weekStart/swap', (req, res) => {
-    const plan = db.getMealPlan(req.params.weekStart);
+    const userId = getRequestUserId(req);
+    const plan = db.getMealPlan(req.params.weekStart, userId);
     if (!plan) {
       res.status(404).json({ error: 'Meal plan not found.' });
       return;
     }
     const dayIndex = Number(req.body?.dayIndex);
     const recipeId = typeof req.body?.recipeId === 'string' ? req.body.recipeId : '';
-    const settings = db.getSettings();
-    const { catalogMap, priceMap } = buildMaps();
-    const recipes = db.getRecipes();
+    const settings = db.getSettings(userId);
+    const { catalogMap, priceMap } = buildMaps(userId);
+    const recipes = db.getRecipes(userId);
 
     const candidates = findSwapCandidates(plan.days, dayIndex, recipes, settings, catalogMap, priceMap);
     if (candidates.length === 0) {
@@ -766,15 +1135,16 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
           : d
       ),
     };
-    db.saveMealPlan(updatedPlan);
-    const prePruneList = buildShoppingListForWeek(req.params.weekStart);
-    db.pruneCheckedKeys(req.params.weekStart, new Set(prePruneList.items.map((i) => i.key)));
-    const shoppingList = buildShoppingListForWeek(req.params.weekStart);
+    db.saveMealPlan(updatedPlan, userId);
+    const prePruneList = buildShoppingListForWeek(req.params.weekStart, userId);
+    db.pruneCheckedKeys(req.params.weekStart, new Set(prePruneList.items.map((i) => i.key)), userId);
+    const shoppingList = buildShoppingListForWeek(req.params.weekStart, userId);
     res.json({ plan: updatedPlan, shoppingList });
   });
 
   app.post('/api/plans/:weekStart/lock', (req, res) => {
-    const plan = db.getMealPlan(req.params.weekStart);
+    const userId = getRequestUserId(req);
+    const plan = db.getMealPlan(req.params.weekStart, userId);
     if (!plan) {
       res.status(404).json({ error: 'Meal plan not found.' });
       return;
@@ -784,25 +1154,27 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       ...plan,
       days: plan.days.map((d) => (d.dayIndex === dayIndex ? { ...d, locked: !d.locked } : d)),
     };
-    db.saveMealPlan(updatedPlan);
-    const prePruneList = buildShoppingListForWeek(req.params.weekStart);
-    db.pruneCheckedKeys(req.params.weekStart, new Set(prePruneList.items.map((i) => i.key)));
-    const shoppingList = buildShoppingListForWeek(req.params.weekStart);
+    db.saveMealPlan(updatedPlan, userId);
+    const prePruneList = buildShoppingListForWeek(req.params.weekStart, userId);
+    db.pruneCheckedKeys(req.params.weekStart, new Set(prePruneList.items.map((i) => i.key)), userId);
+    const shoppingList = buildShoppingListForWeek(req.params.weekStart, userId);
     res.json({ plan: updatedPlan, shoppingList });
   });
 
   app.get('/api/shopping-list/:weekStart', (req, res) => {
-    res.json(buildShoppingListForWeek(req.params.weekStart));
+    const userId = getRequestUserId(req);
+    res.json(buildShoppingListForWeek(req.params.weekStart, userId));
   });
 
   app.post('/api/shopping-list/:weekStart/check', (req, res) => {
+    const userId = getRequestUserId(req);
     const itemKey = typeof req.body?.itemKey === 'string' ? req.body.itemKey : '';
     const checked = Boolean(req.body?.checked);
     if (!itemKey) {
       res.status(400).json({ error: 'itemKey is required.' });
       return;
     }
-    db.setCheckedKey(req.params.weekStart, itemKey, checked);
+    db.setCheckedKey(req.params.weekStart, itemKey, checked, userId);
     res.json({ ok: true, itemKey, checked });
   });
 
@@ -1017,11 +1389,14 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       allergens,
     };
 
-    db.createIngredientWithOptionalPrice(ingredient, storePrice);
+    const userId = getRequestUserId(req);
+    const priceUserId = canWriteGlobalCatalog(req) ? undefined : userId;
+    db.createIngredientWithOptionalPrice(ingredient, storePrice, priceUserId);
     res.status(201).json({ ingredient, storePrice: storePrice ?? null });
   });
 
   app.put('/api/stores/:storeId/prices/:ingredientId', (req, res) => {
+    const userId = getRequestUserId(req);
     const storeId = req.params.storeId as StoreId;
     const ingredientId = req.params.ingredientId;
     if (!IRISH_STORES.some((s) => s.id === storeId)) {
@@ -1073,7 +1448,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       });
       return;
     }
-    const existing = db.getStorePrices(storeId).find((p) => p.ingredientId === ingredientId);
+    const existing = db.getStorePrices(storeId, userId).find((p) => p.ingredientId === ingredientId);
     const packUnit: BaseUnit =
       body.packUnit !== undefined ? (body.packUnit as BaseUnit) : existing?.packUnit ?? 'g';
     const updated: StorePrice = {
@@ -1098,11 +1473,16 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       source: 'local',
       updatedAt: new Date().toISOString(),
     };
-    db.upsertStorePrice(updated);
+    if (canWriteGlobalCatalog(req)) {
+      db.upsertStorePrice(updated);
+    } else {
+      db.upsertUserStorePrice(userId, updated);
+    }
     res.json(updated);
   });
 
   app.get('/api/stores/:storeId/search', async (req, res) => {
+    const userId = getRequestUserId(req);
     const storeId = req.params.storeId as StoreId;
     if (!IRISH_STORES.some((s) => s.id === storeId)) {
       res.status(400).json({ error: 'Unknown storeId.' });
@@ -1114,7 +1494,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       return;
     }
     const ingredientId = typeof req.query.ingredientId === 'string' ? req.query.ingredientId : undefined;
-    const { catalogMap } = buildMaps();
+    const { catalogMap } = buildMaps(userId);
     const ingredient = ingredientId ? catalogMap.get(ingredientId) : undefined;
     const products = await searchStoreProducts(storeId, q, ingredient, 12);
     const sanitizedProducts = await Promise.all(
@@ -1127,6 +1507,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   });
 
   app.post('/api/stores/:storeId/prices/:ingredientId/link-product', async (req, res) => {
+    const userId = getRequestUserId(req);
     const storeId = req.params.storeId as StoreId;
     const ingredientId = req.params.ingredientId;
     if (!IRISH_STORES.some((s) => s.id === storeId)) {
@@ -1138,7 +1519,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       res.status(400).json({ error: 'sku is required.' });
       return;
     }
-    const { catalogMap } = buildMaps();
+    const { catalogMap } = buildMaps(userId);
     const ingredient = catalogMap.get(ingredientId);
     if (!ingredient) {
       res.status(404).json({ error: 'Ingredient not found.' });
@@ -1167,30 +1548,43 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       source: 'live',
       updatedAt: nowIso,
     };
-    db.upsertStorePrice(updated);
-    if (detail.nutritionPer100) {
-      db.upsertIngredient({ ...ingredient, nutritionPer100: detail.nutritionPer100 });
+    if (canWriteGlobalCatalog(req)) {
+      db.upsertStorePrice(updated);
+      if (detail.nutritionPer100) {
+        db.upsertIngredient({ ...ingredient, nutritionPer100: detail.nutritionPer100 });
+      }
+    } else {
+      db.upsertUserStorePrice(userId, updated);
     }
     res.json(updated);
   });
 
   app.post('/api/stores/:storeId/refresh', async (req, res) => {
+    const userId = getRequestUserId(req);
+    const writeGlobal = canWriteGlobalCatalog(req);
     const storeId = req.params.storeId as StoreId;
     if (!IRISH_STORES.some((s) => s.id === storeId)) {
       res.status(400).json({ error: 'Unknown storeId.' });
       return;
     }
-    const { ingredients, priceMap } = buildMaps();
+    const { ingredients, priceMap } = buildMaps(userId);
     const result = await refreshStorePricesLive(
       storeId,
       ingredients,
       priceMap,
       async (updated) => {
         const safeImageUrl = await sanitizeImageUrl(updated.imageUrl, false);
-        db.upsertStorePrice({ ...updated, imageUrl: safeImageUrl });
+        const nextPrice = { ...updated, imageUrl: safeImageUrl };
+        if (writeGlobal) {
+          db.upsertStorePrice(nextPrice);
+        } else {
+          db.upsertUserStorePrice(userId, nextPrice);
+        }
       },
       100,
-      (ing, nutrition) => db.upsertIngredient({ ...ing, nutritionPer100: nutrition })
+      writeGlobal
+        ? (ing, nutrition) => db.upsertIngredient({ ...ing, nutritionPer100: nutrition })
+        : undefined
     );
     res.json(result);
   });
