@@ -50,3 +50,10 @@ constraints here rather than in inline code comments (`mise/no-comments`).
   their creator. Household settings, weekly meal plans, shopping list
   check-offs, recipe favourites, store-price overrides, and auth credentials are
   strictly isolated per user and never leaked across accounts.
+- **Production deployment specifics (verified live)**: Deployed on Railway Hobby
+  in EU West (`europe-west4-drams3a` / `ams`, 1 replica) via multi-stage Node 22
+  `Dockerfile` linked to GitHub `main` auto-deploys (`prDeploys: false` by
+  default). Uses `RAILWAY_RUN_UID=0` so the mounted `/data` volume is writable
+  on boot, and routes the Railway public domain to Railway's injected runtime
+  port (`8080`). Public docs omit live instance URLs and project/service UUIDs
+  to keep public-repo hygiene clean.

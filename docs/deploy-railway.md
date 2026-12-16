@@ -16,26 +16,32 @@
    - Railway automatically detects `railway.json` and `Dockerfile`.
 
 2. **Attach a Persistent Volume**
-   - Open the service in Railway -> **Volumes** -> **Add Volume**.
+   - Open the service in Railway -> **Volumes** -> **Add Volume** (or via CLI: `railway volume add --service mise --mount-path /data --json`).
    - Set the **Mount Path** to `/data`.
    - Choose a volume size (1 GB is plenty for recipes, meal plans, and store prices).
-   - Ensure the container's non-root `node` user (`uid 1000`) can write to `/data` (if your Railway project requires explicit volume ownership settings, verify `/api/health` returns `200` after deploy).
+   - Set `RAILWAY_RUN_UID=0` in service **Variables** so the container can create and write `/data/mise.db` cleanly on Railway's mounted volume without permission errors (`EACCES`).
 
 3. **Set service environment variables**
    - Open the service -> **Variables** and configure:
      - `NODE_ENV=production`
      - `MISE_DB_PATH=/data/mise.db`
+     - `RAILWAY_RUN_UID=0`
+     - `MISE_INVITE_CODE=<your-family-invite-code>` *(optional — when set, new signups require this shared code; leave unset for open signup)*
+   - Authentication (`MISE_AUTH_REQUIRED`) is enabled **automatically** whenever `RAILWAY_ENVIRONMENT` is present (so all user data routes require a signed-in 30-day `HttpOnly` session cookie while `/api/health` and `/api/auth/*` remain reachable).
    - Do **not** hardcode `HOST` (leaving it unset binds `0.0.0.0` automatically in production) and do **not** hardcode `PORT` unless you want to override Railway's assigned port.
    - No `.env` file or third-party API keys are required (`mise` boots cleanly with zero secrets).
 
-4. **Configure public networking**
-   - Open the service -> **Settings -> Networking -> Generate Domain** (or attach your own custom domain).
-   - Railway terminates TLS at its edge proxy and forwards traffic to the container over HTTP with `X-Forwarded-Proto: https`.
+4. **Configure public networking and target port**
+   - Open the service -> **Settings -> Networking -> Generate Domain** (or attach a custom domain via `railway domain`).
+   - **Important port check:** Railway injects `PORT=8080` at runtime (not `3847`), so `mise` listens on `0.0.0.0:8080`. Ensure the domain's **Target Port** matches the port logged at startup (`8080` — e.g. `railway domain --port 8080` or `railway domain update <domain> --port 8080`). A mismatched target port causes Railway's edge proxy to return `502 Application failed to respond`.
+   - Railway terminates TLS at its edge proxy and forwards traffic to the container over HTTP with `X-Forwarded-Proto: https`, activating HSTS and `Secure` session cookies automatically.
 
-5. **Enforce the single-replica rule for SQLite**
-   - Open **Settings -> Deploy** and keep **Replicas** at **1**.
+5. **Enforce the single-replica rule for SQLite (EU West)**
+   - Open **Settings -> Deploy** and keep **Replicas** at **1** (e.g. `europe-west4-drams3a` / `ams` for low latency to Ireland).
    - SQLite with a Railway Persistent Volume supports only a single writer instance. Running more than one replica against the same SQLite file risks lock contention and database corruption; Railway volumes also require single-replica deployments.
    - During redeployments with an attached volume, Railway sends `SIGTERM` to stop the old container before starting the new container on the volume. `mise` handles `SIGTERM` by draining requests and running `PRAGMA wal_checkpoint(TRUNCATE)` before exiting so deploys do not leave uncommitted WAL frames behind.
+   - **GitHub auto-deploys & PR previews:** Connecting the GitHub repository (`main` branch) auto-deploys merged changes to `production`. Project-level PR preview environments (`prDeploys`) default to **off** (`false`) so open PRs do not spin up extra ephemeral containers/volumes unless explicitly enabled in Railway project settings.
+   - **Config as Code note:** `railway.json` is supported by Railway until `2027-01-01`; you can optionally migrate to Railway IaC (`.railway/railway.ts`) later with `railway config migrate`.
 
 ## Healthcheck verification
 
@@ -127,9 +133,50 @@ curl -fsS https://<your-service>.up.railway.app/api/health
 railway ssh -- rm -f /data/mise.db /data/mise.db-wal /data/mise.db-shm
 ```
 
-## Local container smoke test
+## Railway CLI quick reference
 
-You can build and test the exact production image locally with Docker:
+If you prefer managing the deployment from the [Railway CLI](https://docs.railway.com/guides/cli):
+
+```bash
+# Provision project, service, volume, variables, and public domain
+railway init --name mise
+railway add --service mise --json
+railway volume add --service mise --mount-path /data --json
+railway variable set NODE_ENV=production MISE_DB_PATH=/data/mise.db RAILWAY_RUN_UID=0 --service mise --skip-deploys
+railway domain --service mise --port 8080 --json
+
+# Optional: gate signups with a shared friends-and-family invite code
+railway variable set MISE_INVITE_CODE="<your-code>" --service mise
+
+# Deploy current branch and wait for terminal build verdict
+railway up --ci -m "Deploy mise"
+
+# Inspect live status, deployments, and runtime logs
+railway deployment list --service mise --limit 5 --json
+railway logs --service mise --lines 50
+```
+
+## Local production smoke test
+
+### Option A: Directly with Node 22 (no Docker required)
+
+Test the built production bundle, auth wall, invite code, and security headers against a throwaway SQLite file without touching `data/mise.db`:
+
+```bash
+npm run build
+NODE_ENV=production \
+MISE_AUTH_REQUIRED=true \
+MISE_INVITE_CODE=family-test \
+MISE_DB_PATH=/tmp/mise-prod-test.db \
+HOST=127.0.0.1 \
+npm start
+```
+
+Open `http://127.0.0.1:3847` (or set `HOST=0.0.0.0` to test from a phone on the same network/tailnet).
+
+### Option B: With Docker
+
+You can also build and test the exact production image locally with Docker:
 
 ```bash
 docker build -t mise:local .
