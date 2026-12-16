@@ -6,7 +6,7 @@ Self-hosted recipe, budgeting, nutrition, weekly meal planning, and Irish superm
 
 - `npm run dev` — start API server (`:3847`) and Vite client (`:5173`) concurrently
 - `npm run build` — build production client (`dist/client`) and typecheck
-- `npm start` — run production server on `127.0.0.1:3847` (serves API + built frontend; expose to iPhone over Tailscale with `tailscale serve --bg 3847` or override `HOST`)
+- `npm start` — run production server on `0.0.0.0:3847` (default when `NODE_ENV=production` or `RAILWAY_ENVIRONMENT` is set; local dev defaults to `127.0.0.1:3847`, and explicit `HOST` always overrides)
 - `npm test` — run Vitest unit, integration, invariant, and property-based suite
 - `npm run test:coverage` — run Vitest with V8 coverage and write machine-readable `coverage/coverage-summary.json` (gitignored)
 - `npm run test:e2e` — build client and run Playwright browser E2E smoke tests across desktop and mobile viewports against isolated temporary SQLite databases (`MISE_DB_PATH`)
