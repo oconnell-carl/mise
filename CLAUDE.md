@@ -1,6 +1,6 @@
 # mise
 
-Locally hosted recipe, budgeting, nutrition, weekly meal planning, and Irish supermarket shopping list app with Cooking for Engineers tabular recipe view.
+Self-hosted recipe, budgeting, nutrition, weekly meal planning, and Irish supermarket shopping list app with Cooking for Engineers tabular recipe view, supporting both local single-household hosting and multi-user Railway deployment.
 
 ## Commands
 
@@ -19,7 +19,7 @@ Locally hosted recipe, budgeting, nutrition, weekly meal planning, and Irish sup
 ## Architecture
 
 - `src/shared/` — pure domain modules (types, unit conversion, cost/nutrition/shopping list calculations, Cooking for Engineers `buildCfeTable`, weekly meal planner). Cannot import `client` or `server`.
-- `src/server/` — Express 5 API, `node:sqlite` persistence (`data/mise.db`), SSRF-safe read-only URL recipe importer, and polite read-only Irish supermarket price fetcher with local fallback. Cannot import `client`.
+- `src/server/` — Express 5 API, `node:sqlite` persistence (`data/mise.db` locally or `MISE_DB_PATH` such as `/data/mise.db` on a single-replica Railway Persistent Volume), SSRF-safe read-only URL recipe importer, and polite read-only Irish supermarket price fetcher with local fallback (multi-user deployment adds built-in `node:crypto.scrypt` + 30-day `HttpOnly` cookie auth and optional `MISE_INVITE_CODE` per `docs/decisions.md`). Cannot import `client`.
 - `src/client/` — React 19 + Tailwind CSS v4 mobile-first 4-tab UI (`Plan`, `Recipes`, `Shop`, `Profile`) with original `mise` editorial-kitchen design system (linen/ivory surfaces, espresso ink, burnt copper & dried herb accents, Fraunces + Instrument Sans typography), shared UI primitives in `src/client/components/ui/`, and lifecycle-safe hooks in `src/client/hooks/`. Cannot import `server`; `useEffect` and raw browser timers are confined to `src/client/hooks/` (and `src/client/download.ts` for blob/print cleanup).
 - `tests/` — Vitest unit, integration, structural invariant (`tests/invariants.test.ts`), and `fast-check` property-based tests (`tests/properties.test.ts`).
 - `e2e/` — Playwright browser E2E smoke suite (desktop and 390px mobile flows) running against per-test isolated temporary SQLite databases (`MISE_DB_PATH`).
@@ -37,4 +37,5 @@ Locally hosted recipe, budgeting, nutrition, weekly meal planning, and Irish sup
 - See `docs/intent.md` and `REVIEW.md`.
 - Single source of truth for recipes: Standard and Cooking for Engineers views both render from `recipe.ingredients` + `recipe.steps`.
 - Never silently exceed a weekly budget cap or include a blocked allergen.
-- Outbound network requests are strictly read-only public fetches (recipe URLs and public supermarket pages) with SSRF protection and clean local fallback.
+- Multi-user isolation & ownership: never leak one user's settings, meal plans, shopping check-offs, favourites, store-price overrides, or credentials to another user, and never allow non-owners to overwrite or delete another user's contributed recipes while keeping the community recipe library shared.
+- Outbound network requests are strictly read-only public fetches (recipe URLs and public Irish supermarket pages) with SSRF protection and clean local fallback; never send household data or credentials to third-party SaaS, analytics, or auth providers.
