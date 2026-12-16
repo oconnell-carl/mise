@@ -15,12 +15,23 @@ jobs:
         with:
           fetch-depth: 0
       - name: Fail if a holdout path changed
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HOLDOUT_PATH: 'holdout'
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "${{ github.base_ref }}"
-          changed="$(git diff --name-only "origin/${{ github.base_ref }}"...HEAD)"
-          printf '%s\n' "$changed"
-          if printf '%s\n' "$changed" | grep -qE '^holdout(/|$)'; then
-            echo "::error::A protected holdout path changed. Ask the owner before editing it."
+          git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          git diff -z --no-renames --name-only "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/changed.bin"
+          found=0
+          while IFS= read -r -d '' changed; do
+            printf '%q\n' "$changed"
+            case "$changed" in
+              "$HOLDOUT_PATH"|"$HOLDOUT_PATH"/*)
+                echo "::error::A protected holdout path changed. Ask the owner before editing it."
+                found=1
+                ;;
+            esac
+          done < "$RUNNER_TEMP/changed.bin"
+          if [ "$found" -ne 0 ]; then
             exit 1
           fi
