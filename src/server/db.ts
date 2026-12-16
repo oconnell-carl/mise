@@ -995,6 +995,19 @@ export class MiseDb {
     return Number(res.changes) > 0;
   }
 
+  private isAdminUser(userId: string): boolean {
+    const row = this.db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as
+      | { role: string }
+      | undefined;
+    return row?.role === 'admin';
+  }
+
+  private canMutateRecipe(ownerUserId: string | null, userId: string): boolean {
+    if (ownerUserId === userId) return true;
+    if (ownerUserId === null && userId === DEFAULT_USER_ID) return true;
+    return this.isAdminUser(userId);
+  }
+
   getRecipes(userId: string = DEFAULT_USER_ID): Recipe[] {
     const rows = this.db
       .prepare(
@@ -1002,10 +1015,9 @@ export class MiseDb {
          FROM recipes r
          LEFT JOIN user_recipe_favorites f
            ON f.recipe_id = r.id AND f.user_id = ?
-         WHERE r.owner_user_id IS NULL OR r.owner_user_id = ?
-         ORDER BY r.updated_at DESC`
+         ORDER BY r.updated_at DESC, r.id ASC`
       )
-      .all(userId, userId) as Array<{ data_json: string; is_favorite: number }>;
+      .all(userId) as Array<{ data_json: string; is_favorite: number }>;
     return rows.map((r) => ({
       ...(JSON.parse(r.data_json) as Recipe),
       isFavorite: r.is_favorite === 1,
@@ -1019,9 +1031,9 @@ export class MiseDb {
          FROM recipes r
          LEFT JOIN user_recipe_favorites f
            ON f.recipe_id = r.id AND f.user_id = ?
-         WHERE r.id = ? AND (r.owner_user_id IS NULL OR r.owner_user_id = ?)`
+         WHERE r.id = ?`
       )
-      .get(userId, id, userId) as { data_json: string; is_favorite: number } | undefined;
+      .get(userId, id) as { data_json: string; is_favorite: number } | undefined;
     if (!row) return null;
     return {
       ...(JSON.parse(row.data_json) as Recipe),
@@ -1042,16 +1054,12 @@ export class MiseDb {
       .prepare('SELECT owner_user_id FROM recipes WHERE id = ?')
       .get(recipe.id) as { owner_user_id: string | null } | undefined;
 
-    if (existing) {
-      const isOwner = existing.owner_user_id === userId;
-      const isSharedEditableByDefault = existing.owner_user_id === null && userId === DEFAULT_USER_ID;
-      if (!isOwner && !isSharedEditableByDefault) {
-        throw new RecipeOwnershipError(
-          existing.owner_user_id === null
-            ? `Cannot overwrite shared catalog recipe "${recipe.id}".`
-            : `Cannot overwrite recipe "${recipe.id}" owned by another user.`
-        );
-      }
+    if (existing && !this.canMutateRecipe(existing.owner_user_id, userId)) {
+      throw new RecipeOwnershipError(
+        existing.owner_user_id === null
+          ? `Cannot overwrite shared catalog recipe "${recipe.id}".`
+          : `Cannot overwrite recipe "${recipe.id}" owned by another user.`
+      );
     }
 
     const storedPayload: Recipe = { ...recipe, isFavorite: false };
@@ -1082,9 +1090,9 @@ export class MiseDb {
          FROM recipes r
          LEFT JOIN user_recipe_favorites f
            ON f.recipe_id = r.id AND f.user_id = ?
-         WHERE r.id = ? AND (r.owner_user_id IS NULL OR r.owner_user_id = ?)`
+         WHERE r.id = ?`
       )
-      .get(userId, recipeId, userId) as { data_json: string; is_favorite: number } | undefined;
+      .get(userId, recipeId) as { data_json: string; is_favorite: number } | undefined;
     if (!row) return null;
 
     const nextFavorite = row.is_favorite !== 1;
@@ -1096,14 +1104,14 @@ export class MiseDb {
   }
 
   deleteRecipe(id: string, userId: string = DEFAULT_USER_ID): boolean {
-    const res =
-      userId === DEFAULT_USER_ID
-        ? this.db
-            .prepare('DELETE FROM recipes WHERE id = ? AND (owner_user_id = ? OR owner_user_id IS NULL)')
-            .run(id, userId)
-        : this.db
-            .prepare('DELETE FROM recipes WHERE id = ? AND owner_user_id = ?')
-            .run(id, userId);
+    const existing = this.db
+      .prepare('SELECT owner_user_id FROM recipes WHERE id = ?')
+      .get(id) as { owner_user_id: string | null } | undefined;
+    if (!existing) return false;
+    if (!this.canMutateRecipe(existing.owner_user_id, userId)) {
+      return false;
+    }
+    const res = this.db.prepare('DELETE FROM recipes WHERE id = ?').run(id);
     return Number(res.changes) > 0;
   }
 

@@ -435,19 +435,46 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
     expect(unfavA?.isFavorite).toBe(false);
     expect(db.getRecipe('tuscan-chicken-pasta', userA.id)?.isFavorite).toBe(false);
 
-    const privateA = makeSampleRecipe('user-a-secret-curry', 'User A Secret Curry', true);
-    const privateB = makeSampleRecipe('user-b-secret-ramen', 'User B Secret Ramen', false);
-    db.saveRecipe(privateA, userA.id);
-    db.saveRecipe(privateB, userB.id);
+    const sharedCommunityA = makeSampleRecipe('user-a-community-curry', 'User A Community Curry', true);
+    const sharedCommunityB = makeSampleRecipe('user-b-community-ramen', 'User B Community Ramen', false);
+    db.saveRecipe(sharedCommunityA, userA.id);
+    db.saveRecipe(sharedCommunityB, userB.id);
 
-    expect(db.getRecipe(privateA.id, userA.id)).toEqual(privateA);
-    expect(db.getRecipe(privateA.id, userB.id)).toBeNull();
-    expect(db.getRecipe(privateA.id, DEFAULT_USER_ID)).toBeNull();
-    expect(db.getRecipes(userA.id).some((r) => r.id === privateA.id)).toBe(true);
-    expect(db.getRecipes(userA.id).some((r) => r.id === privateB.id)).toBe(false);
-    expect(db.getRecipes(userB.id).some((r) => r.id === privateB.id)).toBe(true);
-    expect(db.getRecipes(userB.id).some((r) => r.id === privateA.id)).toBe(false);
-    expect(db.toggleRecipeFavorite(privateA.id, userB.id)).toBeNull();
+    expect(db.getRecipe(sharedCommunityA.id, userA.id)).toEqual(sharedCommunityA);
+    expect(db.getRecipe(sharedCommunityA.id, userB.id)).toEqual({
+      ...sharedCommunityA,
+      isFavorite: false,
+    });
+    expect(db.getRecipe(sharedCommunityA.id, DEFAULT_USER_ID)).toEqual({
+      ...sharedCommunityA,
+      isFavorite: false,
+    });
+
+    const recipesForA = db.getRecipes(userA.id);
+    const recipesForB = db.getRecipes(userB.id);
+    expect(recipesForA.find((r) => r.id === sharedCommunityA.id)?.isFavorite).toBe(true);
+    expect(recipesForA.find((r) => r.id === sharedCommunityB.id)?.isFavorite).toBe(false);
+    expect(recipesForB.find((r) => r.id === sharedCommunityA.id)?.isFavorite).toBe(false);
+    expect(recipesForB.find((r) => r.id === sharedCommunityB.id)?.isFavorite).toBe(false);
+
+    const favCommunityAByB = db.toggleRecipeFavorite(sharedCommunityA.id, userB.id);
+    expect(favCommunityAByB).toEqual({ ...sharedCommunityA, isFavorite: true });
+    expect(db.getRecipe(sharedCommunityA.id, userB.id)?.isFavorite).toBe(true);
+    expect(db.getRecipe(sharedCommunityA.id, userA.id)?.isFavorite).toBe(true);
+    expect(db.getRecipe(sharedCommunityA.id, DEFAULT_USER_ID)?.isFavorite).toBe(false);
+
+    const unfavCommunityAByA = db.toggleRecipeFavorite(sharedCommunityA.id, userA.id);
+    expect(unfavCommunityAByA).toEqual({ ...sharedCommunityA, isFavorite: false });
+    expect(db.getRecipe(sharedCommunityA.id, userA.id)?.isFavorite).toBe(false);
+    expect(db.getRecipe(sharedCommunityA.id, userB.id)?.isFavorite).toBe(true);
+    expect(
+      db.getRecipes(userB.id).find((r) => r.id === sharedCommunityA.id)?.isFavorite
+    ).toBe(true);
+    expect(
+      db.getRecipes(userA.id).find((r) => r.id === sharedCommunityA.id)?.isFavorite
+    ).toBe(false);
+
+    expect(db.toggleRecipeFavorite('nonexistent-recipe-id', userB.id)).toBeNull();
 
     const baselineSharedChicken = db
       .getStorePrices('tesco-ie', userA.id)
@@ -512,7 +539,7 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
     ).toEqual(baselineSharedChicken);
   });
 
-  it('enforces recipe ownership for updates and deletes across private and shared catalog recipes', () => {
+  it('shares community recipes for read and favourites while enforcing creator and admin ownership on mutations', () => {
     const db = createMemoryDb();
     const userA = db.createUser({
       email: 'owner@example.com',
@@ -524,10 +551,22 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
       displayName: 'Intruder',
       passwordHash: 'hash-intruder',
     });
+    const adminUser = db.createUser({
+      email: 'admin@example.com',
+      displayName: 'Admin',
+      passwordHash: 'hash-admin',
+      role: 'admin',
+    });
 
-    const ownedRecipe = makeSampleRecipe('owner-private-pie', 'Owner Pie', true);
+    const ownedRecipe = makeSampleRecipe('owner-community-pie', 'Owner Pie', true);
     db.saveRecipe(ownedRecipe, userA.id);
     expect(db.getRecipeOwnerId(ownedRecipe.id)).toBe(userA.id);
+
+    expect(db.getRecipe(ownedRecipe.id, userB.id)).toEqual({ ...ownedRecipe, isFavorite: false });
+    expect(db.getRecipes(userB.id).some((r) => r.id === ownedRecipe.id)).toBe(true);
+    expect(db.toggleRecipeFavorite(ownedRecipe.id, userB.id)?.isFavorite).toBe(true);
+    expect(db.getRecipe(ownedRecipe.id, userA.id)?.isFavorite).toBe(true);
+    expect(db.getRecipe(ownedRecipe.id, userB.id)?.isFavorite).toBe(true);
 
     expect(() =>
       db.saveRecipe({ ...ownedRecipe, title: 'Hijacked By B' }, userB.id)
@@ -547,6 +586,7 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
     expect(db.deleteRecipe(ownedRecipe.id, userB.id)).toBe(false);
     expect(db.deleteRecipe(ownedRecipe.id, DEFAULT_USER_ID)).toBe(false);
     expect(db.deleteRecipe(sharedRecipe.id, userA.id)).toBe(false);
+    expect(db.deleteRecipe('does-not-exist', adminUser.id)).toBe(false);
     expect(db.getRecipe(ownedRecipe.id, userA.id)).not.toBeNull();
     expect(db.getRecipe(sharedRecipe.id, userB.id)).not.toBeNull();
 
@@ -558,14 +598,51 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
     };
     db.saveRecipe(updatedOwned, userA.id);
     expect(db.getRecipe(ownedRecipe.id, userA.id)).toEqual(updatedOwned);
+    expect(db.getRecipe(ownedRecipe.id, userB.id)).toEqual({
+      ...updatedOwned,
+      isFavorite: true,
+    });
+
+    db.saveRecipe(
+      {
+        ...updatedOwned,
+        title: 'Admin Curated Pie',
+        isFavorite: true,
+        updatedAt: '2026-12-12T11:00:00.000Z',
+      },
+      adminUser.id
+    );
+    expect(db.getRecipeOwnerId(ownedRecipe.id)).toBe(userA.id);
+    expect(db.getRecipe(ownedRecipe.id, adminUser.id)?.title).toBe('Admin Curated Pie');
+    expect(db.getRecipe(ownedRecipe.id, adminUser.id)?.isFavorite).toBe(true);
+    expect(db.getRecipe(ownedRecipe.id, userA.id)?.isFavorite).toBe(false);
+    expect(db.getRecipe(ownedRecipe.id, userB.id)?.isFavorite).toBe(true);
 
     db.toggleRecipeFavorite(ownedRecipe.id, userA.id);
     expect(db.deleteRecipe(ownedRecipe.id, userA.id)).toBe(true);
     expect(db.getRecipe(ownedRecipe.id, userA.id)).toBeNull();
+    expect(db.getRecipe(ownedRecipe.id, userB.id)).toBeNull();
     const favRow = db.db
       .prepare('SELECT COUNT(*) as c FROM user_recipe_favorites WHERE recipe_id = ?')
       .get(ownedRecipe.id) as { c: number };
     expect(favRow.c).toBe(0);
+
+    const adminModeratedRecipe = makeSampleRecipe('user-a-moderated-stew', 'User A Stew', false);
+    db.saveRecipe(adminModeratedRecipe, userA.id);
+    expect(db.deleteRecipe(adminModeratedRecipe.id, adminUser.id)).toBe(true);
+    expect(db.getRecipe(adminModeratedRecipe.id, userA.id)).toBeNull();
+
+    db.saveRecipe(
+      {
+        ...sharedRecipe,
+        title: 'Admin Updated Tuscan Pasta',
+        isFavorite: false,
+        updatedAt: '2026-12-12T12:00:00.000Z',
+      },
+      adminUser.id
+    );
+    expect(db.getRecipeOwnerId(sharedRecipe.id)).toBeNull();
+    expect(db.getRecipe(sharedRecipe.id, userA.id)?.title).toBe('Admin Updated Tuscan Pasta');
 
     const defaultShared = db.getRecipe(sharedRecipe.id, DEFAULT_USER_ID)!;
     db.saveRecipe({ ...defaultShared, isFavorite: !defaultShared.isFavorite }, DEFAULT_USER_ID);
@@ -574,6 +651,9 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
     );
     expect(db.getRecipe(sharedRecipe.id, userA.id)?.isFavorite).toBe(false);
     expect(db.getRecipe(sharedRecipe.id, userB.id)?.isFavorite).toBe(false);
+
+    expect(db.deleteRecipe(sharedRecipe.id, adminUser.id)).toBe(true);
+    expect(db.getRecipe(sharedRecipe.id, DEFAULT_USER_ID)).toBeNull();
   });
 
   it('migrates a populated v3 SQLite database cleanly and idempotently to v4 with zero data loss', () => {
@@ -765,11 +845,17 @@ describe('MiseDb multi-user schema, tenant isolation, and v3-to-v4 migration', (
     expect(migrated.getMealPlans(newUser.id)).toEqual([]);
     expect(migrated.getCheckedKeys('2026-12-07', newUser.id).size).toBe(0);
     expect(migrated.getRecipe(editedSeedRecipe.id, newUser.id)?.isFavorite).toBe(false);
-    expect(migrated.getRecipe(customFavRecipe.id, newUser.id)).toBeNull();
-    expect(migrated.getRecipes(newUser.id).length).toBe(seedRecipes.length);
+    expect(migrated.getRecipe(customFavRecipe.id, newUser.id)).toEqual({
+      ...customFavRecipe,
+      isFavorite: false,
+    });
+    expect(migrated.getRecipes(newUser.id).length).toBe(seedRecipes.length + 2);
+    expect(migrated.toggleRecipeFavorite(customFavRecipe.id, newUser.id)?.isFavorite).toBe(true);
+    expect(migrated.getRecipe(customFavRecipe.id, DEFAULT_USER_ID)?.isFavorite).toBe(true);
     expect(() =>
       migrated.saveRecipe({ ...customFavRecipe, title: 'Friend Overwrite' }, newUser.id)
     ).toThrow(RecipeOwnershipError);
+    expect(migrated.deleteRecipe(customFavRecipe.id, newUser.id)).toBe(false);
 
     expect(migrated.deleteRecipe(customFavRecipe.id)).toBe(true);
     const orphanedFavs = migrated.db
