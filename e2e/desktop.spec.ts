@@ -474,4 +474,89 @@ test.describe('Desktop core flows', () => {
     expect(eightStageMetrics.scrollWidth).toBeGreaterThan(eightStageMetrics.clientWidth);
     expect(eightStageMetrics.pageScrollWidth).toBeLessThanOrEqual(eightStageMetrics.viewportWidth);
   });
+
+  test('commits ProfileTab weekly budget changes on blur and skips settings writes when unchanged', async ({
+    page,
+    appServer,
+  }) => {
+    await page.goto(appServer.baseUrl);
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    await page
+      .getByRole('navigation', { name: 'Primary navigation' })
+      .getByRole('button', { name: 'Profile' })
+      .click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Preferences & stores' })
+    ).toBeVisible();
+
+    const budgetInput = page.getByLabel('Weekly Budget Cap (EUR)');
+    const savedWeeklyCap = page.getByText('Weekly cap', { exact: true }).locator('..');
+    await expect(budgetInput).toBeVisible();
+    await expect(budgetInput).toHaveValue('80');
+    await expect(savedWeeklyCap).toContainText('€80.00');
+
+    const settingsUpdates: Array<Record<string, unknown>> = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/settings') {
+        settingsUpdates.push(request.postDataJSON() as Record<string, unknown>);
+      }
+    });
+
+    await budgetInput.focus();
+    await budgetInput.blur();
+    await budgetInput.fill('125');
+    await budgetInput.fill('80');
+    await budgetInput.blur();
+    await page.waitForLoadState('networkidle');
+    expect(settingsUpdates).toEqual([]);
+
+    const updateTo125 = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'PUT' &&
+        new URL(res.url()).pathname === '/api/settings' &&
+        res.status() === 200,
+      { timeout: 5_000 }
+    );
+    await budgetInput.fill('125');
+    expect(settingsUpdates).toEqual([]);
+    await budgetInput.blur();
+    await updateTo125;
+
+    await expect(savedWeeklyCap).toContainText('€125.00');
+    await expect(budgetInput).toHaveValue('125');
+    expect(settingsUpdates).toEqual([{ weeklyBudgetEur: 125 }]);
+
+    await budgetInput.focus();
+    await budgetInput.blur();
+    await page.waitForLoadState('networkidle');
+    expect(settingsUpdates).toEqual([{ weeklyBudgetEur: 125 }]);
+
+    const clampTo1000 = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'PUT' &&
+        new URL(res.url()).pathname === '/api/settings' &&
+        res.status() === 200,
+      { timeout: 5_000 }
+    );
+    await budgetInput.fill('2000');
+    await budgetInput.blur();
+    await clampTo1000;
+
+    await expect(savedWeeklyCap).toContainText('€1000.00');
+    await expect(budgetInput).toHaveValue('1000');
+    expect(settingsUpdates).toEqual([{ weeklyBudgetEur: 125 }, { weeklyBudgetEur: 1000 }]);
+
+    await budgetInput.focus();
+    await budgetInput.blur();
+    await page.waitForLoadState('networkidle');
+    expect(settingsUpdates).toEqual([{ weeklyBudgetEur: 125 }, { weeklyBudgetEur: 1000 }]);
+
+    await page.reload();
+    await page
+      .getByRole('navigation', { name: 'Primary navigation' })
+      .getByRole('button', { name: 'Profile' })
+      .click();
+    await expect(page.getByLabel('Weekly Budget Cap (EUR)')).toHaveValue('1000');
+  });
 });
