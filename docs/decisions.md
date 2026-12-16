@@ -28,3 +28,25 @@ constraints here rather than in inline code comments (`mise/no-comments`).
   `npm test`, `npm run build`, and `npm run verify:runtime` so every pull request
   proves static guardrails, unit/property invariants, production bundle build,
   and end-to-end loopback API/DB flows.
+
+## 2026-12-16 — Multi-user Railway Hobby hosting with SQLite WAL and built-in auth
+
+- Owner-approved scope expansion from local-only single-household hosting to
+  supporting both local single-household hosting (MacBook/NUC over Tailscale)
+  and self-hosted multi-user production hosting on Railway Hobby for friends and
+  family.
+- **Persistence & topology**: SQLite in WAL mode via `node:sqlite` on a Railway
+  Persistent Volume (`/data/mise.db` via `MISE_DB_PATH`), strictly **single
+  replica** so there are no concurrent multi-node SQLite writers and zero
+  external database dependencies. Local zero-key boot (`data/mise.db`, D40) is
+  preserved unchanged.
+- **Authentication & signup gating**: Built-in email + password authentication
+  using Node's `node:crypto.scrypt` password hashing and 30-day `HttpOnly`
+  session cookies, plus an optional `MISE_INVITE_CODE` environment variable to
+  gate new signups. Uses zero external auth SaaS, OAuth providers, or paid keys.
+- **Community library & per-user isolation**: Recipes live in a shared community
+  library where any user can browse, scale, and favourite recipes, while edit
+  and delete permissions on user-contributed recipes are strictly restricted to
+  their creator. Household settings, weekly meal plans, shopping list
+  check-offs, recipe favourites, store-price overrides, and auth credentials are
+  strictly isolated per user and never leaked across accounts.
