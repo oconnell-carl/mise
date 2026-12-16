@@ -352,7 +352,7 @@ function AccountSettingsCard({
                       setCurrentPassword(e.target.value);
                       setPasswordError(null);
                     }}
-                    className="h-10 w-full rounded-xl border border-rule bg-ivory px-3 text-sm text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                    className="h-10 w-full rounded-xl border border-rule bg-ivory px-3 text-base text-ink placeholder:text-ash focus:border-ink focus:outline-none sm:text-sm"
                   />
                 </label>
 
@@ -371,7 +371,7 @@ function AccountSettingsCard({
                       setNewPassword(e.target.value);
                       setPasswordError(null);
                     }}
-                    className="h-10 w-full rounded-xl border border-rule bg-ivory px-3 text-sm text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                    className="h-10 w-full rounded-xl border border-rule bg-ivory px-3 text-base text-ink placeholder:text-ash focus:border-ink focus:outline-none sm:text-sm"
                   />
                 </label>
 
@@ -390,7 +390,7 @@ function AccountSettingsCard({
                       setConfirmPassword(e.target.value);
                       setPasswordError(null);
                     }}
-                    className="h-10 w-full rounded-xl border border-rule bg-ivory px-3 text-sm text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                    className="h-10 w-full rounded-xl border border-rule bg-ivory px-3 text-base text-ink placeholder:text-ash focus:border-ink focus:outline-none sm:text-sm"
                   />
                 </label>
               </div>
