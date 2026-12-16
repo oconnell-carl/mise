@@ -119,6 +119,7 @@ export interface CreateAppOptions {
   secureCookies?: boolean;
   trustProxy?: boolean | number | string;
   rateLimits?: SecurityRateLimitConfig;
+  isProduction?: boolean;
 }
 
 interface RequestAuthState {
@@ -1647,6 +1648,41 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   const cwdClientDist = path.resolve(process.cwd(), 'dist/client');
   const localClientDist = path.resolve(import.meta.dirname, '../../dist/client');
   const clientDist = fs.existsSync(cwdClientDist) ? cwdClientDist : localClientDist;
+  const isProduction = options?.isProduction ?? process.env.NODE_ENV === 'production';
+
+  const resolveStaticAsset = (fileName: string): string | undefined => {
+    const candidates = [
+      clientDist,
+      path.resolve(import.meta.dirname, '../../public'),
+      path.resolve(process.cwd(), 'public'),
+    ];
+    return candidates
+      .map((dir) => path.join(dir, fileName))
+      .find((candidate) => fs.existsSync(candidate));
+  };
+
+  app.get('/favicon.ico', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const filePath = resolveStaticAsset('favicon.ico');
+    if (!filePath) {
+      res.status(204).end();
+      return;
+    }
+    res.type('image/x-icon');
+    res.sendFile(filePath, { dotfiles: 'allow' });
+  });
+
+  app.get('/manifest.webmanifest', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const filePath = resolveStaticAsset('manifest.webmanifest');
+    if (!filePath) {
+      res.status(204).end();
+      return;
+    }
+    res.type('application/manifest+json');
+    res.sendFile(filePath, { dotfiles: 'allow' });
+  });
+
   if (fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get(/^(?!\/api\/).*/, (_req, res) => {
@@ -1654,10 +1690,22 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     });
   }
 
-  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error('[mise] Unhandled route error:', err);
+  app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        scope: 'mise',
+        message,
+        method: req.method,
+        path: req.path,
+        stack: err instanceof Error ? err.stack : undefined,
+      })
+    );
     if (res.headersSent) return;
-    res.status(500).json({ error: err instanceof Error ? err.message : 'Internal server error.' });
+    res.status(500).json({
+      error: isProduction ? 'Internal server error.' : err instanceof Error ? err.message : 'Internal server error.',
+    });
   });
 
   return app;
