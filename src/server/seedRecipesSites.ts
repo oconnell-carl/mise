@@ -289,7 +289,7 @@ export function buildSiteSeedRecipes(nowIso: string): Recipe[] {
       cookMin: 22,
       cuisine: 'Italian',
       inspiredBy: 'NYT Cooking',
-      isFavorite: true,
+      isFavorite: false,
       dietaryTags: ['vegetarian', 'budget'],
       appliances: ['oven'],
       ingredients: [

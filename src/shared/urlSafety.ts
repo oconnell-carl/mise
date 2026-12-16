@@ -1,4 +1,5 @@
-export const LOCAL_RECIPE_IMAGE_RE = /^\/api\/recipe-images\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/;
+export const LOCAL_RECIPE_IMAGE_RE =
+  /^\/api\/recipe-images\/[a-z0-9-]+\.(jpg|jpeg|png|webp)(\?v=[0-9]+)?$/;
 
 const IPV4_DOTTED_RE =
   /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;

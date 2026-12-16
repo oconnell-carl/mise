@@ -107,7 +107,12 @@ describe('recipeDisplay helpers', () => {
     expect(safeExternalUrl('/api/recipe-images/tuscan-chicken-pasta.jpg')).toBe(
       '/api/recipe-images/tuscan-chicken-pasta.jpg'
     );
+    expect(safeExternalUrl('/api/recipe-images/tuscan-chicken-pasta.jpg?v=2')).toBe(
+      '/api/recipe-images/tuscan-chicken-pasta.jpg?v=2'
+    );
 
+    expect(safeExternalUrl('/api/recipe-images/tuscan-chicken-pasta.jpg?v=abc')).toBeNull();
+    expect(safeExternalUrl('/api/recipe-images/tuscan-chicken-pasta.jpg?v=2&x=1')).toBeNull();
     expect(safeExternalUrl('/api/recipe-images/../secret.txt')).toBeNull();
     expect(safeExternalUrl('/api/recipe-images/..\\secret.txt')).toBeNull();
     expect(safeExternalUrl('/api/recipe-images/%2e%2e/health')).toBeNull();

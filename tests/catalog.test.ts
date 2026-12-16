@@ -8,8 +8,10 @@ import { buildCfeTable } from '../src/shared/cfe.js';
 import { IRISH_STORES, type Recipe } from '../src/shared/types.js';
 import { CURRENT_SCHEMA_VERSION, MiseDb } from '../src/server/db.js';
 import {
+  buildSeedRecipeImageUrl,
   buildSeedRecipes,
   buildSeedStorePrices,
+  buildV5SeedRecipes,
   SEED_INGREDIENTS,
   SEED_RECIPE_IMAGES,
 } from '../src/server/seedData.js';
@@ -152,7 +154,7 @@ describe('expanded recipe catalog', () => {
   it('bundles a crisp landscape JPEG hero photo (>= 800px wide) on disk for every seeded recipe', () => {
     const expectedFiles = new Set<string>();
     for (const recipe of recipes) {
-      expect(recipe.imageUrl, `${recipe.id} missing imageUrl`).toBe(`/api/recipe-images/${recipe.id}.jpg`);
+      expect(recipe.imageUrl, `${recipe.id} missing imageUrl`).toBe(buildSeedRecipeImageUrl(recipe.id));
       expect(SEED_RECIPE_IMAGES[recipe.id]).toBe(recipe.imageUrl);
 
       const fileName = `${recipe.id}.jpg`;
@@ -599,11 +601,11 @@ describe('MiseDb idempotent catalog migrations', () => {
     }
   });
 
-  it('upgrades an existing v4 database to v5 non-destructively, syncing new ingredients, prices, and 100 community recipes', () => {
+  it('upgrades an existing v4 database to v5 non-destructively, syncing only v5 additions, refreshing legacy image cache keys, and never resurrecting deleted pre-v5 recipes', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-v4-to-v5-'));
     const dbPath = path.join(tmpDir, 'mise.db');
     const allSeedRecipes = buildSeedRecipes('2026-12-16T00:00:00.000Z');
-    const newV5Ids = allSeedRecipes.slice(60).map((r) => r.id);
+    const newV5Ids = buildV5SeedRecipes('2026-12-16T00:00:00.000Z').map((r) => r.id);
 
     let initial: MiseDb | undefined;
     let upgraded: MiseDb | undefined;
@@ -619,6 +621,7 @@ describe('MiseDb idempotent catalog migrations', () => {
         ...allSeedRecipes[0]!,
         id: 'member-family-curry',
         title: 'Member Family Curry',
+        imageUrl: 'https://example.com/custom-curry.jpg',
         isFavorite: false,
       };
       initial.saveRecipe(customRecipe, member.id);
@@ -627,11 +630,23 @@ describe('MiseDb idempotent catalog migrations', () => {
       const editedSeed: Recipe = {
         ...allSeedRecipes[0]!,
         title: 'Customised Tuscan Chicken Pasta',
+        imageUrl: '/api/recipe-images/tuscan-chicken-pasta.jpg',
         isFavorite: false,
       };
       initial.db
         .prepare('UPDATE recipes SET data_json = ? WHERE id = ?')
         .run(JSON.stringify(editedSeed), editedSeed.id);
+
+      const customImageSeed: Recipe = {
+        ...allSeedRecipes[1]!,
+        imageUrl: 'https://example.com/my-custom-dahl.jpg',
+        isFavorite: false,
+      };
+      initial.db
+        .prepare('UPDATE recipes SET data_json = ? WHERE id = ?')
+        .run(JSON.stringify(customImageSeed), customImageSeed.id);
+
+      initial.db.prepare('DELETE FROM recipes WHERE id = ?').run('irish-beef-and-stout-pie');
 
       const deleteRecipe = initial.db.prepare('DELETE FROM recipes WHERE id = ?');
       for (const id of newV5Ids) {
@@ -648,20 +663,31 @@ describe('MiseDb idempotent catalog migrations', () => {
       expect(ver.user_version).toBe(CURRENT_SCHEMA_VERSION);
       expect(upgraded.getIngredients().some((i) => i.id === 'prawns')).toBe(true);
       expect(upgraded.getStorePrices('tesco-ie').some((p) => p.ingredientId === 'prawns')).toBe(true);
-      expect(upgraded.getRecipes(member.id).length).toBe(allSeedRecipes.length + 1);
+      expect(upgraded.getRecipes(member.id).length).toBe(allSeedRecipes.length);
+      expect(upgraded.getRecipe('irish-beef-and-stout-pie', member.id)).toBeNull();
       expect(upgraded.getRecipe('ramsay-crispy-skin-salmon-crushed-potatoes', member.id)).not.toBeNull();
       expect(upgraded.getRecipeOwnerId('ramsay-crispy-skin-salmon-crushed-potatoes')).toBeNull();
       expect(upgraded.getRecipe('member-family-curry', member.id)?.title).toBe('Member Family Curry');
+      expect(upgraded.getRecipe('member-family-curry', member.id)?.imageUrl).toBe(
+        'https://example.com/custom-curry.jpg'
+      );
       expect(upgraded.getRecipeOwnerId('member-family-curry')).toBe(member.id);
       expect(upgraded.getRecipe('tuscan-chicken-pasta', member.id)?.title).toBe(
         'Customised Tuscan Chicken Pasta'
       );
+      expect(upgraded.getRecipe('tuscan-chicken-pasta', member.id)?.imageUrl).toBe(
+        buildSeedRecipeImageUrl('tuscan-chicken-pasta')
+      );
       expect(upgraded.getRecipe('tuscan-chicken-pasta', member.id)?.isFavorite).toBe(true);
+      expect(upgraded.getRecipe(customImageSeed.id, member.id)?.imageUrl).toBe(
+        'https://example.com/my-custom-dahl.jpg'
+      );
       upgraded.close();
       upgraded = undefined;
 
       reopened = new MiseDb(dbPath);
-      expect(reopened.getRecipes().length).toBe(allSeedRecipes.length + 1);
+      expect(reopened.getRecipes().length).toBe(allSeedRecipes.length);
+      expect(reopened.getRecipe('irish-beef-and-stout-pie')).toBeNull();
       reopened.close();
       reopened = undefined;
     } finally {

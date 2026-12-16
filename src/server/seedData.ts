@@ -794,10 +794,23 @@ export function buildSeedRecipes(nowIso: string): Recipe[] {
 
   return allRecipes.map((r) => ({
     ...r,
-    imageUrl: `/api/recipe-images/${r.id}.jpg`,
+    imageUrl: buildSeedRecipeImageUrl(r.id),
+  }));
+}
+
+export const SEED_RECIPE_IMAGE_VERSION = 2;
+
+export function buildSeedRecipeImageUrl(recipeId: string): string {
+  return `/api/recipe-images/${recipeId}.jpg?v=${SEED_RECIPE_IMAGE_VERSION}`;
+}
+
+export function buildV5SeedRecipes(nowIso: string): Recipe[] {
+  return [...buildChefSeedRecipes(nowIso), ...buildSiteSeedRecipes(nowIso)].map((r) => ({
+    ...r,
+    imageUrl: buildSeedRecipeImageUrl(r.id),
   }));
 }
 
 export const SEED_RECIPE_IMAGES: Record<string, string> = Object.fromEntries(
-  buildSeedRecipes('2026-01-01T00:00:00.000Z').map((r) => [r.id, `/api/recipe-images/${r.id}.jpg`])
+  buildSeedRecipes('2026-01-01T00:00:00.000Z').map((r) => [r.id, buildSeedRecipeImageUrl(r.id)])
 );

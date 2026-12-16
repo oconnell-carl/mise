@@ -578,7 +578,7 @@ export function buildChefSeedRecipes(nowIso: string): Recipe[] {
       cookMin: 22,
       cuisine: 'Middle Eastern',
       inspiredBy: 'J. Kenji López-Alt',
-      isFavorite: true,
+      isFavorite: false,
       dietaryTags: ['gluten-free', 'high-protein'],
       appliances: ['hob'],
       ingredients: [

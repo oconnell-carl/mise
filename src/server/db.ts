@@ -14,7 +14,14 @@ import {
   type UserRole,
   type UserSessionInfo,
 } from '../shared/types.js';
-import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS, SEED_RECIPE_IMAGES } from './seedData.js';
+import {
+  buildSeedRecipeImageUrl,
+  buildSeedRecipes,
+  buildSeedStorePrices,
+  buildV5SeedRecipes,
+  SEED_INGREDIENTS,
+  SEED_RECIPE_IMAGES,
+} from './seedData.js';
 
 export const DEFAULT_USER_ID = 'local-default';
 export const DEFAULT_USER_EMAIL = 'local@mise.internal';
@@ -566,9 +573,28 @@ export class MiseDb {
         INSERT OR IGNORE INTO recipes (id, owner_user_id, data_json, updated_at)
         VALUES (?, NULL, ?, ?)
       `);
-      for (const seedRecipe of buildSeedRecipes(nowIso)) {
+      for (const seedRecipe of buildV5SeedRecipes(nowIso)) {
         const storedRecipe: Recipe = { ...seedRecipe, isFavorite: false };
         insertRecipe.run(seedRecipe.id, JSON.stringify(storedRecipe), seedRecipe.updatedAt);
+      }
+
+      const updateRecipeJson = this.db.prepare('UPDATE recipes SET data_json = ? WHERE id = ?');
+      const existingRows = this.db
+        .prepare('SELECT id, data_json FROM recipes WHERE owner_user_id IS NULL')
+        .all() as Array<{ id: string; data_json: string }>;
+      for (const row of existingRows) {
+        if (!Object.hasOwn(SEED_RECIPE_IMAGES, row.id)) continue;
+        try {
+          const parsed = JSON.parse(row.data_json) as Recipe;
+          const legacyUnversioned = `/api/recipe-images/${row.id}.jpg`;
+          const currentVersioned = buildSeedRecipeImageUrl(row.id);
+          if (parsed.imageUrl === legacyUnversioned && currentVersioned !== legacyUnversioned) {
+            parsed.imageUrl = currentVersioned;
+            updateRecipeJson.run(JSON.stringify(parsed), row.id);
+          }
+        } catch {
+          continue;
+        }
       }
 
       this.db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`);
