@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   Wallet,
   Utensils,
@@ -11,6 +11,11 @@ import {
   RotateCcw,
   Users,
   ShieldAlert,
+  User,
+  KeyRound,
+  LogOut,
+  LogIn,
+  Check,
 } from 'lucide-react';
 import {
   ALL_ALLERGENS,
@@ -18,9 +23,11 @@ import {
   ALL_DIETARY_TAGS,
   type Allergen,
   type Appliance,
+  type ChangePasswordRequest,
   type DietaryTag,
   type HouseholdSettings,
   type IngredientCatalogItem,
+  type PublicUser,
   type StoreId,
   type StoreInfo,
   type StorePrice,
@@ -30,6 +37,7 @@ import {
 import { INGREDIENT_BOUNDS } from '../../shared/ingredientResolution.js';
 import { formatEur } from '../../shared/units.js';
 import { safeExternalUrl } from '../recipeDisplay.js';
+import { AUTH_PASSWORD_MAX_LENGTH, AUTH_PASSWORD_MIN_LENGTH } from './AuthScreen.js';
 import {
   CurvedHeader,
   InkButton,
@@ -47,6 +55,8 @@ interface ProfileTabProps {
   ingredients: IngredientCatalogItem[];
   prices: StorePrice[];
   refreshingStore: boolean;
+  authUser?: PublicUser | null;
+  authRequired?: boolean;
   onUpdateSettings: (patch: Partial<HouseholdSettings>) => Promise<void>;
   onRefreshStore: (storeId: StoreId) => Promise<void>;
   onOpenProductPicker: (ing: IngredientCatalogItem) => void;
@@ -56,6 +66,52 @@ interface ProfileTabProps {
     payload: { priceEur: number; packSize: number }
   ) => Promise<void>;
   onRestartOnboarding: () => void;
+  onSignOut?: () => Promise<void>;
+  onChangePassword?: (payload: ChangePasswordRequest) => Promise<void>;
+  onOpenAuth?: () => void;
+}
+
+export interface PasswordChangeDraft {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+export type PasswordChangeValidationResult =
+  | { ok: true; payload: ChangePasswordRequest }
+  | { ok: false; error: string };
+
+export function validatePasswordChangeDraft(
+  draft: PasswordChangeDraft
+): PasswordChangeValidationResult {
+  if (!draft.currentPassword) {
+    return { ok: false, error: 'Enter your current password.' };
+  }
+  if (
+    draft.newPassword.length < AUTH_PASSWORD_MIN_LENGTH ||
+    draft.newPassword.length > AUTH_PASSWORD_MAX_LENGTH
+  ) {
+    return {
+      ok: false,
+      error: `New password must be ${AUTH_PASSWORD_MIN_LENGTH}–${AUTH_PASSWORD_MAX_LENGTH} characters.`,
+    };
+  }
+  if (draft.newPassword !== draft.confirmPassword) {
+    return { ok: false, error: 'New passwords do not match.' };
+  }
+  if (draft.currentPassword === draft.newPassword) {
+    return {
+      ok: false,
+      error: 'Choose a new password different from your current password.',
+    };
+  }
+  return {
+    ok: true,
+    payload: {
+      currentPassword: draft.currentPassword,
+      newPassword: draft.newPassword,
+    },
+  };
 }
 
 export type BudgetCommit = { budgetDraft: number; persist: boolean };
@@ -112,6 +168,261 @@ export function parseStorePriceDraft(draft: {
   return { ok: true, priceEur: roundedPriceEur, packSize };
 }
 
+interface AccountSettingsCardProps {
+  authUser: PublicUser | null;
+  authRequired: boolean;
+  onSignOut?: () => Promise<void>;
+  onChangePassword?: (payload: ChangePasswordRequest) => Promise<void>;
+  onOpenAuth?: () => void;
+}
+
+function AccountSettingsCard({
+  authUser,
+  authRequired,
+  onSignOut,
+  onChangePassword,
+  onOpenAuth,
+}: AccountSettingsCardProps) {
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
+
+  const resetPasswordForm = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordError(null);
+    setShowPasswordForm(false);
+  };
+
+  const handleSignOutClick = async () => {
+    if (!onSignOut || signingOut) return;
+    setSigningOut(true);
+    setSignOutError(null);
+    try {
+      await onSignOut();
+    } catch (err) {
+      setSignOutError(err instanceof Error ? err.message : 'Could not sign out. Please try again.');
+      setSigningOut(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!onChangePassword || savingPassword) return;
+    const validation = validatePasswordChangeDraft({
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    });
+    if (!validation.ok) {
+      setPasswordError(validation.error);
+      return;
+    }
+    setSavingPassword(true);
+    setPasswordError(null);
+    setPasswordNotice(null);
+    try {
+      await onChangePassword(validation.payload);
+      resetPasswordForm();
+      setPasswordNotice('Password updated. Your session stays signed in on this device.');
+    } catch (err) {
+      setPasswordError(
+        err instanceof Error ? err.message : 'Could not update your password. Please try again.'
+      );
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  if (!authUser) {
+    if (authRequired) return null;
+    return (
+      <SettingsCard
+        title="Account"
+        subtitle="Local household mode — no sign-in is required on this device."
+        icon={<User className="h-5 w-5 stroke-[1.5]" />}
+        action={
+          onOpenAuth ? (
+            <PrimaryButton size="sm" onClick={onOpenAuth}>
+              <LogIn className="h-3.5 w-3.5 stroke-[1.75]" />
+              Sign In / Create Account
+            </PrimaryButton>
+          ) : undefined
+        }
+      >
+        <p className="text-xs leading-relaxed text-umber">
+          Your meal plans, saved recipes, and supermarket prices are stored in your local household.
+          Sign in or create an account anytime to keep separate personal plans.
+        </p>
+      </SettingsCard>
+    );
+  }
+
+  return (
+    <SettingsCard
+      title="Account"
+      subtitle="Your weekly meal plans, recipes, and grocery check-offs stay saved to your account."
+      icon={<User className="h-5 w-5 stroke-[1.5]" />}
+      action={
+        onSignOut ? (
+          <SecondaryButton size="sm" disabled={signingOut} onClick={() => void handleSignOutClick()}>
+            <LogOut className="h-3.5 w-3.5 stroke-[1.75]" />
+            {signingOut ? 'Signing out…' : 'Sign Out'}
+          </SecondaryButton>
+        ) : undefined
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rule bg-linen/70 p-4">
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold text-ink">{authUser.displayName}</div>
+          <div className="break-all text-xs text-umber">{authUser.email}</div>
+        </div>
+        <TagPill variant="herb">{authUser.role === 'admin' ? 'Host' : 'Signed in'}</TagPill>
+      </div>
+
+      {signOutError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2 text-xs font-medium text-danger"
+        >
+          {signOutError}
+        </div>
+      )}
+
+      {passwordNotice && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-herb/25 bg-herb-soft px-3.5 py-2.5 text-xs font-medium text-ink"
+        >
+          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-herb text-ivory">
+            <Check className="h-2.5 w-2.5 stroke-[2.5]" />
+          </span>
+          <span>{passwordNotice}</span>
+        </div>
+      )}
+
+      {onChangePassword && (
+        <div>
+          {!showPasswordForm ? (
+            <SecondaryButton
+              size="sm"
+              onClick={() => {
+                setPasswordNotice(null);
+                setPasswordError(null);
+                setShowPasswordForm(true);
+              }}
+            >
+              <KeyRound className="h-3.5 w-3.5 stroke-[1.75]" />
+              Change password
+            </SecondaryButton>
+          ) : (
+            <form
+              onSubmit={handlePasswordSubmit}
+              noValidate
+              className="space-y-3 rounded-xl border border-rule bg-linen/70 p-4"
+            >
+              <div className="text-xs font-semibold text-ink">Change password</div>
+
+              {passwordError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2 text-xs font-medium text-danger"
+                >
+                  {passwordError}
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="space-y-1 text-xs">
+                  <span className="font-medium text-umber">Current password</span>
+                  <input
+                    id="profile-current-password"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => {
+                      setCurrentPassword(e.target.value);
+                      setPasswordError(null);
+                    }}
+                    className="h-10 w-full rounded-xl border border-rule bg-ivory px-3 text-sm text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                  />
+                </label>
+
+                <label className="space-y-1 text-xs">
+                  <span className="font-medium text-umber">New password</span>
+                  <input
+                    id="profile-new-password"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    minLength={AUTH_PASSWORD_MIN_LENGTH}
+                    maxLength={AUTH_PASSWORD_MAX_LENGTH}
+                    placeholder="At least 8 characters"
+                    value={newPassword}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      setPasswordError(null);
+                    }}
+                    className="h-10 w-full rounded-xl border border-rule bg-ivory px-3 text-sm text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                  />
+                </label>
+
+                <label className="space-y-1 text-xs">
+                  <span className="font-medium text-umber">Confirm new password</span>
+                  <input
+                    id="profile-confirm-password"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    minLength={AUTH_PASSWORD_MIN_LENGTH}
+                    maxLength={AUTH_PASSWORD_MAX_LENGTH}
+                    placeholder="Repeat new password"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      setPasswordError(null);
+                    }}
+                    className="h-10 w-full rounded-xl border border-rule bg-ivory px-3 text-sm text-ink placeholder:text-ash focus:border-ink focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <InkButton type="submit" size="sm" disabled={savingPassword}>
+                  {savingPassword ? 'Updating…' : 'Update password'}
+                </InkButton>
+                <SecondaryButton
+                  type="button"
+                  size="sm"
+                  disabled={savingPassword}
+                  onClick={resetPasswordForm}
+                >
+                  Cancel
+                </SecondaryButton>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+    </SettingsCard>
+  );
+}
+
+function profileHeaderDescription(authUser: PublicUser | null): string {
+  if (authUser) {
+    return `Signed in as ${authUser.displayName} — your budget caps, dietary rules, and Irish supermarket prices stay saved to your account.`;
+  }
+  return 'Everything stays local on your device — budget caps, dietary rules, and Irish supermarket prices.';
+}
+
 export function ProfileTab({
   settings,
   stores,
@@ -119,11 +430,16 @@ export function ProfileTab({
   ingredients,
   prices,
   refreshingStore,
+  authUser = null,
+  authRequired = false,
   onUpdateSettings,
   onRefreshStore,
   onOpenProductPicker,
   onSavePrice,
   onRestartOnboarding,
+  onSignOut,
+  onChangePassword,
+  onOpenAuth,
 }: ProfileTabProps) {
   const [prevBudgetEur, setPrevBudgetEur] = useState(settings.weeklyBudgetEur);
   const [budgetDraft, setBudgetDraft] = useState(settings.weeklyBudgetEur);
@@ -184,7 +500,7 @@ export function ProfileTab({
               Preferences &amp; stores
             </h1>
             <p className="max-w-xl text-xs leading-relaxed text-ivory/75">
-              Everything stays local on your device — budget caps, dietary rules, and Irish supermarket prices.
+              {profileHeaderDescription(authUser)}
             </p>
           </div>
 
@@ -204,6 +520,14 @@ export function ProfileTab({
           </div>
         </div>
       </CurvedHeader>
+
+      <AccountSettingsCard
+        authUser={authUser}
+        authRequired={authRequired}
+        onSignOut={onSignOut}
+        onChangePassword={onChangePassword}
+        onOpenAuth={onOpenAuth}
+      />
 
       <SettingsCard
         title="Household budget & servings"

@@ -45,7 +45,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
-      testMatch: /desktop\.spec\.ts/,
+      testMatch: /(desktop|auth)\.spec\.ts/,
       use: {
         viewport: { width: 1280, height: 800 },
       },
