@@ -341,3 +341,21 @@ export interface StoreRefreshResult {
   status: 'live_updated' | 'fallback_local' | 'local_only_store';
   message: string;
 }
+
+export type UserRole = 'admin' | 'member';
+
+export interface PublicUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserSessionInfo {
+  userId: string;
+  createdAt: string;
+  expiresAt: string;
+  lastSeenAt: string;
+}
