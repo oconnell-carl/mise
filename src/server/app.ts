@@ -108,7 +108,7 @@ export interface CreateAppOptions {
   authRequired?: boolean;
   inviteCode?: string;
   secureCookies?: boolean;
-  trustProxy?: boolean;
+  trustProxy?: boolean | number | string;
 }
 
 interface RequestAuthState {
@@ -134,10 +134,9 @@ function isUniqueConstraintError(err: unknown): boolean {
 
 export function createApp(db: MiseDb, options?: CreateAppOptions) {
   const app = express();
-  const trustProxy = options?.trustProxy ?? shouldTrustProxy();
-  if (trustProxy) {
-    app.set('trust proxy', 1);
-  }
+  const trustProxySetting = options?.trustProxy ?? (shouldTrustProxy() ? 1 : false);
+  app.set('trust proxy', trustProxySetting);
+  const trustProxy = Boolean(trustProxySetting);
   app.use(express.json({ limit: '1mb' }));
 
   const authRequired = resolveAuthRequired(options?.authRequired);
@@ -220,7 +219,18 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
   };
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, app: 'mise', timestamp: new Date().toISOString() });
+    const timestamp = new Date().toISOString();
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      if (db.ping()) {
+        res.status(200).json({ ok: true, app: 'mise', db: 'ok', timestamp });
+        return;
+      }
+    } catch {
+      res.status(503).json({ ok: false, app: 'mise', db: 'error', timestamp });
+      return;
+    }
+    res.status(503).json({ ok: false, app: 'mise', db: 'error', timestamp });
   });
 
   const recipeImagesDir = path.resolve(import.meta.dirname, 'assets/recipes');

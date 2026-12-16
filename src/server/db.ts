@@ -1214,6 +1214,23 @@ export class MiseDb {
     }
   }
 
+  ping(): boolean {
+    try {
+      const row = this.db.prepare('SELECT 1 AS ok').get() as { ok?: number } | undefined;
+      return row?.ok === 1;
+    } catch {
+      return false;
+    }
+  }
+
+  checkpointAndClose(): void {
+    try {
+      this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    } finally {
+      this.db.close();
+    }
+  }
+
   close(): void {
     this.db.close();
   }
