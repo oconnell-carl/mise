@@ -5,6 +5,8 @@ import type {
   StorePrice,
 } from '../shared/types.js';
 import { buildExpandedSeedRecipes } from './seedRecipesCatalog.js';
+import { buildChefSeedRecipes } from './seedRecipesChefs.js';
+import { buildSiteSeedRecipes } from './seedRecipesSites.js';
 
 export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'chicken-breast', name: 'Chicken breast fillets', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 170, nutritionPer100: { kcal: 165, proteinG: 31, carbsG: 0, fatG: 3.6, fiberG: 0 }, allergens: [] },
@@ -19,6 +21,12 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'pork-mince', name: 'Irish pork mince (5% fat)', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 142, proteinG: 21, carbsG: 0, fatG: 6, fiberG: 0 }, allergens: [] },
   { id: 'beef-stewing', name: 'Irish diced stewing beef', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 162, proteinG: 22, carbsG: 0, fatG: 8, fiberG: 0 }, allergens: [] },
   { id: 'beef-steak', name: 'Irish sirloin steak', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 200, nutritionPer100: { kcal: 190, proteinG: 22, carbsG: 0, fatG: 11, fiberG: 0 }, allergens: [] },
+  { id: 'lamb-mince', name: 'Irish lamb mince', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 215, proteinG: 19.5, carbsG: 0, fatG: 15, fiberG: 0 }, allergens: [] },
+  { id: 'streaky-bacon', name: 'Smoked streaky bacon', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 25, nutritionPer100: { kcal: 340, proteinG: 17, carbsG: 0.5, fatG: 30, fiberG: 0 }, allergens: [] },
+  { id: 'pork-sausages', name: 'Irish pork sausages', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 56, nutritionPer100: { kcal: 275, proteinG: 13.5, carbsG: 9, fatG: 20, fiberG: 0.8 }, allergens: ['gluten'] },
+  { id: 'prawns', name: 'Raw king prawns', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 15, nutritionPer100: { kcal: 85, proteinG: 18, carbsG: 0.2, fatG: 0.9, fiberG: 0 }, allergens: ['shellfish'] },
+  { id: 'haddock-fillet', name: 'Smoked haddock fillets', aisle: 'Meat & Fish', baseUnit: 'g', gramsPerPiece: 140, nutritionPer100: { kcal: 96, proteinG: 21, carbsG: 0, fatG: 1, fiberG: 0 }, allergens: ['fish'] },
+  { id: 'canned-tuna', name: 'Tinned tuna chunks in spring water', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 160, nutritionPer100: { kcal: 109, proteinG: 25, carbsG: 0, fatG: 0.8, fiberG: 0 }, allergens: ['fish'] },
 
   { id: 'eggs', name: 'Free range eggs', aisle: 'Dairy & Eggs', baseUnit: 'pcs', gramsPerPiece: 60, nutritionPer100: { kcal: 143, proteinG: 12.6, carbsG: 0.7, fatG: 9.5, fiberG: 0 }, allergens: ['eggs'] },
   { id: 'single-cream', name: 'Irish single cream', aisle: 'Dairy & Eggs', baseUnit: 'ml', gramsPerPiece: 100, nutritionPer100: { kcal: 195, proteinG: 2.6, carbsG: 3.1, fatG: 19, fiberG: 0 }, allergens: ['dairy'] },
@@ -30,6 +38,10 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'feta', name: 'Greek feta cheese', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 200, nutritionPer100: { kcal: 264, proteinG: 14, carbsG: 4.1, fatG: 21, fiberG: 0 }, allergens: ['dairy'] },
   { id: 'mozzarella', name: 'Fresh mozzarella ball', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 125, nutritionPer100: { kcal: 254, proteinG: 18, carbsG: 2.2, fatG: 19, fiberG: 0 }, allergens: ['dairy'] },
   { id: 'ricotta', name: 'Italian ricotta cheese', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 250, nutritionPer100: { kcal: 156, proteinG: 11, carbsG: 3.5, fatG: 11, fiberG: 0 }, allergens: ['dairy'] },
+  { id: 'mascarpone', name: 'Italian mascarpone', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 250, nutritionPer100: { kcal: 412, proteinG: 4.5, carbsG: 3.6, fatG: 42, fiberG: 0 }, allergens: ['dairy'] },
+  { id: 'milk', name: 'Whole Irish milk', aisle: 'Dairy & Eggs', baseUnit: 'ml', gramsPerPiece: 250, nutritionPer100: { kcal: 64, proteinG: 3.4, carbsG: 4.7, fatG: 3.6, fiberG: 0 }, allergens: ['dairy'] },
+  { id: 'sour-cream', name: 'Irish sour cream', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 198, proteinG: 2.8, carbsG: 3.8, fatG: 19, fiberG: 0 }, allergens: ['dairy'] },
+  { id: 'paneer', name: 'Indian paneer cheese', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 200, nutritionPer100: { kcal: 296, proteinG: 18.3, carbsG: 3.4, fatG: 23, fiberG: 0 }, allergens: ['dairy'] },
 
   { id: 'onion', name: 'Brown onions', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 150, nutritionPer100: { kcal: 40, proteinG: 1.1, carbsG: 9.3, fatG: 0.1, fiberG: 1.7 }, allergens: [] },
   { id: 'garlic', name: 'Garlic bulbs', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 5, nutritionPer100: { kcal: 149, proteinG: 6.4, carbsG: 33, fatG: 0.5, fiberG: 2.1 }, allergens: [] },
@@ -57,11 +69,24 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'basil', name: 'Fresh sweet basil', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 30, nutritionPer100: { kcal: 23, proteinG: 3.2, carbsG: 2.7, fatG: 0.6, fiberG: 1.6 }, allergens: [] },
   { id: 'thyme', name: 'Fresh thyme sprigs', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 20, nutritionPer100: { kcal: 101, proteinG: 5.6, carbsG: 24, fatG: 1.7, fiberG: 14 }, allergens: [] },
   { id: 'sage', name: 'Fresh sage leaves', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 20, nutritionPer100: { kcal: 315, proteinG: 10.6, carbsG: 60.7, fatG: 12.8, fiberG: 40 }, allergens: [] },
+  { id: 'rosemary', name: 'Fresh rosemary sprigs', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 20, nutritionPer100: { kcal: 131, proteinG: 3.3, carbsG: 20.7, fatG: 5.9, fiberG: 14.1 }, allergens: [] },
+  { id: 'mint', name: 'Fresh mint', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 25, nutritionPer100: { kcal: 44, proteinG: 3.3, carbsG: 8.4, fatG: 0.7, fiberG: 6.8 }, allergens: [] },
+  { id: 'dill', name: 'Fresh dill', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 20, nutritionPer100: { kcal: 43, proteinG: 3.5, carbsG: 7, fatG: 1.1, fiberG: 2.1 }, allergens: [] },
+  { id: 'red-onion', name: 'Red onions', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 130, nutritionPer100: { kcal: 42, proteinG: 1.1, carbsG: 9.8, fatG: 0.1, fiberG: 1.7 }, allergens: [] },
+  { id: 'leek', name: 'Irish leeks', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 160, nutritionPer100: { kcal: 31, proteinG: 1.5, carbsG: 6.1, fatG: 0.3, fiberG: 1.8 }, allergens: [] },
+  { id: 'celery', name: 'Celery sticks', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 45, nutritionPer100: { kcal: 14, proteinG: 0.7, carbsG: 3, fatG: 0.2, fiberG: 1.6 }, allergens: [] },
+  { id: 'red-chilli', name: 'Fresh red chillies', aisle: 'Produce', baseUnit: 'pcs', gramsPerPiece: 15, nutritionPer100: { kcal: 40, proteinG: 1.9, carbsG: 8.8, fatG: 0.4, fiberG: 1.5 }, allergens: [] },
+  { id: 'butternut-squash', name: 'Butternut squash', aisle: 'Produce', baseUnit: 'g', gramsPerPiece: 900, nutritionPer100: { kcal: 45, proteinG: 1, carbsG: 11.7, fatG: 0.1, fiberG: 2 }, allergens: [] },
+  { id: 'cauliflower', name: 'Cauliflower head', aisle: 'Produce', baseUnit: 'g', gramsPerPiece: 650, nutritionPer100: { kcal: 25, proteinG: 1.9, carbsG: 5, fatG: 0.3, fiberG: 2 }, allergens: [] },
+  { id: 'green-beans', name: 'Fine green beans', aisle: 'Produce', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 31, proteinG: 1.8, carbsG: 7, fatG: 0.2, fiberG: 3.4 }, allergens: [] },
+  { id: 'kale', name: 'Curly green kale', aisle: 'Produce', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 35, proteinG: 2.9, carbsG: 4.4, fatG: 1.5, fiberG: 4.1 }, allergens: [] },
 
   { id: 'tortilla-wraps', name: 'Soft flour tortilla wraps', aisle: 'Bakery', baseUnit: 'pcs', gramsPerPiece: 60, nutritionPer100: { kcal: 306, proteinG: 8.2, carbsG: 52, fatG: 6.8, fiberG: 2.5 }, allergens: ['gluten'] },
   { id: 'naan-bread', name: 'Garlic & coriander naan', aisle: 'Bakery', baseUnit: 'pcs', gramsPerPiece: 130, nutritionPer100: { kcal: 290, proteinG: 8.5, carbsG: 50, fatG: 6, fiberG: 2.4 }, allergens: ['gluten', 'dairy'] },
   { id: 'pitta-bread', name: 'Wholemeal pitta breads', aisle: 'Bakery', baseUnit: 'pcs', gramsPerPiece: 60, nutritionPer100: { kcal: 255, proteinG: 9.5, carbsG: 49, fatG: 1.8, fiberG: 6.2 }, allergens: ['gluten'] },
   { id: 'brioche-buns', name: 'Brioche burger buns', aisle: 'Bakery', baseUnit: 'pcs', gramsPerPiece: 65, nutritionPer100: { kcal: 315, proteinG: 8.8, carbsG: 50, fatG: 8.5, fiberG: 2.2 }, allergens: ['gluten', 'dairy', 'eggs'] },
+  { id: 'sourdough-bread', name: 'Artisan sourdough loaf', aisle: 'Bakery', baseUnit: 'g', gramsPerPiece: 60, nutritionPer100: { kcal: 248, proteinG: 8.5, carbsG: 48, fatG: 1.2, fiberG: 2.8 }, allergens: ['gluten'] },
+  { id: 'puff-pastry', name: 'Ready-rolled puff pastry', aisle: 'Dairy & Eggs', baseUnit: 'g', gramsPerPiece: 320, nutritionPer100: { kcal: 375, proteinG: 5.8, carbsG: 36, fatG: 23, fiberG: 1.6 }, allergens: ['gluten'] },
 
   { id: 'penne-pasta', name: 'Penne pasta', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 355, proteinG: 12, carbsG: 72, fatG: 1.5, fiberG: 3 }, allergens: ['gluten'] },
   { id: 'spaghetti', name: 'Spaghetti', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 355, proteinG: 12, carbsG: 72, fatG: 1.5, fiberG: 3 }, allergens: ['gluten'] },
@@ -94,6 +119,22 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'gherkins', name: 'Sliced pickled gherkins', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 24, proteinG: 0.6, carbsG: 4.5, fatG: 0.2, fiberG: 1.2 }, allergens: [] },
   { id: 'pine-nuts', name: 'Toasted pine nuts', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 673, proteinG: 13.7, carbsG: 13.1, fatG: 68.4, fiberG: 3.7 }, allergens: ['nuts'] },
   { id: 'brown-sugar', name: 'Soft light brown sugar', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 380, proteinG: 0.1, carbsG: 98, fatG: 0, fiberG: 0 }, allergens: [] },
+  { id: 'arborio-rice', name: 'Arborio risotto rice', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 356, proteinG: 6.9, carbsG: 79, fatG: 0.6, fiberG: 1.1 }, allergens: [] },
+  { id: 'jasmine-rice', name: 'Fragrant jasmine rice', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 354, proteinG: 7.1, carbsG: 79, fatG: 0.5, fiberG: 1.2 }, allergens: [] },
+  { id: 'tagliatelle', name: 'Egg tagliatelle nests', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 365, proteinG: 13.5, carbsG: 70, fatG: 3.2, fiberG: 3 }, allergens: ['gluten', 'eggs'] },
+  { id: 'udon-noodles', name: 'Thick udon noodles', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 150, nutritionPer100: { kcal: 145, proteinG: 3.6, carbsG: 31, fatG: 0.6, fiberG: 1.2 }, allergens: ['gluten'] },
+  { id: 'lasagne-sheets', name: 'Dried egg lasagne sheets', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 25, nutritionPer100: { kcal: 362, proteinG: 13, carbsG: 71, fatG: 2.5, fiberG: 3 }, allergens: ['gluten', 'eggs'] },
+  { id: 'quinoa', name: 'Tri-colour quinoa', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 368, proteinG: 14.1, carbsG: 64, fatG: 6.1, fiberG: 7 }, allergens: [] },
+  { id: 'kidney-beans', name: 'Tinned red kidney beans', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 400, nutritionPer100: { kcal: 108, proteinG: 7.4, carbsG: 15.5, fatG: 0.5, fiberG: 6.4 }, allergens: [] },
+  { id: 'green-lentils', name: 'Puy-style green lentils', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 336, proteinG: 25, carbsG: 52, fatG: 1.2, fiberG: 11.5 }, allergens: [] },
+  { id: 'olives', name: 'Pitted Kalamata olives', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 185, proteinG: 1.4, carbsG: 3.8, fatG: 18, fiberG: 3.2 }, allergens: [] },
+  { id: 'capers', name: 'Capers in brine', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 10, nutritionPer100: { kcal: 23, proteinG: 2.4, carbsG: 4.9, fatG: 0.9, fiberG: 3.2 }, allergens: [] },
+  { id: 'almonds', name: 'Flaked almonds', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 612, proteinG: 21.1, carbsG: 6.9, fatG: 55.8, fiberG: 7.4 }, allergens: ['nuts'] },
+  { id: 'cashews', name: 'Whole cashew nuts', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 574, proteinG: 18.2, carbsG: 27, fatG: 44, fiberG: 3.3 }, allergens: ['nuts'] },
+  { id: 'sesame-seeds', name: 'Toasted sesame seeds', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 10, nutritionPer100: { kcal: 573, proteinG: 17.7, carbsG: 23.4, fatG: 49.7, fiberG: 11.8 }, allergens: ['sesame'] },
+  { id: 'tahini', name: 'Smooth sesame tahini', aisle: 'Pantry & Tins', baseUnit: 'g', gramsPerPiece: 15, nutritionPer100: { kcal: 595, proteinG: 17, carbsG: 21, fatG: 54, fiberG: 9.3 }, allergens: ['sesame'] },
+  { id: 'harissa-paste', name: 'Rose harissa paste', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 15, nutritionPer100: { kcal: 210, proteinG: 3.2, carbsG: 14, fatG: 15, fiberG: 5 }, allergens: [] },
+  { id: 'maple-syrup', name: 'Pure maple syrup', aisle: 'Pantry & Tins', baseUnit: 'ml', gramsPerPiece: 20, nutritionPer100: { kcal: 260, proteinG: 0, carbsG: 67, fatG: 0, fiberG: 0 }, allergens: [] },
 
   { id: 'olive-oil', name: 'Extra virgin olive oil', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 15, nutritionPer100: { kcal: 884, proteinG: 0, carbsG: 0, fatG: 100, fiberG: 0 }, allergens: [] },
   { id: 'soy-sauce', name: 'Light soy sauce', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 15, nutritionPer100: { kcal: 53, proteinG: 8, carbsG: 4.9, fatG: 0.1, fiberG: 0.8 }, allergens: ['soy', 'gluten'] },
@@ -114,6 +155,16 @@ export const SEED_INGREDIENTS: IngredientCatalogItem[] = [
   { id: 'mayonnaise', name: 'Real mayonnaise', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 15, nutritionPer100: { kcal: 680, proteinG: 1, carbsG: 1.5, fatG: 75, fiberG: 0 }, allergens: ['eggs'] },
   { id: 'ketchup', name: 'Tomato ketchup', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 15, nutritionPer100: { kcal: 112, proteinG: 1.3, carbsG: 26, fatG: 0.1, fiberG: 0.3 }, allergens: [] },
   { id: 'dijon-mustard', name: 'Dijon mustard', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 10, nutritionPer100: { kcal: 145, proteinG: 7, carbsG: 5.5, fatG: 10, fiberG: 3.5 }, allergens: [] },
+  { id: 'fish-sauce', name: 'Thai fish sauce', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 15, nutritionPer100: { kcal: 35, proteinG: 5.1, carbsG: 3.6, fatG: 0, fiberG: 0 }, allergens: ['fish'] },
+  { id: 'oyster-sauce', name: 'Oyster sauce', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 15, nutritionPer100: { kcal: 51, proteinG: 1.4, carbsG: 11, fatG: 0.2, fiberG: 0.2 }, allergens: ['shellfish', 'soy', 'gluten'] },
+  { id: 'hoisin-sauce', name: 'Hoisin sauce', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 15, nutritionPer100: { kcal: 220, proteinG: 3.3, carbsG: 44, fatG: 3.4, fiberG: 2.3 }, allergens: ['soy', 'gluten'] },
+  { id: 'balsamic-vinegar', name: 'Aged balsamic vinegar', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 15, nutritionPer100: { kcal: 88, proteinG: 0.5, carbsG: 17, fatG: 0, fiberG: 0 }, allergens: [] },
+  { id: 'worcestershire-sauce', name: 'Worcestershire sauce', aisle: 'Spices & Oils', baseUnit: 'ml', gramsPerPiece: 15, nutritionPer100: { kcal: 78, proteinG: 0.1, carbsG: 19, fatG: 0, fiberG: 0 }, allergens: ['fish'] },
+  { id: 'cinnamon', name: 'Ground cinnamon', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 5, nutritionPer100: { kcal: 247, proteinG: 4, carbsG: 81, fatG: 1.2, fiberG: 53 }, allergens: [] },
+  { id: 'coriander-ground', name: 'Ground coriander', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 5, nutritionPer100: { kcal: 298, proteinG: 12.4, carbsG: 55, fatG: 17.8, fiberG: 42 }, allergens: [] },
+  { id: 'cayenne-pepper', name: 'Cayenne pepper', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 5, nutritionPer100: { kcal: 318, proteinG: 12, carbsG: 57, fatG: 17, fiberG: 27 }, allergens: [] },
+  { id: 'five-spice', name: 'Chinese five-spice powder', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 5, nutritionPer100: { kcal: 310, proteinG: 9, carbsG: 58, fatG: 10, fiberG: 25 }, allergens: [] },
+  { id: 'zaatar', name: 'Za’atar spice blend', aisle: 'Spices & Oils', baseUnit: 'g', gramsPerPiece: 10, nutritionPer100: { kcal: 330, proteinG: 10, carbsG: 46, fatG: 14, fiberG: 22 }, allergens: ['sesame'] },
 
   { id: 'frozen-peas', name: 'Garden peas (frozen)', aisle: 'Frozen', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 81, proteinG: 5.4, carbsG: 14, fatG: 0.4, fiberG: 5.1 }, allergens: [] },
   { id: 'frozen-sweetcorn', name: 'Sweetcorn (frozen)', aisle: 'Frozen', baseUnit: 'g', gramsPerPiece: 100, nutritionPer100: { kcal: 86, proteinG: 3.2, carbsG: 19, fatG: 1.2, fiberG: 2.7 }, allergens: [] },
@@ -224,6 +275,55 @@ const BASE_PRICES: Record<string, { packSize: number; packUnit: 'g' | 'ml' | 'pc
   'dijon-mustard': { packSize: 200, packUnit: 'g', priceEur: 1.39, productName: 'Dijon Mustard 200g' },
   'frozen-peas': { packSize: 750, packUnit: 'g', priceEur: 1.49, productName: 'Garden Peas 750g' },
   'frozen-sweetcorn': { packSize: 750, packUnit: 'g', priceEur: 1.59, productName: 'Supersweet Sweetcorn 750g' },
+  'lamb-mince': { packSize: 500, packUnit: 'g', priceEur: 5.99, productName: 'Irish Lamb Mince 500g' },
+  'streaky-bacon': { packSize: 240, packUnit: 'g', priceEur: 2.79, productName: 'Smoked Streaky Bacon Rashers 240g' },
+  'pork-sausages': { packSize: 454, packUnit: 'g', priceEur: 2.99, productName: 'Irish Pork Sausages 454g' },
+  'prawns': { packSize: 200, packUnit: 'g', priceEur: 4.29, productName: 'Raw Peeled King Prawns 200g' },
+  'haddock-fillet': { packSize: 280, packUnit: 'g', priceEur: 4.69, productName: 'Smoked Haddock Fillets 280g' },
+  'canned-tuna': { packSize: 480, packUnit: 'g', priceEur: 3.99, productName: 'Tuna Chunks in Spring Water 3x160g' },
+  'mascarpone': { packSize: 250, packUnit: 'g', priceEur: 1.89, productName: 'Italian Mascarpone 250g' },
+  'milk': { packSize: 1000, packUnit: 'ml', priceEur: 1.25, productName: 'Fresh Irish Whole Milk 1L' },
+  'sour-cream': { packSize: 200, packUnit: 'g', priceEur: 1.29, productName: 'Irish Sour Cream 200g' },
+  'paneer': { packSize: 225, packUnit: 'g', priceEur: 2.69, productName: 'Indian Paneer Cheese 225g' },
+  'rosemary': { packSize: 1, packUnit: 'pcs', priceEur: 1.09, productName: 'Fresh Rosemary 20g' },
+  'mint': { packSize: 1, packUnit: 'pcs', priceEur: 1.09, productName: 'Fresh Mint 25g' },
+  'dill': { packSize: 1, packUnit: 'pcs', priceEur: 1.09, productName: 'Fresh Dill 20g' },
+  'red-onion': { packSize: 4, packUnit: 'pcs', priceEur: 1.19, productName: 'Red Onions 4-Pack' },
+  'leek': { packSize: 3, packUnit: 'pcs', priceEur: 1.49, productName: 'Irish Leeks 500g (approx 3)' },
+  'celery': { packSize: 8, packUnit: 'pcs', priceEur: 1.19, productName: 'Whole Celery Head (approx 8 sticks)' },
+  'red-chilli': { packSize: 3, packUnit: 'pcs', priceEur: 0.99, productName: 'Fresh Red Chillies 3-Pack' },
+  'butternut-squash': { packSize: 900, packUnit: 'g', priceEur: 1.69, productName: 'Whole Butternut Squash' },
+  'cauliflower': { packSize: 650, packUnit: 'g', priceEur: 1.59, productName: 'Whole Cauliflower Head' },
+  'green-beans': { packSize: 220, packUnit: 'g', priceEur: 1.49, productName: 'Fine Green Beans 220g' },
+  'kale': { packSize: 200, packUnit: 'g', priceEur: 1.19, productName: 'Curly Green Kale 200g' },
+  'sourdough-bread': { packSize: 400, packUnit: 'g', priceEur: 2.79, productName: 'Artisan Sourdough Boule 400g' },
+  'puff-pastry': { packSize: 320, packUnit: 'g', priceEur: 1.79, productName: 'Ready Rolled Puff Pastry 320g' },
+  'arborio-rice': { packSize: 500, packUnit: 'g', priceEur: 2.19, productName: 'Italian Arborio Risotto Rice 500g' },
+  'jasmine-rice': { packSize: 1000, packUnit: 'g', priceEur: 2.49, productName: 'Fragrant Thai Jasmine Rice 1kg' },
+  'tagliatelle': { packSize: 500, packUnit: 'g', priceEur: 1.79, productName: 'Italian Egg Tagliatelle 500g' },
+  'udon-noodles': { packSize: 300, packUnit: 'g', priceEur: 1.89, productName: 'Straight-to-Wok Udon Noodles 300g' },
+  'lasagne-sheets': { packSize: 500, packUnit: 'g', priceEur: 1.69, productName: 'Egg Lasagne Sheets 500g' },
+  'quinoa': { packSize: 300, packUnit: 'g', priceEur: 2.29, productName: 'Tri-Colour Quinoa 300g' },
+  'kidney-beans': { packSize: 400, packUnit: 'g', priceEur: 0.69, productName: 'Red Kidney Beans in Water 400g' },
+  'green-lentils': { packSize: 500, packUnit: 'g', priceEur: 1.89, productName: 'Green Lentils 500g' },
+  'olives': { packSize: 165, packUnit: 'g', priceEur: 2.29, productName: 'Pitted Kalamata Olives 165g' },
+  'capers': { packSize: 100, packUnit: 'g', priceEur: 1.69, productName: 'Capers in Brine 100g' },
+  'almonds': { packSize: 100, packUnit: 'g', priceEur: 1.69, productName: 'Flaked Almonds 100g' },
+  'cashews': { packSize: 150, packUnit: 'g', priceEur: 2.49, productName: 'Whole Cashew Nuts 150g' },
+  'sesame-seeds': { packSize: 100, packUnit: 'g', priceEur: 1.49, productName: 'Toasted Sesame Seeds 100g' },
+  'tahini': { packSize: 270, packUnit: 'g', priceEur: 3.29, productName: 'Smooth Sesame Tahini 270g' },
+  'harissa-paste': { packSize: 170, packUnit: 'g', priceEur: 2.99, productName: 'Rose Harissa Paste 170g' },
+  'maple-syrup': { packSize: 250, packUnit: 'ml', priceEur: 4.49, productName: 'Pure Maple Syrup 250ml' },
+  'fish-sauce': { packSize: 150, packUnit: 'ml', priceEur: 1.89, productName: 'Thai Fish Sauce 150ml' },
+  'oyster-sauce': { packSize: 150, packUnit: 'ml', priceEur: 1.99, productName: 'Oyster Sauce 150ml' },
+  'hoisin-sauce': { packSize: 180, packUnit: 'ml', priceEur: 1.99, productName: 'Hoisin Sauce 180ml' },
+  'balsamic-vinegar': { packSize: 250, packUnit: 'ml', priceEur: 2.29, productName: 'Aged Balsamic Vinegar of Modena 250ml' },
+  'worcestershire-sauce': { packSize: 150, packUnit: 'ml', priceEur: 1.99, productName: 'Worcestershire Sauce 150ml' },
+  'cinnamon': { packSize: 40, packUnit: 'g', priceEur: 1.19, productName: 'Ground Cinnamon 40g' },
+  'coriander-ground': { packSize: 40, packUnit: 'g', priceEur: 1.19, productName: 'Ground Coriander 40g' },
+  'cayenne-pepper': { packSize: 40, packUnit: 'g', priceEur: 1.19, productName: 'Cayenne Pepper 40g' },
+  'five-spice': { packSize: 38, packUnit: 'g', priceEur: 1.39, productName: 'Chinese Five Spice 38g' },
+  'zaatar': { packSize: 45, packUnit: 'g', priceEur: 2.29, productName: 'Za’atar Spice Blend 45g' },
 };
 
 const STORE_PRICE_MULTIPLIERS: Record<StoreId, number> = {
@@ -253,69 +353,6 @@ export function buildSeedStorePrices(nowIso: string): StorePrice[] {
   }
   return prices;
 }
-
-export const SEED_RECIPE_IMAGES: Record<string, string> = {
-  'tuscan-chicken-pasta': '/api/recipe-images/tuscan-chicken-pasta.jpg',
-  'red-lentil-dahl': '/api/recipe-images/red-lentil-dahl.jpg',
-  'honey-soy-salmon-bowls': '/api/recipe-images/honey-soy-salmon-bowls.jpg',
-  'crispy-halloumi-fajitas': '/api/recipe-images/crispy-halloumi-fajitas.jpg',
-  'beef-bolognese': '/api/recipe-images/beef-bolognese.jpg',
-  'smoky-chickpea-chorizo-stew': '/api/recipe-images/smoky-chickpea-chorizo-stew.jpg',
-  'black-bean-sweet-potato-chilli': '/api/recipe-images/black-bean-sweet-potato-chilli.jpg',
-  'crispy-tofu-peanut-noodles': '/api/recipe-images/crispy-tofu-peanut-noodles.jpg',
-  'lemon-herb-cod-potatoes': '/api/recipe-images/lemon-herb-cod-potatoes.jpg',
-  'turkey-burrito-bowls': '/api/recipe-images/turkey-burrito-bowls.jpg',
-  'chicken-thigh-traybake': '/api/recipe-images/chicken-thigh-traybake.jpg',
-  'mushroom-egg-fried-rice': '/api/recipe-images/mushroom-egg-fried-rice.jpg',
-  'shakshuka-pitta': '/api/recipe-images/shakshuka-pitta.jpg',
-  'chickpea-spinach-curry': '/api/recipe-images/chickpea-spinach-curry.jpg',
-  'babish-aglio-e-olio': '/api/recipe-images/babish-aglio-e-olio.jpg',
-  'babish-spaghetti-carbonara': '/api/recipe-images/babish-spaghetti-carbonara.jpg',
-  'babish-chicken-parmigiana': '/api/recipe-images/babish-chicken-parmigiana.jpg',
-  'babish-spicy-vodka-rigatoni': '/api/recipe-images/babish-spicy-vodka-rigatoni.jpg',
-  'babish-smash-burgers': '/api/recipe-images/babish-smash-burgers.jpg',
-  'babish-cubano-mojo-pork-bowls': '/api/recipe-images/babish-cubano-mojo-pork-bowls.jpg',
-  'babish-ratatouille-confit-byaldi': '/api/recipe-images/babish-ratatouille-confit-byaldi.jpg',
-  'babish-beef-guinness-ragu': '/api/recipe-images/babish-beef-guinness-ragu.jpg',
-  'babish-pesto-gnocchi-mozzarella': '/api/recipe-images/babish-pesto-gnocchi-mozzarella.jpg',
-  'babish-cacio-e-pepe': '/api/recipe-images/babish-cacio-e-pepe.jpg',
-  'weissman-crispy-orange-chicken': '/api/recipe-images/weissman-crispy-orange-chicken.jpg',
-  'weissman-garlic-butter-steak-bites': '/api/recipe-images/weissman-garlic-butter-steak-bites.jpg',
-  'weissman-quick-pork-ramen': '/api/recipe-images/weissman-quick-pork-ramen.jpg',
-  'weissman-chicken-katsu-curry': '/api/recipe-images/weissman-chicken-katsu-curry.jpg',
-  'weissman-korean-fried-chicken-bowls': '/api/recipe-images/weissman-korean-fried-chicken-bowls.jpg',
-  'weissman-birria-beef-tacos': '/api/recipe-images/weissman-birria-beef-tacos.jpg',
-  'weissman-creamy-garlic-parmesan-chicken': '/api/recipe-images/weissman-creamy-garlic-parmesan-chicken.jpg',
-  'weissman-teriyaki-meatball-bowls': '/api/recipe-images/weissman-teriyaki-meatball-bowls.jpg',
-  'weissman-chipotle-chicken-quesadillas': '/api/recipe-images/weissman-chipotle-chicken-quesadillas.jpg',
-  'weissman-but-cheaper-butter-chicken': '/api/recipe-images/weissman-but-cheaper-butter-chicken.jpg',
-  'ba-weeknight-skillet-lasagna': '/api/recipe-images/ba-weeknight-skillet-lasagna.jpg',
-  'ba-sambal-pork-noodles': '/api/recipe-images/ba-sambal-pork-noodles.jpg',
-  'ba-crispy-salmon-coconut-rice': '/api/recipe-images/ba-crispy-salmon-coconut-rice.jpg',
-  'ba-spiced-chickpea-coconut-stew': '/api/recipe-images/ba-spiced-chickpea-coconut-stew.jpg',
-  'ba-sheet-pan-chicken-tomatoes-chickpeas': '/api/recipe-images/ba-sheet-pan-chicken-tomatoes-chickpeas.jpg',
-  'ba-brown-butter-sage-gnocchi': '/api/recipe-images/ba-brown-butter-sage-gnocchi.jpg',
-  'ba-miso-butter-mushroom-pasta': '/api/recipe-images/ba-miso-butter-mushroom-pasta.jpg',
-  'ba-gochujang-roasted-aubergine-rice': '/api/recipe-images/ba-gochujang-roasted-aubergine-rice.jpg',
-  'ba-charred-broccoli-white-bean-caesar': '/api/recipe-images/ba-charred-broccoli-white-bean-caesar.jpg',
-  'ba-greek-lemon-chicken-orzo': '/api/recipe-images/ba-greek-lemon-chicken-orzo.jpg',
-  'irish-beef-and-stout-pie': '/api/recipe-images/irish-beef-and-stout-pie.jpg',
-  'air-fryer-honey-garlic-chicken-thighs': '/api/recipe-images/air-fryer-honey-garlic-chicken-thighs.jpg',
-  'slow-cooker-pulled-pork-burrito-bowls': '/api/recipe-images/slow-cooker-pulled-pork-burrito-bowls.jpg',
-  'mediterranean-halloumi-couscous-traybake': '/api/recipe-images/mediterranean-halloumi-couscous-traybake.jpg',
-  'babish-beef-stroganoff': '/api/recipe-images/babish-beef-stroganoff.jpg',
-  'babish-lemon-garlic-butter-chicken': '/api/recipe-images/babish-lemon-garlic-butter-chicken.jpg',
-  'babish-loaded-chorizo-potato-hash': '/api/recipe-images/babish-loaded-chorizo-potato-hash.jpg',
-  'babish-roasted-tomato-basil-soup-cheddar-toasties': '/api/recipe-images/babish-roasted-tomato-basil-soup-cheddar-toasties.jpg',
-  'weissman-chicken-tikka-masala': '/api/recipe-images/weissman-chicken-tikka-masala.jpg',
-  'weissman-spicy-pork-dan-dan-noodles': '/api/recipe-images/weissman-spicy-pork-dan-dan-noodles.jpg',
-  'weissman-crispy-tofu-katsu-curry': '/api/recipe-images/weissman-crispy-tofu-katsu-curry.jpg',
-  'weissman-steak-fajita-rice-bowls': '/api/recipe-images/weissman-steak-fajita-rice-bowls.jpg',
-  'ba-creamy-white-bean-chorizo-skillet': '/api/recipe-images/ba-creamy-white-bean-chorizo-skillet.jpg',
-  'ba-ginger-garlic-chicken-rice-soup': '/api/recipe-images/ba-ginger-garlic-chicken-rice-soup.jpg',
-  'ba-harissa-roasted-sweet-potato-feta-bowls': '/api/recipe-images/ba-harissa-roasted-sweet-potato-feta-bowls.jpg',
-  'ba-creamy-mushroom-orzo-parmesan': '/api/recipe-images/ba-creamy-mushroom-orzo-parmesan.jpg',
-};
 
 export function buildSeedRecipes(nowIso: string): Recipe[] {
   const recipes: Recipe[] = [
@@ -748,9 +785,19 @@ export function buildSeedRecipes(nowIso: string): Recipe[] {
     inspiredBy: r.inspiredBy ?? 'Mise Classics',
   }));
 
-  const allRecipes = [...classicRecipes, ...buildExpandedSeedRecipes(nowIso)];
+  const allRecipes = [
+    ...classicRecipes,
+    ...buildExpandedSeedRecipes(nowIso),
+    ...buildChefSeedRecipes(nowIso),
+    ...buildSiteSeedRecipes(nowIso),
+  ];
 
-  return allRecipes.map((r) =>
-    SEED_RECIPE_IMAGES[r.id] ? { ...r, imageUrl: SEED_RECIPE_IMAGES[r.id] } : r
-  );
+  return allRecipes.map((r) => ({
+    ...r,
+    imageUrl: `/api/recipe-images/${r.id}.jpg`,
+  }));
 }
+
+export const SEED_RECIPE_IMAGES: Record<string, string> = Object.fromEntries(
+  buildSeedRecipes('2026-01-01T00:00:00.000Z').map((r) => [r.id, `/api/recipe-images/${r.id}.jpg`])
+);
