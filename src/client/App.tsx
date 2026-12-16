@@ -9,8 +9,11 @@ import {
 } from 'lucide-react';
 import {
   AISLE_ORDER,
+  type AuthStatusPayload,
+  type ChangePasswordRequest,
   type HouseholdSettings,
   type IngredientCatalogItem,
+  type PublicUser,
   type Recipe,
   type RecipeStep,
   type ShoppingListSummary,
@@ -23,11 +26,13 @@ import { formatEur } from '../shared/units.js';
 import { isYouTubeUrl } from '../shared/youtube.js';
 import {
   api,
+  isUnauthorizedError,
   type BootstrapPayload,
   type CreateIngredientPayload,
   type ImportRecipeResponse,
 } from './api.js';
 import { safeExternalUrl } from './recipeDisplay.js';
+import { AuthScreen, type AuthMode } from './components/AuthScreen.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
 import { ProfileTab } from './components/ProfileTab.js';
@@ -46,8 +51,15 @@ import {
 
 type Tab = 'plan' | 'recipes' | 'shop' | 'profile';
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const SESSION_EXPIRED_MESSAGE = 'Your session expired — please sign in again.';
 
 export function App() {
+  const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null);
+  const [authNotice, setAuthNotice] = useState<{ tone: 'success' | 'error'; message: string } | null>(
+    null
+  );
+  const [showOptionalAuth, setShowOptionalAuth] = useState(false);
+
   const [data, setData] = useState<BootstrapPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -84,21 +96,89 @@ export function App() {
   const [searchingProducts, setSearchingProducts] = useState(false);
   const [linkingSku, setLinkingSku] = useState<string | null>(null);
 
-  const loadAll = useCallback(async (keepWeek?: string) => {
-    try {
-      const payload = await api.bootstrap();
-      const week = keepWeek || payload.currentWeek;
-      const list = await api.getShoppingList(week);
-      setData(payload);
-      setSelectedWeek(week);
-      setShopList(list);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load mise.');
-    } finally {
-      setLoading(false);
-    }
+  const resetWorkspaceState = useCallback(() => {
+    setData(null);
+    setShopList(null);
+    setSelectedWeek('');
+    setSelectedRecipeId(null);
+    setShowOnboarding(false);
+    setShowWeeklyQuiz(false);
+    setSwapDayIndex(null);
+    setSwapCandidates([]);
+    setAddToWeekRecipe(null);
+    setAddToWeekError(null);
+    setPickingIngredient(null);
+    setShowImportSheet(false);
+    setImportDraft(null);
+    setImportError(null);
+    setShowNewRecipe(false);
   }, []);
+
+  const transitionToSessionExpired = useCallback(() => {
+    resetWorkspaceState();
+    setAuthStatus((prev) =>
+      prev ? { ...prev, user: null } : { user: null, authRequired: true, inviteCodeRequired: false }
+    );
+    setShowOptionalAuth(false);
+    setError(null);
+    setNotice(null);
+    setAuthNotice({ tone: 'error', message: SESSION_EXPIRED_MESSAGE });
+  }, [resetWorkspaceState]);
+
+  const handleSessionExpiredIfUnauthorized = useCallback(
+    (err: unknown): boolean => {
+      if (isUnauthorizedError(err) && authStatus?.authRequired) {
+        transitionToSessionExpired();
+        return true;
+      }
+      return false;
+    },
+    [authStatus?.authRequired, transitionToSessionExpired]
+  );
+
+  const handleApiError = useCallback(
+    (err: unknown, fallbackMessage: string) => {
+      if (handleSessionExpiredIfUnauthorized(err)) {
+        return;
+      }
+      setError(err instanceof Error ? err.message : fallbackMessage);
+    },
+    [handleSessionExpiredIfUnauthorized]
+  );
+
+  const loadAll = useCallback(
+    async (keepWeek?: string, options?: { openOnboardingIfIncomplete?: boolean }) => {
+      let resolvedStatus: AuthStatusPayload | null = null;
+      try {
+        resolvedStatus = await api.getAuthStatus();
+        setAuthStatus(resolvedStatus);
+        if (resolvedStatus.authRequired && !resolvedStatus.user) {
+          resetWorkspaceState();
+          setError(null);
+          return;
+        }
+        const payload = await api.bootstrap();
+        const week = keepWeek || payload.currentWeek;
+        const list = await api.getShoppingList(week);
+        setData(payload);
+        setSelectedWeek(week);
+        setShopList(list);
+        if (options?.openOnboardingIfIncomplete && !payload.settings.onboardingCompleted) {
+          setShowOnboarding(true);
+        }
+        setError(null);
+      } catch (err) {
+        if (isUnauthorizedError(err) && resolvedStatus?.authRequired) {
+          transitionToSessionExpired();
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'Failed to load mise.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [resetWorkspaceState, transitionToSessionExpired]
+  );
 
   const loadInitialData = useCallback(() => {
     void loadAll();
@@ -106,15 +186,18 @@ export function App() {
 
   useMountTask(loadInitialData);
 
-  const loadShoppingList = useCallback(async (weekStart: string) => {
-    if (!weekStart) return;
-    try {
-      const list = await api.getShoppingList(weekStart);
-      setShopList(list);
-    } catch {
-      return;
-    }
-  }, []);
+  const loadShoppingList = useCallback(
+    async (weekStart: string) => {
+      if (!weekStart) return;
+      try {
+        const list = await api.getShoppingList(weekStart);
+        setShopList(list);
+      } catch (err) {
+        handleSessionExpiredIfUnauthorized(err);
+      }
+    },
+    [handleSessionExpiredIfUnauthorized]
+  );
 
   const syncShoppingListWeek = useCallback(
     (weekStart: string) => {
@@ -150,6 +233,53 @@ export function App() {
     [data]
   );
 
+  const handleAuthenticated = async (user: PublicUser, mode: AuthMode) => {
+    setShowOptionalAuth(false);
+    setAuthNotice(null);
+    setError(null);
+    setNotice(null);
+    resetWorkspaceState();
+    setAuthStatus((prev) =>
+      prev ? { ...prev, user } : { user, authRequired: false, inviteCodeRequired: false }
+    );
+    setTab('plan');
+    setLoading(true);
+    await loadAll(undefined, { openOnboardingIfIncomplete: mode === 'register' });
+  };
+
+  const handleSignOut = async () => {
+    await api.logout();
+    resetWorkspaceState();
+    setError(null);
+    setNotice(null);
+    setShowOptionalAuth(false);
+    setAuthStatus((prev) => (prev ? { ...prev, user: null } : prev));
+    if (authStatus?.authRequired) {
+      setAuthNotice({ tone: 'success', message: 'You have been signed out.' });
+      return;
+    }
+    setLoading(true);
+    await loadAll();
+    setTab('profile');
+    setNotice('Signed out — back in local household mode.');
+  };
+
+  const handleChangePassword = async (payload: ChangePasswordRequest) => {
+    try {
+      await api.changePassword(payload);
+    } catch (err) {
+      if (
+        isUnauthorizedError(err) &&
+        authStatus?.authRequired &&
+        err.message === 'Authentication required.'
+      ) {
+        transitionToSessionExpired();
+        return;
+      }
+      throw err;
+    }
+  };
+
   const handleGeneratePlan = async () => {
     if (!selectedWeek) return;
     setError(null);
@@ -165,7 +295,7 @@ export function App() {
       );
       await loadAll(selectedWeek);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not generate plan.');
+      handleApiError(err, 'Could not generate plan.');
     } finally {
       setRegeneratingPlan(false);
     }
@@ -179,7 +309,7 @@ export function App() {
       setSwapCandidates(res.candidates);
       setSwapDayIndex(dayIndex);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load swap options.');
+      handleApiError(err, 'Could not load swap options.');
     }
   };
 
@@ -190,7 +320,7 @@ export function App() {
       setSwapDayIndex(null);
       await loadAll(selectedWeek);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Swap failed.');
+      handleApiError(err, 'Swap failed.');
     }
   };
 
@@ -211,6 +341,7 @@ export function App() {
       setNotice(`Added "${addedTitle}" to ${DAY_NAMES[dayIndex]}'s dinner.`);
       await loadAll(selectedWeek);
     } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
       setAddToWeekError(
         err instanceof Error
           ? err.message
@@ -223,8 +354,12 @@ export function App() {
 
   const handleToggleLock = async (dayIndex: number) => {
     if (!selectedWeek) return;
-    await api.toggleLockDay(selectedWeek, dayIndex);
-    await loadAll(selectedWeek);
+    try {
+      await api.toggleLockDay(selectedWeek, dayIndex);
+      await loadAll(selectedWeek);
+    } catch (err) {
+      handleApiError(err, 'Could not update meal lock.');
+    }
   };
 
   const handleImportUrl = async (url: string) => {
@@ -252,6 +387,7 @@ export function App() {
       );
       setSelectedRecipeId(res.recipe.id);
     } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
       setImportError(err instanceof Error ? err.message : 'Import failed.');
     } finally {
       setImporting(false);
@@ -274,6 +410,7 @@ export function App() {
       );
       setSelectedRecipeId(created.id);
     } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
       setImportError(err instanceof Error ? err.message : 'Could not save imported draft.');
     } finally {
       setSavingImportDraft(false);
@@ -291,13 +428,23 @@ export function App() {
       }
       return { ...prev, items, byAisle, checkedCount: items.filter((i) => i.checked).length };
     });
-    await api.toggleShopCheck(selectedWeek, itemKey, checked);
+    try {
+      await api.toggleShopCheck(selectedWeek, itemKey, checked);
+    } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
+      setError(err instanceof Error ? err.message : 'Could not update grocery check-off.');
+      await loadShoppingList(selectedWeek);
+    }
   };
 
   const handleUpdateSettings = async (patch: Parameters<typeof api.updateSettings>[0]) => {
     setError(null);
-    await api.updateSettings(patch);
-    await loadAll(selectedWeek);
+    try {
+      await api.updateSettings(patch);
+      await loadAll(selectedWeek);
+    } catch (err) {
+      handleApiError(err, 'Could not save settings.');
+    }
   };
 
   const handleRefreshStore = async (storeId: StoreId) => {
@@ -309,7 +456,7 @@ export function App() {
       setNotice(res.message);
       await loadAll(selectedWeek);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Store refresh failed.');
+      handleApiError(err, 'Store refresh failed.');
     } finally {
       setRefreshingStore(false);
     }
@@ -325,7 +472,7 @@ export function App() {
       const res = await api.searchStoreProducts(data.settings.selectedStoreId, ing.name, ing.id);
       setProductResults(res.products);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Product search failed.');
+      handleApiError(err, 'Product search failed.');
     } finally {
       setSearchingProducts(false);
     }
@@ -343,7 +490,7 @@ export function App() {
       );
       setProductResults(res.products);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Product search failed.');
+      handleApiError(err, 'Product search failed.');
     } finally {
       setSearchingProducts(false);
     }
@@ -363,7 +510,7 @@ export function App() {
       );
       await loadAll(selectedWeek);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to link product.');
+      handleApiError(err, 'Failed to link product.');
     } finally {
       setLinkingSku(null);
     }
@@ -374,8 +521,13 @@ export function App() {
     ingredientId: string,
     payload: { priceEur: number; packSize: number }
   ) => {
-    await api.updateStorePrice(storeId, ingredientId, payload);
-    await loadAll(selectedWeek);
+    try {
+      await api.updateStorePrice(storeId, ingredientId, payload);
+      await loadAll(selectedWeek);
+    } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
+      throw err;
+    }
   };
 
   const handleResolveMatch = async (
@@ -384,14 +536,20 @@ export function App() {
     matched: IngredientCatalogItem
   ) => {
     setError(null);
-    const updatedIngredients = replaceUnknownIngredientInRecipe(
-      recipe,
-      targetIngredientId,
-      matched
-    );
-    await api.updateRecipe(recipe.id, { ingredients: updatedIngredients });
-    await loadAll(selectedWeek);
-    setNotice(`Linked ingredient to "${matched.name}" in "${recipe.title}".`);
+    try {
+      const updatedIngredients = replaceUnknownIngredientInRecipe(
+        recipe,
+        targetIngredientId,
+        matched
+      );
+      await api.updateRecipe(recipe.id, { ingredients: updatedIngredients });
+      await loadAll(selectedWeek);
+      setNotice(`Linked ingredient to "${matched.name}" in "${recipe.title}".`);
+    } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
+      setError(err instanceof Error ? err.message : 'Could not update recipe ingredient.');
+      throw err;
+    }
   };
 
   const handleResolveCreate = async (
@@ -400,80 +558,135 @@ export function App() {
     payload: CreateIngredientPayload
   ) => {
     setError(null);
-    const { ingredient } = await api.createIngredient(payload);
-    const updatedIngredients = replaceUnknownIngredientInRecipe(
-      recipe,
-      targetIngredientId,
-      ingredient,
-      { updateDisplayName: true }
-    );
-    await api.updateRecipe(recipe.id, { ingredients: updatedIngredients });
-    await loadAll(selectedWeek);
-    setNotice(`Added "${ingredient.name}" to your local catalog and updated "${recipe.title}".`);
+    try {
+      const { ingredient } = await api.createIngredient(payload);
+      const updatedIngredients = replaceUnknownIngredientInRecipe(
+        recipe,
+        targetIngredientId,
+        ingredient,
+        { updateDisplayName: true }
+      );
+      await api.updateRecipe(recipe.id, { ingredients: updatedIngredients });
+      await loadAll(selectedWeek);
+      setNotice(`Added "${ingredient.name}" to your local catalog and updated "${recipe.title}".`);
+    } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
+      setError(err instanceof Error ? err.message : 'Could not create ingredient.');
+      throw err;
+    }
+  };
+
+  const handleToggleFavorite = async (id: string) => {
+    try {
+      await api.toggleFavorite(id);
+      await loadAll(selectedWeek);
+    } catch (err) {
+      handleApiError(err, 'Could not update favorite.');
+    }
+  };
+
+  const handleUpdateRecipeSteps = async (id: string, steps: RecipeStep[]) => {
+    setError(null);
+    try {
+      await api.updateRecipe(id, { steps });
+      await loadAll(selectedWeek);
+    } catch (err) {
+      handleApiError(err, 'Could not update recipe steps.');
+    }
+  };
+
+  const handleCreateRecipe = async (recipe: Partial<Recipe>) => {
+    setError(null);
+    try {
+      await api.createRecipe(recipe);
+      await loadAll(selectedWeek);
+    } catch (err) {
+      handleApiError(err, 'Could not save recipe.');
+    }
   };
 
   const handleCompleteOnboarding = async (nextSettings: HouseholdSettings) => {
     if (!data) return;
     const week = selectedWeek || data.currentWeek;
-    await api.updateSettings({
-      ...nextSettings,
-      nutritionTargets: nextSettings.nutritionTargets ?? null,
-      onboardingCompleted: data.settings.onboardingCompleted,
-    });
-    const res = await api.generatePlan(week, false);
-    if (!data.settings.onboardingCompleted) {
-      await api.updateSettings({ onboardingCompleted: true });
+    try {
+      await api.updateSettings({
+        ...nextSettings,
+        nutritionTargets: nextSettings.nutritionTargets ?? null,
+        onboardingCompleted: data.settings.onboardingCompleted,
+      });
+      const res = await api.generatePlan(week, false);
+      if (!data.settings.onboardingCompleted) {
+        await api.updateSettings({ onboardingCompleted: true });
+      }
+      await loadAll(week);
+      setShowOnboarding(false);
+      setTab('plan');
+      setNotice(
+        `Your 7-day plan is ready (${formatEur(res.totalCostEur)} — ${formatEur(res.remainingBudgetEur)} under cap).`
+      );
+    } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
+      throw err;
     }
-    await loadAll(week);
-    setShowOnboarding(false);
-    setTab('plan');
-    setNotice(
-      `Your 7-day plan is ready (${formatEur(res.totalCostEur)} — ${formatEur(res.remainingBudgetEur)} under cap).`
-    );
   };
 
   const handleCompleteOnboardingWithQuiz = async (nextSettings: HouseholdSettings) => {
     if (!data) return;
     const week = selectedWeek || data.currentWeek;
-    await api.updateSettings({
-      ...nextSettings,
-      nutritionTargets: nextSettings.nutritionTargets ?? null,
-      onboardingCompleted: true,
-    });
-    await loadAll(week);
-    setShowOnboarding(false);
-    setTab('plan');
-    setShowWeeklyQuiz(true);
+    try {
+      await api.updateSettings({
+        ...nextSettings,
+        nutritionTargets: nextSettings.nutritionTargets ?? null,
+        onboardingCompleted: true,
+      });
+      await loadAll(week);
+      setShowOnboarding(false);
+      setTab('plan');
+      setShowWeeklyQuiz(true);
+    } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
+      throw err;
+    }
   };
 
   const handleSaveQuizPlan = async (days: Parameters<typeof api.savePlan>[1]) => {
     if (!selectedWeek) return;
     setError(null);
-    const res = await api.savePlan(selectedWeek, days);
-    if (res.shoppingList) {
-      setShopList(res.shoppingList);
+    try {
+      const res = await api.savePlan(selectedWeek, days);
+      if (res.shoppingList) {
+        setShopList(res.shoppingList);
+      }
+      await loadAll(selectedWeek);
+      setShowWeeklyQuiz(false);
+      setTab('plan');
+      setNotice(
+        `Locked in your week (${formatEur(res.totalCostEur)} — ${formatEur(res.remainingBudgetEur)} under cap). Grocery list updated.`
+      );
+    } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
+      throw err;
     }
-    await loadAll(selectedWeek);
-    setShowWeeklyQuiz(false);
-    setTab('plan');
-    setNotice(
-      `Locked in your week (${formatEur(res.totalCostEur)} — ${formatEur(res.remainingBudgetEur)} under cap). Grocery list updated.`
-    );
   };
 
   const handleSkipOnboarding = async () => {
-    if (data && !data.settings.onboardingCompleted) {
-      await api.updateSettings({ onboardingCompleted: true });
-      await loadAll(selectedWeek);
+    try {
+      if (data && !data.settings.onboardingCompleted) {
+        await api.updateSettings({ onboardingCompleted: true });
+        await loadAll(selectedWeek);
+      }
+      setShowOnboarding(false);
+    } catch (err) {
+      if (handleSessionExpiredIfUnauthorized(err)) return;
+      throw err;
     }
-    setShowOnboarding(false);
   };
 
   const handleRestartOnboarding = () => {
     setShowOnboarding(true);
   };
 
-  if (loading || !data) {
+  if (loading) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-linen text-ink">
         <span className="inline-flex items-baseline gap-1 font-display text-3xl font-semibold tracking-tight text-ink">
@@ -481,6 +694,53 @@ export function App() {
           <span className="h-1.5 w-1.5 rounded-full bg-copper" aria-hidden="true" />
         </span>
         <span className="text-xs text-umber">Preparing your kitchen…</span>
+      </div>
+    );
+  }
+
+  const mustAuthenticate = Boolean(authStatus?.authRequired && !authStatus.user);
+  if (mustAuthenticate || showOptionalAuth) {
+    return (
+      <AuthScreen
+        inviteCodeRequired={authStatus?.inviteCodeRequired ?? false}
+        notice={authNotice?.message ?? null}
+        noticeTone={authNotice?.tone ?? 'error'}
+        onAuthenticated={handleAuthenticated}
+        onDismiss={
+          showOptionalAuth && !mustAuthenticate
+            ? () => {
+                setShowOptionalAuth(false);
+                setAuthNotice(null);
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-linen px-4 text-ink">
+        <span className="inline-flex items-baseline gap-1 font-display text-3xl font-semibold tracking-tight text-ink">
+          mise
+          <span className="h-1.5 w-1.5 rounded-full bg-copper" aria-hidden="true" />
+        </span>
+        <div className="w-full max-w-md space-y-3">
+          {error && (
+            <NoticeBanner tone="error" message={error} onDismiss={() => setError(null)} />
+          )}
+          <PrimaryButton
+            size="md"
+            className="w-full"
+            onClick={() => {
+              setLoading(true);
+              setError(null);
+              void loadAll();
+            }}
+          >
+            Try again
+          </PrimaryButton>
+        </div>
       </div>
     );
   }
@@ -599,14 +859,8 @@ export function App() {
             ingredientsCatalog={data.ingredients}
             prices={data.prices}
             onBack={() => setSelectedRecipeId(null)}
-            onToggleFavorite={async (id) => {
-              await api.toggleFavorite(id);
-              await loadAll(selectedWeek);
-            }}
-            onUpdateSteps={async (id: string, steps: RecipeStep[]) => {
-              await api.updateRecipe(id, { steps });
-              await loadAll(selectedWeek);
-            }}
+            onToggleFavorite={handleToggleFavorite}
+            onUpdateSteps={handleUpdateRecipeSteps}
             onAddToWeek={handleOpenAddToWeek}
             onResolveMatch={handleResolveMatch}
             onResolveCreate={handleResolveCreate}
@@ -649,10 +903,7 @@ export function App() {
                   setSelectedRecipeTab('ingredients');
                   setSelectedRecipeId(id);
                 }}
-                onToggleFavorite={async (id) => {
-                  await api.toggleFavorite(id);
-                  await loadAll(selectedWeek);
-                }}
+                onToggleFavorite={handleToggleFavorite}
                 onAddToWeek={handleOpenAddToWeek}
                 onOpenImportSheet={() => {
                   setImportError(null);
@@ -686,11 +937,19 @@ export function App() {
                 ingredients={data.ingredients}
                 prices={data.prices}
                 refreshingStore={refreshingStore}
+                authUser={authStatus?.user ?? null}
+                authRequired={authStatus?.authRequired ?? false}
                 onUpdateSettings={handleUpdateSettings}
                 onRefreshStore={handleRefreshStore}
                 onOpenProductPicker={handleOpenProductPicker}
                 onSavePrice={handleSavePrice}
                 onRestartOnboarding={handleRestartOnboarding}
+                onSignOut={handleSignOut}
+                onChangePassword={handleChangePassword}
+                onOpenAuth={() => {
+                  setAuthNotice(null);
+                  setShowOptionalAuth(true);
+                }}
               />
             )}
           </>
@@ -878,10 +1137,7 @@ export function App() {
       {showNewRecipe && (
         <NewRecipeModal
           catalog={data.ingredients}
-          onCreate={async (recipe) => {
-            await api.createRecipe(recipe);
-            await loadAll(selectedWeek);
-          }}
+          onCreate={handleCreateRecipe}
           onClose={() => setShowNewRecipe(false)}
         />
       )}

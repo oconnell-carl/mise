@@ -1,15 +1,20 @@
 import type {
   Aisle,
   Allergen,
+  AuthStatusPayload,
+  AuthUserPayload,
   BaseUnit,
+  ChangePasswordRequest,
   HouseholdSettings,
   IngredientCatalogItem,
+  LoginRequest,
   MealPlan,
   MealPlanDay,
   NutritionProfile,
   NutritionTargets,
   Recipe,
   RecipeMetrics,
+  RegisterRequest,
   ShoppingListSummary,
   StoreId,
   StoreInfo,
@@ -18,6 +23,33 @@ import type {
   StoreRefreshResult,
 } from '../shared/types.js';
 import type { EligibleRecipe } from '../shared/planner.js';
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+export function isUnauthorizedError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 401;
+}
+
+export function isForbiddenError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 403;
+}
+
+function fallbackErrorMessageForStatus(status: number): string {
+  if (status === 401) return 'Please sign in to continue.';
+  if (status === 403) return 'You do not have permission to make that change.';
+  if (status === 404) return 'We could not find what you requested.';
+  if (status === 409) return 'That conflicts with existing saved data. Please refresh and try again.';
+  if (status >= 500) return 'Something went wrong on the server. Please try again.';
+  return 'Could not complete that request. Please try again.';
+}
 
 export interface BootstrapPayload {
   stores: StoreInfo[];
@@ -32,6 +64,7 @@ export interface BootstrapPayload {
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    credentials: 'same-origin',
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
@@ -39,14 +72,16 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 502 || res.status === 503 || res.status === 504) {
-      throw new Error(
+      throw new ApiError(
+        res.status,
         `mise server is unreachable (${res.status}). Check that the mise server is running.`
       );
     }
-    const msg = (data as { error?: string; reason?: string }).error
-      || (data as { reason?: string }).reason
-      || `Request failed (${res.status})`;
-    throw new Error(msg);
+    const msg =
+      (data as { error?: string; reason?: string }).error ||
+      (data as { reason?: string }).reason ||
+      fallbackErrorMessageForStatus(res.status);
+    throw new ApiError(res.status, msg);
   }
   return data as T;
 }
@@ -87,6 +122,23 @@ export interface ImportRecipeResponse {
 }
 
 export const api = {
+  getAuthStatus: () => jsonFetch<AuthStatusPayload>('/api/auth/me'),
+  register: (payload: RegisterRequest) =>
+    jsonFetch<AuthUserPayload>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  login: (payload: LoginRequest) =>
+    jsonFetch<AuthUserPayload>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  logout: () => jsonFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  changePassword: (payload: ChangePasswordRequest) =>
+    jsonFetch<{ ok: boolean }>('/api/auth/password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   bootstrap: () => jsonFetch<BootstrapPayload>('/api/bootstrap'),
   updateSettings: (patch: SettingsPatch) =>
     jsonFetch<HouseholdSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),

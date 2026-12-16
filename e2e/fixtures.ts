@@ -11,6 +11,15 @@ export interface AppServerHandle {
   dbPath: string;
 }
 
+export interface CustomServerOptions {
+  authRequired?: boolean;
+  inviteCode?: string;
+}
+
+interface RunningAppServer extends AppServerHandle {
+  stop: () => Promise<void>;
+}
+
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const SERVER_ENTRY = path.join(REPO_ROOT, 'src/server/index.ts');
 const REAL_DB_PATH = path.resolve(REPO_ROOT, 'data/mise.db');
@@ -113,40 +122,91 @@ async function stopServer(child: ChildProcess): Promise<void> {
   await exited;
 }
 
-export const test = base.extend<{ appServer: AppServerHandle }>({
-  appServer: async ({ browserName: _browserName }, provide) => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-e2e-'));
-    const dbPath = path.join(tmpDir, 'mise.db');
-    if (path.resolve(dbPath) === REAL_DB_PATH) {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-      throw new Error('Refusing to run E2E test against data/mise.db');
-    }
+async function startIsolatedAppServer(
+  options?: CustomServerOptions
+): Promise<RunningAppServer> {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-e2e-'));
+  const dbPath = path.join(tmpDir, 'mise.db');
+  if (path.resolve(dbPath) === REAL_DB_PATH) {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    throw new Error('Refusing to run E2E test against data/mise.db');
+  }
 
-    const port = await allocateEphemeralPort();
-    const baseUrl = `http://127.0.0.1:${port}`;
-    const logs: string[] = [];
+  const port = await allocateEphemeralPort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const logs: string[] = [];
 
-    const child = spawn(process.execPath, ['--import', 'tsx', SERVER_ENTRY], {
-      cwd: REPO_ROOT,
-      env: {
-        ...process.env,
-        NODE_ENV: 'production',
-        HOST: '127.0.0.1',
-        PORT: String(port),
-        MISE_DB_PATH: dbPath,
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_ENV: 'production',
+    HOST: '127.0.0.1',
+    PORT: String(port),
+    MISE_DB_PATH: dbPath,
+  };
+  delete env.RAILWAY_ENVIRONMENT;
+  if (options?.authRequired !== undefined) {
+    env.MISE_AUTH_REQUIRED = options.authRequired ? 'true' : 'false';
+  } else {
+    delete env.MISE_AUTH_REQUIRED;
+  }
+  if (options?.inviteCode !== undefined) {
+    env.MISE_INVITE_CODE = options.inviteCode;
+  } else {
+    delete env.MISE_INVITE_CODE;
+  }
 
-    child.stdout?.on('data', (chunk: Buffer) => logs.push(chunk.toString('utf8')));
-    child.stderr?.on('data', (chunk: Buffer) => logs.push(chunk.toString('utf8')));
+  const child = spawn(process.execPath, ['--import', 'tsx', SERVER_ENTRY], {
+    cwd: REPO_ROOT,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 
-    try {
-      await waitForHealth(baseUrl, child, () => logs.join(''));
-      await provide({ baseUrl, dbPath });
-    } finally {
+  child.stdout?.on('data', (chunk: Buffer) => logs.push(chunk.toString('utf8')));
+  child.stderr?.on('data', (chunk: Buffer) => logs.push(chunk.toString('utf8')));
+
+  try {
+    await waitForHealth(baseUrl, child, () => logs.join(''));
+  } catch (err) {
+    await stopServer(child);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    throw err;
+  }
+
+  return {
+    baseUrl,
+    dbPath,
+    stop: async () => {
       await stopServer(child);
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    },
+  };
+}
+
+export const test = base.extend<{
+  appServer: AppServerHandle;
+  startCustomServer: (options?: CustomServerOptions) => Promise<AppServerHandle>;
+}>({
+  appServer: async ({ browserName: _browserName }, provide) => {
+    const running = await startIsolatedAppServer();
+    try {
+      await provide({ baseUrl: running.baseUrl, dbPath: running.dbPath });
+    } finally {
+      await running.stop();
+    }
+  },
+
+  startCustomServer: async ({ browserName: _browserName }, provide) => {
+    const started: RunningAppServer[] = [];
+    try {
+      await provide(async (options?: CustomServerOptions) => {
+        const running = await startIsolatedAppServer(options);
+        started.push(running);
+        return { baseUrl: running.baseUrl, dbPath: running.dbPath };
+      });
+    } finally {
+      for (const running of started) {
+        await running.stop();
+      }
     }
   },
 
