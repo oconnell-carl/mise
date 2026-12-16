@@ -99,30 +99,32 @@ node -e "import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync
 
 ### Restore a backup
 
-Restoring replaces the live database file, so stop writes first to avoid mixing old WAL sidecar files with the restored database.
+Never overwrite or delete the active `/data/mise.db` (or its `-wal`/`-shm` sidecars) while the Node server is still running against it — doing so can mix live WAL frames with the restored file and corrupt the database. Instead, stage the backup under a new filename and switch `MISE_DB_PATH` so Railway gracefully stops the old container before opening the restored database:
 
-1. Upload the verified backup file to the volume as a staging file:
-
-```bash
-gzip -c mise-backup-YYYY-MM-DD.db | base64 | railway ssh -- sh -c "base64 -d | gunzip > /data/mise-restore.db"
-```
-
-2. Verify integrity of the staged file on the volume:
+1. Upload the verified backup file to a new path on the volume (leaving the live DB untouched):
 
 ```bash
-railway ssh -- node -e "import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync('/data/mise-restore.db'); console.log(db.prepare('PRAGMA integrity_check').all()); db.close();"
+gzip -c mise-backup-YYYY-MM-DD.db | base64 | railway ssh -- sh -c "base64 -d | gunzip > /data/mise-restored-YYYY-MM-DD.db"
 ```
 
-3. Trigger a brief maintenance swap (remove stale `-wal` and `-shm` sidecar files when moving the restored DB into place, then restart the service via Railway dashboard or `railway redeploy` so `mise` reopens `/data/mise.db` cleanly):
+2. Verify integrity of the staged file on the volume before switching:
 
 ```bash
-railway ssh -- sh -c "rm -f /data/mise.db-wal /data/mise.db-shm && mv /data/mise-restore.db /data/mise.db"
+railway ssh -- node -e "import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync('/data/mise-restored-YYYY-MM-DD.db'); console.log(db.prepare('PRAGMA integrity_check').all()); db.close();"
 ```
 
-4. Restart/redeploy the Railway service and confirm health and data:
+3. In Railway -> **Variables**, update `MISE_DB_PATH` to `/data/mise-restored-YYYY-MM-DD.db` and deploy. Railway sends `SIGTERM` to cleanly drain and close the previous container before the new container opens the restored database.
+
+4. Confirm health and data on the restored deployment:
 
 ```bash
 curl -fsS https://<your-service>.up.railway.app/api/health
+```
+
+5. Once verified, remove the superseded old database and its sidecar files (only after the new container is serving from the restored path):
+
+```bash
+railway ssh -- rm -f /data/mise.db /data/mise.db-wal /data/mise.db-shm
 ```
 
 ## Local container smoke test
