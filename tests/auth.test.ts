@@ -922,32 +922,90 @@ describe('CSRF Origin checks, Secure cookie flags, and local hybrid mode', () =>
       });
       expect(sameOriginSettings.status).toBe(200);
 
-      const forwardedHostSettings = await fetch(`${srv.baseUrl}/api/settings`, {
+      const spoofedForwardedHost = await fetch(`${srv.baseUrl}/api/settings`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
           Cookie: reg.cookie,
+          Origin: 'https://evil.example',
+          'X-Forwarded-Host': 'evil.example',
+        },
+        body: JSON.stringify({ servings: 8 }),
+      });
+      expect(spoofedForwardedHost.status).toBe(403);
+      expect(spoofedForwardedHost.headers.get('set-cookie')).toBeNull();
+    } finally {
+      await srv.close();
+    }
+
+    const proxiedSrv = await startTestServer({
+      authRequired: true,
+      inviteCode: '',
+      trustProxy: true,
+    });
+    try {
+      const regProxied = await registerUser(proxiedSrv.baseUrl, {
+        email: 'proxied-csrf@example.com',
+        password: 'csrf-password-123',
+        displayName: 'Proxied User',
+      });
+      expect(regProxied.res.status).toBe(201);
+
+      const forwardedHostSettings = await fetch(`${proxiedSrv.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: regProxied.cookie,
           Origin: 'https://mise.example.com',
           'X-Forwarded-Host': 'mise.example.com:443',
         },
         body: JSON.stringify({ servings: 3 }),
       });
       expect(forwardedHostSettings.status).toBe(200);
+
+      const mismatchedForwardedHost = await fetch(`${proxiedSrv.baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: regProxied.cookie,
+          Origin: 'https://evil.example',
+          'X-Forwarded-Host': 'mise.example.com',
+        },
+        body: JSON.stringify({ servings: 9 }),
+      });
+      expect(mismatchedForwardedHost.status).toBe(403);
     } finally {
-      await srv.close();
+      await proxiedSrv.close();
     }
   });
 
-  it('sets Secure cookie attribute when X-Forwarded-Proto is https or secureCookies option is true', async () => {
+  it('sets Secure cookie attribute only behind trusted proxy HTTPS or when secureCookies is true', async () => {
     const srvDefault = await startTestServer({ authRequired: true, inviteCode: '' });
+    const srvProxied = await startTestServer({
+      authRequired: true,
+      inviteCode: '',
+      trustProxy: true,
+    });
     const srvSecure = await startTestServer({
       authRequired: true,
       inviteCode: '',
       secureCookies: true,
     });
     try {
-      const viaProxy = await registerUser(
+      const untrustedHeader = await registerUser(
         srvDefault.baseUrl,
+        {
+          email: 'untrusted-proto@example.com',
+          password: 'proxy-password-123',
+          displayName: 'Untrusted Proto User',
+        },
+        { 'X-Forwarded-Proto': 'https' }
+      );
+      expect(untrustedHeader.res.status).toBe(201);
+      expect(untrustedHeader.setCookie).not.toContain('; Secure');
+
+      const viaProxy = await registerUser(
+        srvProxied.baseUrl,
         {
           email: 'proxy@example.com',
           password: 'proxy-password-123',
@@ -975,6 +1033,7 @@ describe('CSRF Origin checks, Secure cookie flags, and local hybrid mode', () =>
       expect(getSetCookieHeader(logoutSecure)).toContain('Max-Age=0');
     } finally {
       await srvDefault.close();
+      await srvProxied.close();
       await srvSecure.close();
     }
   });

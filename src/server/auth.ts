@@ -189,9 +189,14 @@ function getFirstHeaderValue(header: string | string[] | undefined): string {
   return (raw.split(',')[0] ?? '').trim();
 }
 
-export function isSecureCookieRequest(req: express.Request, isSecureCookie?: boolean): boolean {
+export function isSecureCookieRequest(
+  req: express.Request,
+  isSecureCookie?: boolean,
+  trustProxy = false
+): boolean {
   if (isSecureCookie) return true;
   if (req.secure) return true;
+  if (!trustProxy) return false;
   const forwardedProto = getFirstHeaderValue(req.headers['x-forwarded-proto']).toLowerCase();
   return forwardedProto === 'https';
 }
@@ -276,7 +281,10 @@ function normalizeHostForProtocol(rawHost: string, protocol: string): string {
   return lower;
 }
 
-export function isOriginAllowedForRequest(req: express.Request): boolean {
+export function isOriginAllowedForRequest(
+  req: express.Request,
+  trustProxy = false
+): boolean {
   const originHeader = req.headers.origin;
   if (originHeader === undefined) {
     return true;
@@ -293,8 +301,9 @@ export function isOriginAllowedForRequest(req: express.Request): boolean {
   if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
     return false;
   }
-  const expectedHostRaw =
-    getFirstHeaderValue(req.headers['x-forwarded-host']) || getFirstHeaderValue(req.headers.host);
+  const expectedHostRaw = trustProxy
+    ? getFirstHeaderValue(req.headers['x-forwarded-host']) || getFirstHeaderValue(req.headers.host)
+    : getFirstHeaderValue(req.headers.host);
   if (!expectedHostRaw) {
     return false;
   }

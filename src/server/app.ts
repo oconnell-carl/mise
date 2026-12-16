@@ -97,6 +97,10 @@ export function getMondayIso(date = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function shouldTrustProxy(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.NODE_ENV === 'production' || Boolean(env.RAILWAY_ENVIRONMENT?.trim());
+}
+
 export interface CreateAppOptions {
   lookupDns?: PublicDnsLookup;
   requestHttp?: PinnedHttpRequest;
@@ -104,6 +108,7 @@ export interface CreateAppOptions {
   authRequired?: boolean;
   inviteCode?: string;
   secureCookies?: boolean;
+  trustProxy?: boolean;
 }
 
 interface RequestAuthState {
@@ -129,6 +134,10 @@ function isUniqueConstraintError(err: unknown): boolean {
 
 export function createApp(db: MiseDb, options?: CreateAppOptions) {
   const app = express();
+  const trustProxy = options?.trustProxy ?? shouldTrustProxy();
+  if (trustProxy) {
+    app.set('trust proxy', 1);
+  }
   app.use(express.json({ limit: '1mb' }));
 
   const authRequired = resolveAuthRequired(options?.authRequired);
@@ -177,7 +186,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     res.setHeader(
       'Set-Cookie',
       serializeSessionCookie(token, {
-        secure: isSecureCookieRequest(req, options?.secureCookies),
+        secure: isSecureCookieRequest(req, options?.secureCookies, trustProxy),
       })
     );
   };
@@ -236,6 +245,12 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
 
     const rawToken = extractSessionToken(req);
     let authState: RequestAuthState = { user: null, tokenHash: null };
+    let pendingRenewal: {
+      rawToken: string;
+      tokenHash: string;
+      nowMs: number;
+      nowIso: string;
+    } | null = null;
 
     if (rawToken) {
       const tokenHash = hashSessionToken(rawToken);
@@ -251,14 +266,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
             req.path !== '/auth/password' &&
             shouldRenewSession(session, nowMs)
           ) {
-            const nextExpiresAt = computeSessionExpiryIso(nowMs);
-            db.touchSession(tokenHash, nowIso, nextExpiresAt);
-            res.setHeader(
-              'Set-Cookie',
-              serializeSessionCookie(rawToken, {
-                secure: isSecureCookieRequest(req, options?.secureCookies),
-              })
-            );
+            pendingRenewal = { rawToken, tokenHash, nowMs, nowIso };
           }
         }
       }
@@ -269,10 +277,21 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     if (
       authState.user !== null &&
       isStateChangingMethod(req.method) &&
-      !isOriginAllowedForRequest(req)
+      !isOriginAllowedForRequest(req, trustProxy)
     ) {
       res.status(403).json({ error: 'Cross-site request blocked.' });
       return;
+    }
+
+    if (pendingRenewal) {
+      const nextExpiresAt = computeSessionExpiryIso(pendingRenewal.nowMs);
+      db.touchSession(pendingRenewal.tokenHash, pendingRenewal.nowIso, nextExpiresAt);
+      res.setHeader(
+        'Set-Cookie',
+        serializeSessionCookie(pendingRenewal.rawToken, {
+          secure: isSecureCookieRequest(req, options?.secureCookies, trustProxy),
+        })
+      );
     }
 
     next();
@@ -374,7 +393,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     res.setHeader(
       'Set-Cookie',
       serializeClearSessionCookie({
-        secure: isSecureCookieRequest(req, options?.secureCookies),
+        secure: isSecureCookieRequest(req, options?.secureCookies, trustProxy),
       })
     );
     res.json({ ok: true });
