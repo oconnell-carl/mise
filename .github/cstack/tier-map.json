@@ -3,8 +3,9 @@
   "default": "C",
   "_comment": [
     "The minimum tier each path forces.",
-    "A pattern ending in / matches a directory; ending in * matches a path prefix (e.g. .env*); anything else matches one file.",
-    "The most specific match wins, and a tie goes to the higher tier.",
+    "A pattern starting with **/ matches a file basename at any depth (**/<name> or **/<prefix>*, e.g. **/.env*) and acts as a floor that lower-tier rules cannot override.",
+    "Otherwise, a pattern ending in / matches a directory; ending in * matches a path prefix (e.g. .env*); anything else matches one file.",
+    "Among path and suffix rules, the most specific match wins, and a tie goes to the higher tier.",
     "A change's floor is the highest tier any of its files forces.",
     "The card may declare a higher tier. It may never declare a lower one.",
     ".github/ holds this map and the script that reads it, so editing the floor",
@@ -25,7 +26,7 @@
       "drizzle/"
     ],
     "D": [
-      ".env*"
+      "**/.env*"
     ]
   },
   "suffixes": {

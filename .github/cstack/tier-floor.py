@@ -24,7 +24,7 @@ ORDER = {"A": 0, "B": 1, "C": 2, "D": 3}
 
 
 def load_map(path):
-    """Return (rules, default) where rules is [(pattern, tier)]."""
+    """Return (rules, default) where rules is [(kind, pattern, tier)]."""
     with open(path, encoding="utf-8") as f:
         m = json.load(f)
 
@@ -39,13 +39,34 @@ def load_map(path):
         if isinstance(patterns, str):
             patterns = [patterns]
         for p in patterns:
-            if p.endswith("/"):
-                kind = "prefix"
+            if p.startswith("**/"):
+                tail = p[3:]
+                if not tail or "/" in tail:
+                    raise ValueError(
+                        f"invalid recursive basename pattern {p!r}: "
+                        "expected **/<name> or **/<prefix>*"
+                    )
+                if tail.endswith("*"):
+                    stem = tail[:-1]
+                    if not stem or "*" in stem:
+                        raise ValueError(
+                            f"invalid recursive basename pattern {p!r}: "
+                            "expected **/<name> or **/<prefix>*"
+                        )
+                    rules.append(("basename_glob", stem, tier))
+                else:
+                    if "*" in tail:
+                        raise ValueError(
+                            f"invalid recursive basename pattern {p!r}: "
+                            "expected **/<name> or **/<prefix>*"
+                        )
+                    rules.append(("basename_exact", tail, tier))
+            elif p.endswith("/"):
+                rules.append(("prefix", p, tier))
             elif p.endswith("*"):
-                kind = "glob_prefix"
+                rules.append(("glob_prefix", p, tier))
             else:
-                kind = "exact"
-            rules.append((kind, p, tier))
+                rules.append(("exact", p, tier))
 
     for tier, suffixes in m.get("suffixes", {}).items():
         if tier not in ORDER:
@@ -59,9 +80,29 @@ def load_map(path):
 
 
 def tier_for(path, rules, default):
-    """The most specific rule wins. A tie goes to the higher tier."""
-    best = None  # (specificity, tier)
+    """Return the minimum tier for path.
+
+    Among path and suffix rules, the most specific rule wins and a tie goes to
+    the higher tier. Recursive basename rules (**/<name> and **/<prefix>*) act
+    as a floor that lower-tier rules cannot override and never lower a matched
+    path or suffix tier.
+    """
+    best = None
+    basename = path.rsplit("/", 1)[-1]
+    basename_tier = None
     for kind, pattern, tier in rules:
+        if kind == "basename_glob":
+            if not basename.startswith(pattern):
+                continue
+            if basename_tier is None or ORDER[tier] > ORDER[basename_tier]:
+                basename_tier = tier
+            continue
+        if kind == "basename_exact":
+            if basename != pattern:
+                continue
+            if basename_tier is None or ORDER[tier] > ORDER[basename_tier]:
+                basename_tier = tier
+            continue
         if kind == "prefix":
             if path != pattern[:-1] and not path.startswith(pattern):
                 continue
@@ -74,7 +115,6 @@ def tier_for(path, rules, default):
         elif kind == "exact":
             if path != pattern:
                 continue
-            # An exact file rule beats a directory rule of the same length.
             specificity = len(pattern) + 1
         else:
             if not path.endswith(pattern):
@@ -86,7 +126,14 @@ def tier_for(path, rules, default):
             or (specificity == best[0] and ORDER[tier] > ORDER[best[1]])
         ):
             best = (specificity, tier)
-    return best[1] if best else default
+
+    if best is None and basename_tier is None:
+        return default
+    if best is None:
+        return basename_tier
+    if basename_tier is None:
+        return best[1]
+    return basename_tier if ORDER[basename_tier] > ORDER[best[1]] else best[1]
 
 
 def main():

@@ -1,0 +1,558 @@
+{
+  "meta": {
+    "repo": "mise",
+    "root": null,
+    "date": "2026-12-16",
+    "scope": "since",
+    "since": "2026-12-08",
+    "commit": "a43b861",
+    "branch": "main",
+    "previous": "docs/walkthroughs/2026-12-08.html",
+    "generated_by": "Antigravity · codebase-walkthrough"
+  },
+  "summary": {
+    "one_liner": "A local meal planner, recipe library, and Irish supermarket shopping list app.",
+    "what_it_does": "It plans seven dinners within your weekly euro budget while respecting your allergen, diet, and appliance rules. It calculates meal cost and nutrition from Irish supermarket prices, groups weekly groceries by aisle, imports web or YouTube recipes, and shows any recipe as a Cooking for Engineers table with tap-to-start kitchen timers.",
+    "who_for": "Your household in Ireland, using euros and local supermarket prices on desktop or phone.",
+    "stack": [
+      "React 19",
+      "TypeScript",
+      "Tailwind CSS v4",
+      "Vite",
+      "Express 5",
+      "Node built-in SQLite",
+      "Vitest",
+      "Playwright",
+      "ESLint"
+    ],
+    "deploy": "One local Node process on 127.0.0.1:3847, reachable on your phone over Tailscale. No cloud account and no sync.",
+    "size": "58 source files (21,644 lines of product code), 20 Vitest files (207 tests), 2 Playwright E2E files (10 tests), and 60 bundled recipe photos"
+  },
+  "system": {
+    "layers": [
+      {
+        "id": "client",
+        "label": "Runs in the browser"
+      },
+      {
+        "id": "logic",
+        "label": "Rules & local API"
+      },
+      {
+        "id": "data",
+        "label": "Storage & fetchers"
+      },
+      {
+        "id": "external",
+        "label": "Outside the app"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "planner_ui",
+        "layer": "client",
+        "label": "Plan & Shop screens",
+        "detail": "Seven-day planner, weekly quiz, meal swaps, aisle shopping checklist, and mobile timer dock",
+        "risk": "low",
+        "path": "src/client/components"
+      },
+      {
+        "id": "recipe_ui",
+        "layer": "client",
+        "label": "Recipes & Profile screens",
+        "detail": "Recipe library, Cookalong Engineer table, URL and YouTube import, ingredient resolver, and store prices",
+        "risk": "low",
+        "path": "src/client/App.tsx"
+      },
+      {
+        "id": "planner",
+        "layer": "logic",
+        "label": "Planner, costs & safety rules",
+        "detail": "Enforces budget caps, allergens, scaling, nutrition, aisle totals, kitchen timers, and shared URL host safety",
+        "risk": "high",
+        "path": "src/shared"
+      },
+      {
+        "id": "api",
+        "layer": "logic",
+        "label": "Local Express server",
+        "detail": "Validates every write and stored image URL via DNS, serves 60 local photos, and runs imports and price syncs",
+        "risk": "high",
+        "path": "src/server/app.ts"
+      },
+      {
+        "id": "cfe",
+        "layer": "logic",
+        "label": "Engineer table & exports",
+        "detail": "Builds Cookalong Cooking for Engineers tables with dual-unit toggles plus Markdown, CSV, PNG, and printable HTML exports",
+        "risk": "medium",
+        "path": "src/shared/cfe.ts"
+      },
+      {
+        "id": "db",
+        "layer": "data",
+        "label": "Local SQLite database",
+        "detail": "Saves settings, 60 seeded recipes, store prices, weekly plans, and trolley checks with v1-to-v3 migrations",
+        "risk": "high",
+        "path": "src/server/db.ts"
+      },
+      {
+        "id": "store_sync",
+        "layer": "data",
+        "label": "Supermarket price fetcher",
+        "detail": "Searches Dunnes, SuperValu, and Tesco pages with fallback to local prices",
+        "risk": "medium",
+        "path": "src/server/storeFetcher.ts"
+      },
+      {
+        "id": "url_import",
+        "layer": "data",
+        "label": "Recipe & YouTube importer",
+        "detail": "Blocks private networks, fetches public recipe HTML or YouTube pages and captions, and extracts steps with timestamps",
+        "risk": "high",
+        "path": "src/server/urlImporter.ts"
+      },
+      {
+        "id": "supermarkets",
+        "layer": "external",
+        "label": "Irish supermarket sites",
+        "detail": "Read-only public price and nutrition lookups for Dunnes, SuperValu, and Tesco",
+        "risk": "medium",
+        "path": null
+      },
+      {
+        "id": "recipe_sites",
+        "layer": "external",
+        "label": "Public recipe & YouTube sites",
+        "detail": "Read-only recipe and YouTube pages fetched on demand; no household data leaves your device",
+        "risk": "low",
+        "path": null
+      }
+    ],
+    "edges": [
+      {
+        "from": "planner_ui",
+        "to": "planner",
+        "label": "quiz deck, timers, and formatting"
+      },
+      {
+        "from": "planner_ui",
+        "to": "api",
+        "label": "plan saves and trolley checks"
+      },
+      {
+        "from": "recipe_ui",
+        "to": "api",
+        "label": "imports, ingredients, and price edits"
+      },
+      {
+        "from": "recipe_ui",
+        "to": "cfe",
+        "label": "Cookalong table and exports"
+      },
+      {
+        "from": "api",
+        "to": "planner",
+        "label": "runs budget, allergen, and URL rules"
+      },
+      {
+        "from": "api",
+        "to": "db",
+        "label": "reads and saves household data"
+      },
+      {
+        "from": "api",
+        "to": "store_sync",
+        "label": "store search and refresh"
+      },
+      {
+        "from": "api",
+        "to": "url_import",
+        "label": "public recipe or YouTube link"
+      },
+      {
+        "from": "store_sync",
+        "to": "supermarkets",
+        "label": "read-only product lookup"
+      },
+      {
+        "from": "url_import",
+        "to": "recipe_sites",
+        "label": "read-only HTML and caption fetch"
+      }
+    ]
+  },
+  "changes": [
+    {
+      "title": "CI automation, clean layer boundaries, and hardened cstack guardrails",
+      "outcome": "Every pull request now runs lint, typecheck, unit tests, build, runtime smoke checks, and tier-floor tests",
+      "detail": "Wired .github/workflows/ci.yml to run npm run lint, typecheck, test, build, verify:runtime, and python3 .github/cstack/test-tier-floor.py. Added ESLint layer rules in eslint-rules/mise-guardrails.mjs and moved StoreRefreshResult into src/shared/types.ts so src/client/api.ts has zero server imports. Hardened .github/workflows/cstack-holdout.yml and upgraded .github/cstack/tier-floor.py and tier-map.json with recursive **/.env* protection, plus V8 coverage and ESLint complexity metrics.",
+      "date": "2026-12-16",
+      "files": 18,
+      "risk": "medium",
+      "url": null
+    },
+    {
+      "title": "Playwright browser E2E suite and zero-key PR previews",
+      "outcome": "Real desktop and 390px phone flows are now tested automatically against isolated SQLite databases",
+      "detail": "Added 10 browser tests across e2e/desktop.spec.ts and e2e/mobile.spec.ts covering onboarding, recipe scaling, meal swaps, kitchen timers, YouTube import drafts, Profile budget edits, and mobile trolley check-off. Added scripts/verify-runtime.ts and scripts/preview-pr.ts for zero-secret local boot checks and isolated PR previews.",
+      "date": "2026-12-16",
+      "files": 14,
+      "risk": "low",
+      "url": null
+    },
+    {
+      "title": "Public YouTube recipe import with clickable step timestamps",
+      "outcome": "Paste a cooking video link to draft ingredients, steps, and video jump links",
+      "detail": "Added src/server/youtubeImporter.ts and src/shared/youtube.ts to parse public YouTube video metadata and captions into editable drafts inside src/client/components/ImportRecipeSheet.tsx, with clickable timestamp pills on the Engineers Table.",
+      "date": "2026-12-14",
+      "files": 11,
+      "risk": "medium",
+      "url": null
+    },
+    {
+      "title": "Tap-to-start kitchen timers and Cookalong Engineers Table redesign",
+      "outcome": "Active countdown timers while cooking and a cleaner, exportable recipe table",
+      "detail": "Added src/shared/kitchenTimers.ts, src/client/hooks/useKitchenTimers.ts, and src/client/components/KitchenTimerDock.tsx so step durations start countdowns synced across Preparation, Engineers Table, and a floating dock. Redesigned src/client/components/CfeTableView.tsx with wider multi-stage desktop layout, metric/imperial toggles, and PNG export in src/client/cfePng.ts.",
+      "date": "2026-12-14",
+      "files": 16,
+      "risk": "low",
+      "url": null
+    },
+    {
+      "title": "End-to-end SSRF and external image URL hardening",
+      "outcome": "Private networks, Tailscale hosts, and DNS-rebinding links are blocked across both client and server",
+      "detail": "Unified host-safety checks (including hex IPv4-mapped IPv6 addresses) in src/shared/urlSafety.ts, enforced server-side DNS lookup validation for stored recipe and store image URLs in src/server/app.ts, and added tests/invariants.test.ts to guarantee every browser <img> passes safeExternalUrl with referrerPolicy=\"no-referrer\".",
+      "date": "2026-12-13",
+      "files": 10,
+      "risk": "high",
+      "url": null
+    },
+    {
+      "title": "Unknown ingredient resolution, store price validation, and shared budget bounds",
+      "outcome": "Imported or custom ingredients can be matched or priced instead of silently costing €0",
+      "detail": "Added src/shared/ingredientResolution.ts, src/client/components/ResolveIngredientSheet.tsx, and POST /api/ingredients. Aligned Weekly Quiz, Onboarding, and Profile budget sliders to shared €10–€1000 bounds with step 1 for off-grid saved values, and rejected invalid packUnit or non-positive store price edits.",
+      "date": "2026-12-14",
+      "files": 13,
+      "risk": "medium",
+      "url": null
+    },
+    {
+      "title": "Mocked HTTP fetcher tests, SQLite v2-to-v3 migration test, and property tests",
+      "outcome": "Closed the main server testing gaps identified in the 2026-12-08 walkthrough",
+      "detail": "Added mocked HTTP tests for src/server/urlImporter.ts (redirect chains, SSRF hops, 2 MB cap) and src/server/storeFetcher.ts (search, detail, and refresh fallbacks), added a v2-to-v3 catalog migration regression test in tests/catalog.test.ts, and expanded fast-check property tests in tests/properties.test.ts.",
+      "date": "2026-12-15",
+      "files": 6,
+      "risk": "low",
+      "url": null
+    }
+  ],
+  "risks": [
+    {
+      "module": "src/shared/planner.ts, src/shared/weeklyQuiz.ts",
+      "label": "Budget cap and allergen rules",
+      "consequence": "high",
+      "coverage": "high",
+      "why": "A mistake here could pick a meal with a blocked allergen or push the week over your euro budget cap. scoreRecipeForSettings in src/shared/planner.ts also sits at cyclomatic complexity 73.",
+      "test": "tests/planner.test.ts, tests/weeklyQuiz.test.ts, tests/properties.test.ts, tests/api.test.ts",
+      "action": "Keep allergen and budget checks enforced on the server in src/server/app.ts and break scoreRecipeForSettings into smaller tested helpers before changing scoring rules."
+    },
+    {
+      "module": "src/shared/calculations.ts, src/shared/units.ts",
+      "label": "Cost, nutrition, and shopping math",
+      "consequence": "high",
+      "coverage": "high",
+      "why": "Wrong unit conversion or pack math makes every meal price, macro figure, and grocery quantity look believable while being wrong.",
+      "test": "tests/calculations.test.ts, tests/groceryList.test.ts, tests/properties.test.ts, tests/recipeDisplay.test.ts",
+      "action": "Keep hand-checked euro and gram regression cases next to every unit or pack rule change."
+    },
+    {
+      "module": "src/server/urlImporter.ts, src/server/youtubeImporter.ts, src/shared/urlSafety.ts",
+      "label": "Recipe and YouTube fetchers and SSRF guard",
+      "consequence": "high",
+      "coverage": "high",
+      "why": "Because the local server fetches links you paste and validates external image URLs, a DNS or redirect bypass could reach devices on your home network or Tailscale.",
+      "test": "tests/urlImporter.test.ts, tests/youtubeImporter.test.ts, tests/urlSafety.test.ts, tests/api.test.ts",
+      "action": "Route every new outbound fetch or image URL check through src/shared/urlSafety.ts and server-side DNS lookup validation."
+    },
+    {
+      "module": "src/server/db.ts",
+      "label": "SQLite storage and schema migrations",
+      "consequence": "high",
+      "coverage": "high",
+      "why": "All recipes, edited prices, and weekly plans live in one local file (data/mise.db). A broken migration could overwrite your edits or block startup.",
+      "test": "tests/catalog.test.ts, tests/api.test.ts, tests/invariants.test.ts",
+      "action": "Add an upgrade test from the previous schema version and back up data/mise.db before introducing any v4 migration."
+    },
+    {
+      "module": "src/server/storeFetcher.ts",
+      "label": "Live Irish supermarket price and nutrition fetcher",
+      "consequence": "medium",
+      "coverage": "high",
+      "why": "Dunnes, SuperValu, and Tesco can change page formats or add bot gates without warning. Mocked HTTP tests now cover search, detail, and fallback loops, though real store markup can still shift.",
+      "test": "tests/storeFetcher.test.ts, tests/api.test.ts",
+      "action": "Add a fixture from the real store payload whenever a supermarket changes its response format."
+    },
+    {
+      "module": "src/shared/cfe.ts, src/shared/kitchenTimers.ts",
+      "label": "Cooking for Engineers table, timers, and exports",
+      "consequence": "medium",
+      "coverage": "high",
+      "why": "A bug in the merge tree or timer parser could drop a step, scramble ingredient order, or show wrong cooking durations while you cook.",
+      "test": "tests/cfe.test.ts, tests/kitchenTimers.test.ts, tests/export.test.ts, e2e/desktop.spec.ts",
+      "action": "Keep the full 60-recipe catalog check and Playwright desktop and mobile overflow specs passing on table changes."
+    },
+    {
+      "module": "src/client/components/, src/server/app.ts",
+      "label": "Browser screens and API route handlers",
+      "consequence": "medium",
+      "coverage": "medium",
+      "why": "10 Playwright browser tests now cover core desktop and phone journeys, but Playwright is not yet run in GitHub Actions CI, and the route handler at src/server/app.ts:809 has cyclomatic complexity 73.",
+      "test": "e2e/desktop.spec.ts, e2e/mobile.spec.ts, tests/budgetBounds.test.ts",
+      "action": "Add a CI job for npm run test:e2e and add browser specs for the Weekly Dinner Quiz and store price editor."
+    }
+  ],
+  "tests": {
+    "summary": "20 Vitest suites (207 passing tests), 2 Playwright E2E specs (10 browser tests), and 84 tier-floor regression checks verified on 2026-12-16. V8 coverage measured across 57 src/ files: 51.93% lines, 70.09% functions, and 77.92% branches (src/shared 91.33% lines, src/server 89.27% lines; React client UI is exercised by Playwright rather than Node unit tests).",
+    "behaviours": [
+      {
+        "behaviour": "Per-meal euro cost, calories, macros, and portion scaling match store prices",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/calculations.test.ts",
+          "tests/recipeDisplay.test.ts",
+          "tests/properties.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Weekly plans stay within the euro budget cap and exclude blocked allergens and missing appliances",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/planner.test.ts",
+          "tests/weeklyQuiz.test.ts",
+          "tests/properties.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Server rejects over-budget or allergen-violating weeks, validates prices, and refreshes shopping lists cleanly",
+        "covered": true,
+        "kind": "e2e",
+        "tests": [
+          "tests/api.test.ts",
+          "tests/invariants.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Shopping list merges shared ingredients across seven meals without dropping or duplicating items",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/calculations.test.ts",
+          "tests/groceryList.test.ts",
+          "tests/properties.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Cooking for Engineers table preserves every ingredient and step across all 60 seeded recipes and exports cleanly",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/cfe.test.ts",
+          "tests/catalog.test.ts",
+          "tests/export.test.ts"
+        ]
+      },
+      {
+        "behaviour": "URL and YouTube importers block private, loopback, tailnet, and DNS-rebinding hosts and handle redirects and 2 MB caps",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/urlSafety.test.ts",
+          "tests/urlImporter.test.ts",
+          "tests/youtubeImporter.test.ts",
+          "tests/api.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Database v1-to-v2 and v2-to-v3 migrations add catalog recipes without overwriting live prices or user edits",
+        "covered": true,
+        "kind": "migration",
+        "tests": [
+          "tests/catalog.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Live supermarket HTTP search, detail, and refresh fallback loops handle timeouts and bot blocks cleanly",
+        "covered": true,
+        "kind": "unit",
+        "tests": [
+          "tests/storeFetcher.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Desktop and 390px mobile browser flows (onboarding, meal swaps, timers, YouTube drafts, budget edits, phone check-off) work end to end",
+        "covered": true,
+        "kind": "e2e",
+        "tests": [
+          "e2e/desktop.spec.ts",
+          "e2e/mobile.spec.ts"
+        ]
+      },
+      {
+        "behaviour": "GitHub Actions CI runs lint (including zero client-to-server imports), typecheck, Vitest, build, runtime smoke checks, and tier-floor tests on pull requests",
+        "covered": true,
+        "kind": "e2e",
+        "tests": [
+          ".github/workflows/ci.yml",
+          ".github/cstack/test-tier-floor.py",
+          "tests/verifyRuntime.test.ts"
+        ]
+      },
+      {
+        "behaviour": "Playwright browser E2E suite runs automatically in GitHub Actions CI on pull requests",
+        "covered": false,
+        "kind": "e2e",
+        "tests": []
+      },
+      {
+        "behaviour": "Weekly Dinner Quiz, recipe edit modal, and live store price search UI are verified by browser E2E specs",
+        "covered": false,
+        "kind": "e2e",
+        "tests": []
+      }
+    ],
+    "gaps": [
+      "Playwright browser E2E suite (npm run test:e2e) passes locally but is not yet wired into .github/workflows/ci.yml.",
+      "Weekly Dinner Quiz, recipe edit modal, and live store price search UI do not yet have Playwright browser specs.",
+      "No code duplication scanner is installed yet, so duplicated-lines share is omitted from the health numbers.",
+      "37 functions in src/ exceed ESLint cyclomatic complexity 20 (worst: 73 in src/server/app.ts and src/shared/planner.ts)."
+    ]
+  },
+  "questions": [
+    {
+      "q": "How is the boundary between browser code and server code enforced now, and what changed in src/client/api.ts?",
+      "a": "StoreRefreshResult moved into src/shared/types.ts so src/client/api.ts imports only from src/shared, leaving zero client-to-server imports. eslint-rules/mise-guardrails.mjs enforces this boundary on every npm run lint and CI run.",
+      "why": "Tests whether you know how layer boundaries stay clean without relying on manual review."
+    },
+    {
+      "q": "Which checks run automatically on every pull request in GitHub Actions now, and what happens if a pull request adds a nested .env.local file under src/ or tests/?",
+      "a": ".github/workflows/ci.yml runs lint, typecheck, Vitest, build, verify:runtime, and .github/cstack/test-tier-floor.py. .github/cstack/tier-map.json uses **/.env* for Tier D, so .github/workflows/cstack-tier.yml rejects any pull request touching a nested .env* file unless the card declares Tier D.",
+      "why": "Tests whether you understand the automated CI gate and the recursive secret-file floor."
+    },
+    {
+      "q": "Which two functions currently carry the highest complexity in the codebase, and what main testing gap remains before full CI browser coverage?",
+      "a": "An async route handler in src/server/app.ts (line 809) and scoreRecipeForSettings in src/shared/planner.ts (line 71) both sit at cyclomatic complexity 73. The main CI gap is that the 10 Playwright tests in e2e/ run locally via npm run test:e2e but are not yet wired into .github/workflows/ci.yml.",
+      "why": "Tests whether you know where change risk is concentrated and what CI still does not verify."
+    }
+  ],
+  "drift": {
+    "new_dependencies": [
+      "@eslint/js (dev)",
+      "@playwright/test (dev)",
+      "@vitest/coverage-v8 (dev)",
+      "eslint (dev)",
+      "eslint-plugin-react-hooks (dev)",
+      "fast-check (dev)",
+      "globals (dev)",
+      "typescript-eslint (dev)"
+    ],
+    "new_routes": [
+      "POST /api/ingredients"
+    ],
+    "new_tables": [],
+    "new_services": [
+      "Public YouTube pages and caption tracks (read-only)"
+    ],
+    "removed": [
+      "Client-to-server type import in src/client/api.ts (StoreRefreshResult moved to src/shared/types.ts)"
+    ]
+  },
+  "health": {
+    "baseline": "2026-12-08",
+    "numbers": [
+      {
+        "key": "lines",
+        "label": "Lines of product code",
+        "value": 21644,
+        "previous": 16028,
+        "delta": 5616,
+        "unit": "lines (58 tracked src/ code files)"
+      },
+      {
+        "key": "complexity",
+        "label": "Worst function complexity",
+        "value": 73,
+        "unit": "cyclomatic complexity (src/server/app.ts:809 & src/shared/planner.ts:71; 37 > 20; new baseline)"
+      },
+      {
+        "key": "single_use",
+        "label": "Functions called once",
+        "value": 49,
+        "previous": 41,
+        "delta": 8,
+        "unit": "of 230 top-level src/ functions (regex grep)"
+      },
+      {
+        "key": "imports",
+        "label": "Imports across module boundaries",
+        "value": 73,
+        "previous": 45,
+        "delta": 28,
+        "unit": "imports (54 client->shared, 19 server->shared, 0 client->server)"
+      }
+    ]
+  },
+  "watch": [
+    {
+      "title": "Wire Playwright browser E2E into GitHub Actions CI",
+      "detail": "10 desktop and mobile Playwright tests in e2e/ pass locally, but .github/workflows/ci.yml does not run them yet, and the Weekly Dinner Quiz and store price search screens still lack browser specs.",
+      "action": "Add a Playwright job to .github/workflows/ci.yml and add E2E tests for the Weekly Dinner Quiz and store price editor."
+    },
+    {
+      "title": "Break down the highest-complexity functions before adding features",
+      "detail": "Both src/server/app.ts (line 809) and src/shared/planner.ts (line 71) measure cyclomatic complexity 73, and 37 functions in src/ exceed the warning threshold of 20.",
+      "action": "Extract focused helpers out of src/server/app.ts and src/shared/planner.ts when touching those modules next."
+    },
+    {
+      "title": "Keep docs/known-issues.md and cstack workflows aligned",
+      "detail": "Three rows in docs/known-issues.md still show as open even though PRs #27, #31, and #32 addressed them, and no code duplication scanner is configured yet.",
+      "action": "Mark resolved entries in docs/known-issues.md during the next retro and decide whether to add a duplication check."
+    }
+  ],
+  "glossary": [
+    {
+      "term": "Cooking for Engineers (CFE)",
+      "definition": "A recipe table format that lists ingredients down the left in order of first use and merges cooking steps from left to right."
+    },
+    {
+      "term": "SQLite",
+      "definition": "A database stored in a single local file (data/mise.db) on your machine, with no separate database server."
+    },
+    {
+      "term": "Tailscale",
+      "definition": "A private encrypted network that lets your phone reach mise on your workstation or home server without exposing it to the public internet."
+    },
+    {
+      "term": "Wynshop",
+      "definition": "The storefront platform behind Dunnes Stores and SuperValu online grocery catalogs, queried read-only for product prices and nutrition."
+    },
+    {
+      "term": "JSON-LD",
+      "definition": "Structured recipe metadata embedded in many web pages so importers can read ingredients, servings, and steps reliably."
+    },
+    {
+      "term": "SSRF",
+      "definition": "Server-Side Request Forgery: an attack where a server is tricked into fetching private local network addresses instead of public websites."
+    },
+    {
+      "term": "Cyclomatic complexity",
+      "definition": "A count of independent decision branches inside a function. Higher numbers mean more edge cases and harder changes."
+    },
+    {
+      "term": "Tier floor",
+      "definition": "The minimum risk tier (A, B, C, or D) forced by the files in a pull request, checked mechanically by .github/cstack/tier-floor.py."
+    }
+  ]
+}
