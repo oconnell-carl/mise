@@ -292,7 +292,7 @@ describe('MiseDb idempotent catalog migrations', () => {
 
       const migrated = new MiseDb(dbPath);
       const ver = migrated.db.prepare('PRAGMA user_version').get() as { user_version: number };
-      expect(ver.user_version).toBe(3);
+      expect(ver.user_version).toBe(4);
 
       const ingredients = migrated.getIngredients();
       expect(ingredients.length).toBe(SEED_INGREDIENTS.length);
@@ -480,7 +480,7 @@ describe('MiseDb idempotent catalog migrations', () => {
 
       migrated = new MiseDb(dbPath);
       const postVersion = migrated.db.prepare('PRAGMA user_version').get() as { user_version: number };
-      expect(postVersion.user_version).toBe(3);
+      expect(postVersion.user_version).toBe(4);
 
       const migratedRecipes = migrated.getRecipes();
       expect(migratedRecipes.length).toBe(61);
@@ -512,7 +512,7 @@ describe('MiseDb idempotent catalog migrations', () => {
 
       reopened = new MiseDb(dbPath);
       const reopenedVersion = reopened.db.prepare('PRAGMA user_version').get() as { user_version: number };
-      expect(reopenedVersion.user_version).toBe(3);
+      expect(reopenedVersion.user_version).toBe(4);
 
       const secondOpenSnapshot = reopened.getRecipes().sort((a, b) => a.id.localeCompare(b.id));
       expect(secondOpenSnapshot).toEqual(firstOpenSnapshot);
@@ -528,7 +528,7 @@ describe('MiseDb idempotent catalog migrations', () => {
       const thirdVersion = reopenedAfterDelete.db.prepare('PRAGMA user_version').get() as {
         user_version: number;
       };
-      expect(thirdVersion.user_version).toBe(3);
+      expect(thirdVersion.user_version).toBe(4);
       expect(reopenedAfterDelete.getRecipe('irish-beef-and-stout-pie')).toBeNull();
       expect(reopenedAfterDelete.getRecipes().length).toBe(60);
       reopenedAfterDelete.close();
