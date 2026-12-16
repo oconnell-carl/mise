@@ -256,7 +256,7 @@ export function WeeklyPlanView({
   }, [plan]);
 
   return (
-    <div className="space-y-6 pb-20 sm:pb-16">
+    <div className="space-y-6 pb-24 sm:pb-16">
       <CurvedHeader>
         <div className="mx-auto max-w-2xl space-y-5">
           <div className="flex items-center justify-between gap-3">
@@ -626,7 +626,7 @@ export function WeeklyPlanView({
         )}
       </div>
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-[76px] z-20 px-4 sm:bottom-5">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[var(--mobile-floating-bottom)] z-20 px-4 sm:bottom-5">
         <div className="pointer-events-auto mx-auto flex max-w-md items-center gap-2.5">
           <button
             type="button"

@@ -958,7 +958,7 @@ export function App() {
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-4 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-2xl border border-rule bg-ivory/95 p-1.5 shadow-[var(--shadow-floating)] backdrop-blur-xl sm:hidden"
+        className="fixed inset-x-4 bottom-[var(--mobile-nav-bottom)] z-40 mx-auto grid max-w-md grid-cols-4 gap-1 rounded-2xl border border-rule bg-ivory/95 p-1.5 shadow-[var(--shadow-floating)] backdrop-blur-xl sm:hidden"
       >
         {navItems.map(({ key, label, Icon, badge }) => {
           const active = tab === key && !selectedRecipe;

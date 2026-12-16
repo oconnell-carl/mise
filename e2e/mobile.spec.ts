@@ -17,6 +17,28 @@ test.describe('Mobile Shop flow (390px viewport)', () => {
     );
     expect(planOverflow).toBe(false);
 
+    const groceryCta = page.getByRole('button', { name: /Grocery list/i });
+    await expect(groceryCta).toBeVisible();
+    const initialGroceryBox = await groceryCta.boundingBox();
+    const initialNavBox = await mobileNav.boundingBox();
+    expect(initialGroceryBox).not.toBeNull();
+    expect(initialNavBox).not.toBeNull();
+    expect(initialGroceryBox!.y + initialGroceryBox!.height).toBeLessThanOrEqual(
+      initialNavBox!.y - 8
+    );
+
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--mobile-nav-bottom', '34px');
+    });
+    const insetGroceryBox = await groceryCta.boundingBox();
+    const insetNavBox = await mobileNav.boundingBox();
+    expect(insetGroceryBox).not.toBeNull();
+    expect(insetNavBox).not.toBeNull();
+    expect(insetGroceryBox!.y + insetGroceryBox!.height).toBeLessThanOrEqual(insetNavBox!.y - 8);
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('--mobile-nav-bottom');
+    });
+
     await mobileNav.getByRole('button', { name: /Shop/i }).click();
 
     await expect(page.getByRole('heading', { level: 1, name: 'Grocery list' })).toBeVisible();

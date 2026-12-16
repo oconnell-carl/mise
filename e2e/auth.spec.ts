@@ -165,8 +165,24 @@ test.describe('Authentication & multi-user session flows', () => {
     );
     expect(authOverflow).toBe(false);
 
+    const signInFontSizes = await page
+      .locator('input')
+      .evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).fontSize)));
+    expect(signInFontSizes.length).toBeGreaterThanOrEqual(2);
+    for (const size of signInFontSizes) {
+      expect(size).toBeGreaterThanOrEqual(16);
+    }
+
     await page.getByRole('tab', { name: 'Create Account' }).click();
     await expect(page.getByLabel('Invite code')).toHaveCount(0);
+
+    const signUpFontSizes = await page
+      .locator('input')
+      .evaluateAll((els) => els.map((el) => Number.parseFloat(getComputedStyle(el).fontSize)));
+    expect(signUpFontSizes.length).toBeGreaterThanOrEqual(3);
+    for (const size of signUpFontSizes) {
+      expect(size).toBeGreaterThanOrEqual(16);
+    }
 
     await page.getByLabel('Display name').fill('Niamh Kelly');
     await page.getByLabel('Email').fill('niamh@example.ie');

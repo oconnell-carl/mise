@@ -30,7 +30,7 @@ export function KitchenTimerDock({
   return (
     <aside
       aria-label="Active kitchen timers"
-      className="fixed inset-x-4 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.75rem)] z-30 mx-auto max-w-md rounded-2xl border border-ivory/15 bg-ink/96 px-3.5 py-2.5 text-ivory shadow-[var(--shadow-floating)] backdrop-blur-sm sm:inset-x-3 sm:bottom-5 sm:max-w-2xl"
+      className="fixed inset-x-4 bottom-[var(--mobile-floating-bottom)] z-30 mx-auto max-w-md rounded-2xl border border-ivory/15 bg-ink/96 px-3.5 py-2.5 text-ivory shadow-[var(--shadow-floating)] backdrop-blur-sm sm:inset-x-3 sm:bottom-5 sm:max-w-2xl"
     >
       <div role="status" aria-live="polite" className="sr-only">
         {completedCount > 0

@@ -201,7 +201,7 @@ function AuthField({
           placeholder={placeholder}
           aria-invalid={Boolean(error)}
           aria-describedby={describedBy}
-          className={`h-11 w-full rounded-xl border bg-linen pl-10 pr-3.5 text-sm text-ink placeholder:text-ash transition-colors duration-150 focus:bg-ivory focus:outline-none ${
+          className={`h-11 w-full rounded-xl border bg-linen pl-10 pr-3.5 text-base text-ink placeholder:text-ash transition-colors duration-150 focus:bg-ivory focus:outline-none sm:text-sm ${
             error ? 'border-danger focus:border-danger' : 'border-rule focus:border-ink'
           }`}
         />

@@ -81,6 +81,15 @@
   --mise-copper-soft: #F6E6DF;
   --mise-herb: #4A5D3F;
   --mise-herb-soft: #E7EDE2;
+  --mobile-nav-bottom: max(0.5rem, calc(env(safe-area-inset-bottom, 0px) - 0.75rem));
+  --mobile-nav-height: 4.125rem;
+  --mobile-floating-bottom: calc(var(--mobile-nav-bottom) + var(--mobile-nav-height) + 0.75rem);
+}
+
+@media (display-mode: standalone) {
+  :root {
+    --mobile-nav-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @layer base {
