@@ -79,6 +79,15 @@ import {
   refreshStorePricesLive,
   searchStoreProducts,
 } from './storeFetcher.js';
+import {
+  createRateLimiter,
+  DEFAULT_AUTH_RATE_LIMIT,
+  DEFAULT_OUTBOUND_RATE_LIMIT,
+  DEFAULT_REFRESH_COOLDOWN_MS,
+  securityHeadersMiddleware,
+  StoreRefreshGuard,
+  type SecurityRateLimitConfig,
+} from './securityMiddleware.js';
 
 export function getMondayIso(date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -109,6 +118,7 @@ export interface CreateAppOptions {
   inviteCode?: string;
   secureCookies?: boolean;
   trustProxy?: boolean | number | string;
+  rateLimits?: SecurityRateLimitConfig;
 }
 
 interface RequestAuthState {
@@ -134,10 +144,31 @@ function isUniqueConstraintError(err: unknown): boolean {
 
 export function createApp(db: MiseDb, options?: CreateAppOptions) {
   const app = express();
+  app.disable('x-powered-by');
   const trustProxySetting = options?.trustProxy ?? (shouldTrustProxy() ? 1 : false);
   app.set('trust proxy', trustProxySetting);
   const trustProxy = Boolean(trustProxySetting);
+  app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '1mb' }));
+
+  const clockNow = options?.rateLimits?.now;
+  const authLimiter = createRateLimiter({
+    ...DEFAULT_AUTH_RATE_LIMIT,
+    ...options?.rateLimits?.auth,
+    now: clockNow,
+  });
+  const outboundLimiter = createRateLimiter({
+    ...DEFAULT_OUTBOUND_RATE_LIMIT,
+    ...options?.rateLimits?.outbound,
+    now: clockNow,
+  });
+  const storeRefreshGuard = new StoreRefreshGuard({
+    cooldownMs: options?.rateLimits?.refreshCooldownMs ?? DEFAULT_REFRESH_COOLDOWN_MS,
+    now: clockNow,
+  });
+
+  app.use('/api/auth/login', authLimiter);
+  app.use('/api/auth/register', authLimiter);
 
   const authRequired = resolveAuthRequired(options?.authRequired);
   const expectedInviteCode = resolveInviteCode(options?.inviteCode);
@@ -817,7 +848,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     res.json({ ok: true });
   });
 
-  app.post('/api/recipes/import', async (req, res) => {
+  app.post('/api/recipes/import', outboundLimiter, async (req, res) => {
     const userId = getRequestUserId(req);
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     const isDraftOnly = Boolean(req.body?.draft);
@@ -1491,7 +1522,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     res.json(updated);
   });
 
-  app.get('/api/stores/:storeId/search', async (req, res) => {
+  app.get('/api/stores/:storeId/search', outboundLimiter, async (req, res) => {
     const userId = getRequestUserId(req);
     const storeId = req.params.storeId as StoreId;
     if (!IRISH_STORES.some((s) => s.id === storeId)) {
@@ -1516,10 +1547,10 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     res.json({ storeId, query: q, products: sanitizedProducts });
   });
 
-  app.post('/api/stores/:storeId/prices/:ingredientId/link-product', async (req, res) => {
+  app.post('/api/stores/:storeId/prices/:ingredientId/link-product', outboundLimiter, async (req, res) => {
     const userId = getRequestUserId(req);
     const storeId = req.params.storeId as StoreId;
-    const ingredientId = req.params.ingredientId;
+    const ingredientId = String(req.params.ingredientId ?? '');
     if (!IRISH_STORES.some((s) => s.id === storeId)) {
       res.status(400).json({ error: 'Unknown storeId.' });
       return;
@@ -1569,7 +1600,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     res.json(updated);
   });
 
-  app.post('/api/stores/:storeId/refresh', async (req, res) => {
+  app.post('/api/stores/:storeId/refresh', outboundLimiter, async (req, res) => {
     const userId = getRequestUserId(req);
     const writeGlobal = canWriteGlobalCatalog(req);
     const storeId = req.params.storeId as StoreId;
@@ -1577,26 +1608,40 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       res.status(400).json({ error: 'Unknown storeId.' });
       return;
     }
-    const { ingredients, priceMap } = buildMaps(userId);
-    const result = await refreshStorePricesLive(
-      storeId,
-      ingredients,
-      priceMap,
-      async (updated) => {
-        const safeImageUrl = await sanitizeImageUrl(updated.imageUrl, false);
-        const nextPrice = { ...updated, imageUrl: safeImageUrl };
-        if (writeGlobal) {
-          db.upsertStorePrice(nextPrice);
-        } else {
-          db.upsertUserStorePrice(userId, nextPrice);
-        }
-      },
-      100,
-      writeGlobal
-        ? (ing, nutrition) => db.upsertIngredient({ ...ing, nutritionPer100: nutrition })
-        : undefined
-    );
-    res.json(result);
+    const lease = storeRefreshGuard.tryAcquire(storeId);
+    if (!lease.allowed) {
+      res.setHeader('Retry-After', String(lease.retryAfterSec));
+      res.status(429).json({ error: lease.message });
+      return;
+    }
+    let succeeded = false;
+    try {
+      const { ingredients, priceMap } = buildMaps(userId);
+      const result = await refreshStorePricesLive(
+        storeId,
+        ingredients,
+        priceMap,
+        async (updated) => {
+          const safeImageUrl = await sanitizeImageUrl(updated.imageUrl, false);
+          const nextPrice = { ...updated, imageUrl: safeImageUrl };
+          if (writeGlobal) {
+            db.upsertStorePrice(nextPrice);
+          } else {
+            db.upsertUserStorePrice(userId, nextPrice);
+          }
+        },
+        100,
+        writeGlobal
+          ? (ing, nutrition) => db.upsertIngredient({ ...ing, nutritionPer100: nutrition })
+          : undefined
+      );
+      succeeded = true;
+      if (!res.writableEnded) {
+        res.json(result);
+      }
+    } finally {
+      lease.complete(succeeded);
+    }
   });
 
   const cwdClientDist = path.resolve(process.cwd(), 'dist/client');
