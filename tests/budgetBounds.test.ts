@@ -5,7 +5,10 @@ import {
   ProfileTab,
   resolveBudgetCommit,
 } from '../src/client/components/ProfileTab.js';
-import { resolveInitialOnboardingBudget } from '../src/client/components/OnboardingFlow.js';
+import {
+  OnboardingFlow,
+  resolveInitialOnboardingBudget,
+} from '../src/client/components/OnboardingFlow.js';
 import {
   ALL_APPLIANCES,
   MAX_WEEKLY_BUDGET_EUR,
@@ -37,6 +40,18 @@ function renderProfileTab(settings: HouseholdSettings): string {
       onOpenProductPicker: () => {},
       onSavePrice: async () => {},
       onRestartOnboarding: () => {},
+    })
+  );
+}
+
+function renderOnboardingStep(settings: HouseholdSettings, initialStep = 2): string {
+  return renderToStaticMarkup(
+    createElement(OnboardingFlow, {
+      initialSettings: settings,
+      stores: [],
+      initialStep,
+      onComplete: async () => {},
+      onSkip: async () => {},
     })
   );
 }
@@ -92,5 +107,39 @@ describe('OnboardingFlow budget bounds', () => {
     expect(resolveInitialOnboardingBudget(2000)).toBe(1000);
     expect(resolveInitialOnboardingBudget(12.5)).toBe(12.5);
     expect(resolveInitialOnboardingBudget(998)).toBe(998);
+  });
+
+  it('renders an off-grid saved €87 budget on the slider with step="1" and value="87"', () => {
+    const html = renderOnboardingStep({
+      ...BASE_SETTINGS,
+      weeklyBudgetEur: 87,
+    });
+    const sliderMatch = html.match(
+      /<input[^>]*aria-label="Weekly grocery budget in EUR"[^>]*>/
+    );
+
+    expect(sliderMatch).not.toBeNull();
+    const sliderTag = sliderMatch![0];
+    expect(sliderTag).toContain('type="range"');
+    expect(sliderTag).toContain(`min="${MIN_WEEKLY_BUDGET_EUR}"`);
+    expect(sliderTag).toContain(`max="${MAX_WEEKLY_BUDGET_EUR}"`);
+    expect(sliderTag).toContain('step="1"');
+    expect(sliderTag).toContain('value="87"');
+    expect(html).toContain('>87<');
+    expect(html).toContain(`€${MIN_WEEKLY_BUDGET_EUR}`);
+    expect(html).toContain(`€${MAX_WEEKLY_BUDGET_EUR}`);
+  });
+
+  it('starts on step 1 by default when initialStep is omitted', () => {
+    const html = renderToStaticMarkup(
+      createElement(OnboardingFlow, {
+        initialSettings: BASE_SETTINGS,
+        stores: [],
+        onComplete: async () => {},
+        onSkip: async () => {},
+      })
+    );
+
+    expect(html).toContain('Choose your supermarket');
   });
 });

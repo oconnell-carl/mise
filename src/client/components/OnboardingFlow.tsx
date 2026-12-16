@@ -37,6 +37,7 @@ import { PrimaryButton, SecondaryButton } from './ui/index.js';
 interface OnboardingFlowProps {
   initialSettings: HouseholdSettings;
   stores: StoreInfo[];
+  initialStep?: number;
   canCancel?: boolean;
   onComplete: (settings: HouseholdSettings) => Promise<void>;
   onCompleteWithQuiz?: (settings: HouseholdSettings) => Promise<void>;
@@ -45,6 +46,11 @@ interface OnboardingFlowProps {
 }
 
 const TOTAL_STEPS = 7;
+
+function resolveInitialOnboardingStep(initialStep: number): number {
+  if (!Number.isFinite(initialStep)) return 1;
+  return Math.min(TOTAL_STEPS, Math.max(1, Math.trunc(initialStep)));
+}
 
 export function resolveInitialOnboardingBudget(savedBudgetEur: number): number {
   return Math.min(
@@ -144,13 +150,14 @@ function storeBadge(store: StoreInfo): string {
 export function OnboardingFlow({
   initialSettings,
   stores,
+  initialStep = 1,
   canCancel = false,
   onComplete,
   onCompleteWithQuiz,
   onSkip,
   onCancel,
 }: OnboardingFlowProps) {
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(() => resolveInitialOnboardingStep(initialStep));
 
   const [selectedStoreId, setSelectedStoreId] = useState<StoreId>(initialSettings.selectedStoreId);
   const [weeklyBudgetEur, setWeeklyBudgetEur] = useState<number>(() =>
@@ -459,7 +466,7 @@ export function OnboardingFlow({
                     aria-label="Weekly grocery budget in EUR"
                     min={MIN_WEEKLY_BUDGET_EUR}
                     max={MAX_WEEKLY_BUDGET_EUR}
-                    step={5}
+                    step={1}
                     value={weeklyBudgetEur}
                     onChange={(e) => setWeeklyBudgetEur(Number(e.target.value))}
                     className="mise-budget-slider w-full"
