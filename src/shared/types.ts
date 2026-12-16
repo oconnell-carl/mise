@@ -359,3 +359,30 @@ export interface UserSessionInfo {
   expiresAt: string;
   lastSeenAt: string;
 }
+
+export interface AuthStatusPayload {
+  user: PublicUser | null;
+  authRequired: boolean;
+  inviteCodeRequired: boolean;
+}
+
+export interface AuthUserPayload {
+  user: PublicUser;
+}
+
+export interface RegisterRequest {
+  email: string;
+  password: string;
+  displayName: string;
+  inviteCode?: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
