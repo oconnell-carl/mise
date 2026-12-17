@@ -396,11 +396,15 @@ describe('MiseDb idempotent catalog migrations', () => {
     const dbPath = path.join(tmpDir, 'mise.db');
     const v2Timestamp = '2026-12-06T12:00:00.000Z';
     const allSeedRecipes = buildSeedRecipes(v2Timestamp);
+    const allSeedIds = new Set(allSeedRecipes.map((r) => r.id));
     const v2SeedRecipes = allSeedRecipes.filter((r) => !V3_ADDED_RECIPE_IDS.has(r.id));
 
-    expect(allSeedRecipes.length).toBeGreaterThanOrEqual(160);
     expect(V3_ADDED_RECIPE_IDS.size).toBe(16);
-    expect(v2SeedRecipes.length).toBe(allSeedRecipes.length - 16);
+    for (const v3Id of V3_ADDED_RECIPE_IDS) {
+      expect(allSeedIds.has(v3Id), `seed catalog missing v3 recipe ${v3Id}`).toBe(true);
+    }
+    expect(v2SeedRecipes.length).toBe(allSeedRecipes.length - V3_ADDED_RECIPE_IDS.size);
+    expect(v2SeedRecipes.length).toBeGreaterThan(0);
 
     let raw: DatabaseSync | undefined;
     let migrated: MiseDb | undefined;
@@ -527,12 +531,13 @@ describe('MiseDb idempotent catalog migrations', () => {
       }
 
       const preVersion = raw.prepare('PRAGMA user_version').get() as { user_version: number };
-      const preCount = raw.prepare('SELECT COUNT(*) as c FROM recipes').get() as { c: number };
+      const preRecipeIds = new Set(
+        (raw.prepare('SELECT id FROM recipes').all() as Array<{ id: string }>).map((row) => row.id)
+      );
       expect(preVersion.user_version).toBe(2);
-      expect(preCount.c).toBe(v2SeedRecipes.length + 1);
+      expect(preRecipeIds.size).toBe(v2SeedRecipes.length + 1);
       for (const v3Id of V3_ADDED_RECIPE_IDS) {
-        const row = raw.prepare('SELECT id FROM recipes WHERE id = ?').get(v3Id);
-        expect(row, `v2 fixture unexpectedly contained v3 recipe ${v3Id}`).toBeUndefined();
+        expect(preRecipeIds.has(v3Id), `v2 fixture unexpectedly contained v3 recipe ${v3Id}`).toBe(false);
       }
       raw.close();
       raw = undefined;
@@ -542,7 +547,16 @@ describe('MiseDb idempotent catalog migrations', () => {
       expect(postVersion.user_version).toBe(CURRENT_SCHEMA_VERSION);
 
       const migratedRecipes = migrated.getRecipes();
+      const migratedRecipeIds = new Set(migratedRecipes.map((r) => r.id));
       expect(migratedRecipes.length).toBe(allSeedRecipes.length + 1);
+      expect(migratedRecipes.length - preRecipeIds.size).toBe(V3_ADDED_RECIPE_IDS.size);
+      for (const preId of preRecipeIds) {
+        expect(migratedRecipeIds.has(preId), `pre-existing v2 recipe ${preId} lost during migration`).toBe(true);
+      }
+      const addedRecipeIds = new Set(
+        migratedRecipes.map((r) => r.id).filter((id) => !preRecipeIds.has(id))
+      );
+      expect(addedRecipeIds).toEqual(V3_ADDED_RECIPE_IDS);
       for (const seedRecipe of allSeedRecipes) {
         const stored = migrated.getRecipe(seedRecipe.id);
         expect(stored, `missing seeded recipe ${seedRecipe.id} after v2 -> v3 migration`).not.toBeNull();
