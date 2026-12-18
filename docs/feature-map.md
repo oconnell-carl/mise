@@ -49,3 +49,12 @@ npm run preview:pr
 ```
 
 Builds `dist/client` and boots an isolated temporary-SQLite preview instance on `127.0.0.1:3848` (`PREVIEW_PORT`/`PREVIEW_HOST` overridable, zero `.env` keys required) so a pull request can be tested live without touching `data/mise.db`. Cleanly removes its temporary database on exit (`SIGINT`/`SIGTERM`).
+
+### 4. Playwright browser E2E suite
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+On clean checkouts without pre-installed Chrome/Chromium, run `npx playwright install chromium` once (or `npx playwright install --with-deps chromium` on minimal Linux/CI runners missing shared browser libraries). `playwright.config.ts` checks `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, then Playwright's managed Chromium binary, and finally system Google Chrome (`channel: 'chrome'`). Each spec runs against an ephemeral `127.0.0.1` server with an isolated temporary SQLite DB (`MISE_DB_PATH`) and blocks external browser network calls (`e2e/fixtures.ts`).

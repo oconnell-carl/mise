@@ -72,9 +72,15 @@ test.describe('Desktop core flows', () => {
     await mondayTitleButton.click();
 
     await expect(page.getByRole('heading', { level: 1, name: recipeTitle })).toBeVisible();
-    await expect(page.getByText('Amounts for 4 servings')).toBeVisible();
+    const amountsLabel = page.getByText(/^Amounts for \d+ servings?$/);
+    await expect(amountsLabel).toBeVisible();
+    await expect(amountsLabel).toHaveText('Amounts for 4 servings');
 
-    const firstIngredientRow = page.locator('ul li').first();
+    const ingredientsContainer = amountsLabel.locator('..').locator('..');
+    const ingredientsList = ingredientsContainer.getByRole('list');
+    await expect(ingredientsList).toBeVisible();
+
+    const firstIngredientRow = ingredientsList.getByRole('listitem').first();
     const firstIngredientQty = firstIngredientRow.locator('span.font-mono');
     const initialQtyText = (await firstIngredientQty.textContent())?.trim() ?? '';
     expect(initialQtyText.length).toBeGreaterThan(0);
@@ -84,7 +90,8 @@ test.describe('Desktop core flows', () => {
       await increaseServingsButton.click();
     }
 
-    await expect(page.getByText('Amounts for 8 servings')).toBeVisible();
+    await expect(amountsLabel).toBeVisible();
+    await expect(amountsLabel).toHaveText('Amounts for 8 servings');
     const scaledQtyText = (await firstIngredientQty.textContent())?.trim() ?? '';
     expect(scaledQtyText.length).toBeGreaterThan(0);
     expect(scaledQtyText).not.toBe(initialQtyText);
@@ -116,7 +123,8 @@ test.describe('Desktop core flows', () => {
     await expect(firstStepButton).toHaveAttribute('aria-pressed', 'true');
 
     await page.getByRole('tab', { name: 'Ingredients' }).click();
-    await expect(page.getByText('Amounts for 8 servings')).toBeVisible();
+    await expect(amountsLabel).toBeVisible();
+    await expect(amountsLabel).toHaveText('Amounts for 8 servings');
     await expect(firstIngredientQty).toHaveText(scaledQtyText);
   });
 
