@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test as base } from '@playwright/test';
+import { buildE2eServerEnv } from './serverEnv.js';
+
+export { buildE2eServerEnv, E2E_SERVER_BASE_ENV_KEYS, type E2eServerEnvOptions } from './serverEnv.js';
 
 export interface AppServerHandle {
   baseUrl: string;
@@ -136,24 +139,12 @@ async function startIsolatedAppServer(
   const baseUrl = `http://127.0.0.1:${port}`;
   const logs: string[] = [];
 
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    NODE_ENV: 'production',
-    HOST: '127.0.0.1',
-    PORT: String(port),
-    MISE_DB_PATH: dbPath,
-  };
-  delete env.RAILWAY_ENVIRONMENT;
-  if (options?.authRequired !== undefined) {
-    env.MISE_AUTH_REQUIRED = options.authRequired ? 'true' : 'false';
-  } else {
-    delete env.MISE_AUTH_REQUIRED;
-  }
-  if (options?.inviteCode !== undefined) {
-    env.MISE_INVITE_CODE = options.inviteCode;
-  } else {
-    delete env.MISE_INVITE_CODE;
-  }
+  const env = buildE2eServerEnv({
+    port,
+    dbPath,
+    authRequired: options?.authRequired,
+    inviteCode: options?.inviteCode,
+  });
 
   const child = spawn(process.execPath, ['--import', 'tsx', SERVER_ENTRY], {
     cwd: REPO_ROOT,

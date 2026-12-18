@@ -10,8 +10,13 @@ import type {
   StoreRefreshResult,
 } from '../shared/types.js';
 import { IRISH_STORES } from '../shared/types.js';
+import { assertOutboundFetchAllowed } from './offlineGuard.js';
 
 export type { StoreRefreshResult };
+
+export interface StoreFetchOptions {
+  offlineMode?: boolean;
+}
 
 interface WynshopStoreConfig {
   gatewayBase: string;
@@ -507,8 +512,10 @@ export async function searchStoreProducts(
   storeId: StoreId,
   query: string,
   ingredient?: IngredientCatalogItem,
-  take = 10
+  take = 10,
+  options?: StoreFetchOptions
 ): Promise<StoreProductCandidate[]> {
+  assertOutboundFetchAllowed(`store product search (${storeId})`, options?.offlineMode);
   const cfg = WYNSHOP_STORES[storeId];
   if (!cfg) return [];
 
@@ -561,8 +568,10 @@ export async function searchStoreProducts(
 export async function fetchStoreProductDetail(
   storeId: StoreId,
   sku: string,
-  ingredient?: IngredientCatalogItem
+  ingredient?: IngredientCatalogItem,
+  options?: StoreFetchOptions
 ): Promise<StoreProductCandidate | null> {
+  assertOutboundFetchAllowed(`store product detail (${storeId})`, options?.offlineMode);
   const cfg = WYNSHOP_STORES[storeId];
   if (!cfg || !sku) return null;
 
@@ -654,7 +663,8 @@ export async function refreshStorePricesLive(
   existingPrices: Map<string, StorePrice>,
   onUpdate: (price: StorePrice) => unknown,
   limit = 100,
-  onIngredientNutrition?: (ingredient: IngredientCatalogItem, nutrition: NutritionProfile) => void
+  onIngredientNutrition?: (ingredient: IngredientCatalogItem, nutrition: NutritionProfile) => void,
+  options?: StoreFetchOptions
 ): Promise<StoreRefreshResult> {
   const store = IRISH_STORES.find((s) => s.id === storeId);
   const storeName = store?.name ?? storeId;
@@ -672,6 +682,8 @@ export async function refreshStorePricesLive(
     };
   }
 
+  assertOutboundFetchAllowed(`store price refresh (${storeId})`, options?.offlineMode);
+
   const sample = ingredients.filter((i) => !i.id.startsWith('custom-')).slice(0, limit);
 
   if (WYNSHOP_STORES[storeId]) {
@@ -684,11 +696,11 @@ export async function refreshStorePricesLive(
       await Promise.all(
         batch.map(async (ing) => {
           const query = INGREDIENT_SEARCH_QUERIES[ing.id] ?? ing.name;
-          const candidates = await searchStoreProducts(storeId, query, ing, 10);
+          const candidates = await searchStoreProducts(storeId, query, ing, 10, options);
           const best = candidates[0];
           if (!best) return;
 
-          const detail = await fetchStoreProductDetail(storeId, best.sku, ing);
+          const detail = await fetchStoreProductDetail(storeId, best.sku, ing, options);
           const merged = detail ?? best;
           const nowIso = new Date().toISOString();
 

@@ -567,4 +567,85 @@ test.describe('Desktop core flows', () => {
       .click();
     await expect(page.getByLabel('Weekly Budget Cap (EUR)')).toHaveValue('1000');
   });
+
+  test('excludes ambient host environment variables from the spawned E2E server', async ({
+    request,
+    startCustomServer,
+  }) => {
+    const keys = [
+      'MISE_AUTH_REQUIRED',
+      'MISE_INVITE_CODE',
+      'RAILWAY_ENVIRONMENT',
+      'MISE_E2E_AMBIENT_SECRET',
+    ] as const;
+    const saved = new Map<string, string | undefined>(
+      keys.map((key) => [key, process.env[key]])
+    );
+
+    process.env.MISE_AUTH_REQUIRED = 'true';
+    process.env.MISE_INVITE_CODE = 'AMBIENT-HOST-INVITE';
+    process.env.RAILWAY_ENVIRONMENT = 'production';
+    process.env.MISE_E2E_AMBIENT_SECRET = 'do-not-pass-to-child';
+
+    try {
+      const server = await startCustomServer();
+      const authRes = await request.get(`${server.baseUrl}/api/auth/me`);
+      expect(authRes.status()).toBe(200);
+      expect(await authRes.json()).toEqual({
+        user: null,
+        authRequired: false,
+        inviteCodeRequired: false,
+      });
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  });
+
+  test('blocks outbound store fetches and recipe URL imports deterministically in E2E offline mode', async ({
+    request,
+    appServer,
+  }) => {
+    const importRes = await request.post(`${appServer.baseUrl}/api/recipes/import`, {
+      data: { url: 'https://recipes.example.com/garlic-pasta' },
+    });
+    expect(importRes.status()).toBe(503);
+    const importBody = (await importRes.json()) as { error: string; code: string };
+    expect(importBody.code).toBe('OFFLINE_FETCH_BLOCKED');
+    expect(importBody.error).toContain('MISE_E2E_OFFLINE');
+
+    const searchRes = await request.get(`${appServer.baseUrl}/api/stores/dunnes/search?q=chicken`);
+    expect(searchRes.status()).toBe(503);
+    const searchBody = (await searchRes.json()) as { code: string };
+    expect(searchBody.code).toBe('OFFLINE_FETCH_BLOCKED');
+
+    const linkRes = await request.post(
+      `${appServer.baseUrl}/api/stores/dunnes/prices/chicken-breast/link-product`,
+      { data: { sku: 'sku-999' } }
+    );
+    expect(linkRes.status()).toBe(503);
+    const linkBody = (await linkRes.json()) as { code: string };
+    expect(linkBody.code).toBe('OFFLINE_FETCH_BLOCKED');
+
+    const dunnesRefreshRes = await request.post(`${appServer.baseUrl}/api/stores/dunnes/refresh`);
+    expect(dunnesRefreshRes.status()).toBe(503);
+    const dunnesRefreshBody = (await dunnesRefreshRes.json()) as { code: string };
+    expect(dunnesRefreshBody.code).toBe('OFFLINE_FETCH_BLOCKED');
+
+    const tescoRefreshRes = await request.post(`${appServer.baseUrl}/api/stores/tesco-ie/refresh`);
+    expect(tescoRefreshRes.status()).toBe(503);
+    const tescoRefreshBody = (await tescoRefreshRes.json()) as { code: string };
+    expect(tescoRefreshBody.code).toBe('OFFLINE_FETCH_BLOCKED');
+
+    const aldiRefreshRes = await request.post(`${appServer.baseUrl}/api/stores/aldi-ie/refresh`);
+    expect(aldiRefreshRes.status()).toBe(200);
+    const aldiRefreshBody = (await aldiRefreshRes.json()) as { status: string; attempted: number };
+    expect(aldiRefreshBody.status).toBe('local_only_store');
+    expect(aldiRefreshBody.attempted).toBe(0);
+  });
 });
