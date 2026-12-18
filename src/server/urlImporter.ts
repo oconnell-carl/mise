@@ -28,6 +28,7 @@ import {
   selectPreferredCaptionTrack,
   type YouTubeTranscriptCue,
 } from './youtubeImporter.js';
+import { assertOutboundFetchAllowed } from './offlineGuard.js';
 
 export { isBlockedIp } from '../shared/urlSafety.js';
 
@@ -55,11 +56,17 @@ export interface FetchPublicHtmlOptions {
   lookupDns?: PublicDnsLookup;
   requestHttp?: PinnedHttpRequest;
   requestHttps?: PinnedHttpRequest;
+  offlineMode?: boolean;
 }
 
 export interface ResolveSafeImageUrlOptions {
   allowLocalAsset?: boolean;
   lookupDns?: PublicDnsLookup;
+  offlineMode?: boolean;
+}
+
+export interface AssertSafePublicUrlOptions {
+  offlineMode?: boolean;
 }
 
 const MAX_IMAGE_CANDIDATES = 5;
@@ -82,7 +89,8 @@ async function defaultDnsLookup(
 
 export async function assertSafePublicUrl(
   rawUrl: string,
-  lookupDns: PublicDnsLookup = defaultDnsLookup
+  lookupDns: PublicDnsLookup = defaultDnsLookup,
+  options?: AssertSafePublicUrlOptions
 ): Promise<ValidatedPublicTarget> {
   let parsed: URL;
   try {
@@ -116,6 +124,8 @@ export async function assertSafePublicUrl(
   if (unwrapped.includes(':') || !host.includes('.')) {
     throw new Error('Private or local network URLs are not allowed.');
   }
+
+  assertOutboundFetchAllowed('recipe URL DNS lookup', options?.offlineMode);
 
   const records = await lookupDns(host);
   if (records.length === 0) {
@@ -162,7 +172,9 @@ export async function resolveSafeRecipeImageUrl(
     return trimmed;
   }
   try {
-    const validated = await assertSafePublicUrl(trimmed, options?.lookupDns);
+    const validated = await assertSafePublicUrl(trimmed, options?.lookupDns, {
+      offlineMode: options?.offlineMode,
+    });
     return validated.url.toString();
   } catch {
     return undefined;
@@ -175,10 +187,13 @@ export async function fetchPublicHtml(
   maxBytes = MAX_HTML_BYTES,
   options?: FetchPublicHtmlOptions
 ): Promise<{ html: string; finalUrl: string }> {
+  assertOutboundFetchAllowed('recipe URL import', options?.offlineMode);
   let currentUrl = rawUrl;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const target = await assertSafePublicUrl(currentUrl, options?.lookupDns);
+    const target = await assertSafePublicUrl(currentUrl, options?.lookupDns, {
+      offlineMode: options?.offlineMode,
+    });
     const response = await requestPinnedOnce(target, maxBytes, options);
 
     if (
@@ -208,6 +223,7 @@ function requestPinnedOnce(
   maxBytes: number,
   options?: FetchPublicHtmlOptions
 ): Promise<{ statusCode: number; location?: string; body: string }> {
+  assertOutboundFetchAllowed('recipe URL HTTP request', options?.offlineMode);
   return new Promise((resolve, reject) => {
     const isHttps = target.url.protocol === 'https:';
     const requestFn = isHttps
@@ -640,13 +656,15 @@ export function extractRecipeImageUrl(raw: unknown, baseUrl: string): string | u
 export async function extractSafeRecipeImageUrl(
   raw: unknown,
   baseUrl: string,
-  lookupDns?: PublicDnsLookup
+  lookupDns?: PublicDnsLookup,
+  offlineMode?: boolean
 ): Promise<string | undefined> {
   const candidates = collectRecipeImageCandidates(raw, baseUrl);
   for (const candidate of candidates) {
     const safeUrl = await resolveSafeRecipeImageUrl(candidate, {
       allowLocalAsset: false,
       lookupDns,
+      offlineMode,
     });
     if (safeUrl) return safeUrl;
   }
@@ -816,7 +834,8 @@ export async function importRecipeFromUrl(
     const imageUrl = await extractSafeRecipeImageUrl(
       draft.rawImageCandidates,
       finalUrl,
-      options?.lookupDns
+      options?.lookupDns,
+      options?.offlineMode
     );
     return {
       recipe: {
@@ -831,7 +850,12 @@ export async function importRecipeFromUrl(
   }
 
   const { recipe, newCatalogItems, rawImage } = parseRecipeFromHtmlInternal(html, finalUrl, catalog);
-  const imageUrl = await extractSafeRecipeImageUrl(rawImage, finalUrl, options?.lookupDns);
+  const imageUrl = await extractSafeRecipeImageUrl(
+    rawImage,
+    finalUrl,
+    options?.lookupDns,
+    options?.offlineMode
+  );
   return {
     recipe: {
       ...recipe,

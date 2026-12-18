@@ -78,7 +78,9 @@ import {
   fetchStoreProductDetail,
   refreshStorePricesLive,
   searchStoreProducts,
+  type StoreFetchOptions,
 } from './storeFetcher.js';
+import { OfflineFetchBlockedError, resolveOfflineMode } from './offlineGuard.js';
 import {
   createRateLimiter,
   DEFAULT_AUTH_RATE_LIMIT,
@@ -120,6 +122,7 @@ export interface CreateAppOptions {
   trustProxy?: boolean | number | string;
   rateLimits?: SecurityRateLimitConfig;
   isProduction?: boolean;
+  offlineMode?: boolean;
 }
 
 interface RequestAuthState {
@@ -141,6 +144,14 @@ function isUniqueConstraintError(err: unknown): boolean {
     code === 'ERR_SQLITE_CONSTRAINT_UNIQUE' ||
     err.message.includes('UNIQUE constraint failed')
   );
+}
+
+function respondIfOfflineBlocked(res: express.Response, err: unknown): boolean {
+  if (err instanceof OfflineFetchBlockedError) {
+    res.status(503).json({ error: err.message, code: err.code });
+    return true;
+  }
+  return false;
 }
 
 export function createApp(db: MiseDb, options?: CreateAppOptions) {
@@ -230,15 +241,23 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       ? resolveSafeRecipeImageUrl(raw, {
           allowLocalAsset,
           lookupDns: options?.lookupDns,
+          offlineMode: options?.offlineMode,
         })
       : Promise.resolve(undefined);
 
+  const storeFetchOptions: StoreFetchOptions | undefined =
+    options?.offlineMode !== undefined ? { offlineMode: options.offlineMode } : undefined;
+
   const importFetchOptions: FetchPublicHtmlOptions | undefined =
-    options?.lookupDns || options?.requestHttp || options?.requestHttps
+    options?.lookupDns ||
+    options?.requestHttp ||
+    options?.requestHttps ||
+    options?.offlineMode !== undefined
       ? {
           lookupDns: options.lookupDns,
           requestHttp: options.requestHttp,
           requestHttps: options.requestHttps,
+          offlineMode: options.offlineMode,
         }
       : undefined;
 
@@ -884,6 +903,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
         importNotice: result.importNotice,
       });
     } catch (err) {
+      if (respondIfOfflineBlocked(res, err)) return;
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Failed to import recipe from URL.',
       });
@@ -1538,14 +1558,19 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     const ingredientId = typeof req.query.ingredientId === 'string' ? req.query.ingredientId : undefined;
     const { catalogMap } = buildMaps(userId);
     const ingredient = ingredientId ? catalogMap.get(ingredientId) : undefined;
-    const products = await searchStoreProducts(storeId, q, ingredient, 12);
-    const sanitizedProducts = await Promise.all(
-      products.map(async (product) => ({
-        ...product,
-        imageUrl: await sanitizeImageUrl(product.imageUrl, false),
-      }))
-    );
-    res.json({ storeId, query: q, products: sanitizedProducts });
+    try {
+      const products = await searchStoreProducts(storeId, q, ingredient, 12, storeFetchOptions);
+      const sanitizedProducts = await Promise.all(
+        products.map(async (product) => ({
+          ...product,
+          imageUrl: await sanitizeImageUrl(product.imageUrl, false),
+        }))
+      );
+      res.json({ storeId, query: q, products: sanitizedProducts });
+    } catch (err) {
+      if (respondIfOfflineBlocked(res, err)) return;
+      throw err;
+    }
   });
 
   app.post('/api/stores/:storeId/prices/:ingredientId/link-product', outboundLimiter, async (req, res) => {
@@ -1567,7 +1592,13 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       res.status(404).json({ error: 'Ingredient not found.' });
       return;
     }
-    const detail = await fetchStoreProductDetail(storeId, sku, ingredient);
+    let detail;
+    try {
+      detail = await fetchStoreProductDetail(storeId, sku, ingredient, storeFetchOptions);
+    } catch (err) {
+      if (respondIfOfflineBlocked(res, err)) return;
+      throw err;
+    }
     if (!detail) {
       res.status(404).json({ error: 'Could not fetch product details from store.' });
       return;
@@ -1605,8 +1636,14 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     const userId = getRequestUserId(req);
     const writeGlobal = canWriteGlobalCatalog(req);
     const storeId = req.params.storeId as StoreId;
-    if (!IRISH_STORES.some((s) => s.id === storeId)) {
+    const store = IRISH_STORES.find((s) => s.id === storeId);
+    if (!store) {
       res.status(400).json({ error: 'Unknown storeId.' });
+      return;
+    }
+    if (store.supportsLiveFetch && resolveOfflineMode(options?.offlineMode)) {
+      const blocked = new OfflineFetchBlockedError(`store price refresh (${storeId})`);
+      res.status(503).json({ error: blocked.message, code: blocked.code });
       return;
     }
     const lease = storeRefreshGuard.tryAcquire(storeId);
@@ -1634,12 +1671,16 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
         100,
         writeGlobal
           ? (ing, nutrition) => db.upsertIngredient({ ...ing, nutritionPer100: nutrition })
-          : undefined
+          : undefined,
+        storeFetchOptions
       );
       succeeded = true;
       if (!res.writableEnded) {
         res.json(result);
       }
+    } catch (err) {
+      if (respondIfOfflineBlocked(res, err)) return;
+      throw err;
     } finally {
       lease.complete(succeeded);
     }

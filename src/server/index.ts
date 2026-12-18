@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { MiseDb } from './db.js';
 import { createApp, shouldTrustProxy } from './app.js';
+import { resolveOfflineMode } from './offlineGuard.js';
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
 export const DEFAULT_SERVER_PORT = 3847;
@@ -154,7 +155,10 @@ export function startServer(env: NodeJS.ProcessEnv = process.env) {
   });
 
   const db = new MiseDb(dbPath);
-  const app = createApp(db, { trustProxy: shouldTrustProxy(env) ? 1 : false });
+  const app = createApp(db, {
+    trustProxy: shouldTrustProxy(env) ? 1 : false,
+    offlineMode: resolveOfflineMode(undefined, env),
+  });
 
   const server = app.listen(port, host, () => {
     console.log(`mise listening on http://${host}:${port} (db: ${dbPath})`);
