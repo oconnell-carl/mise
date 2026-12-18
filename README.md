@@ -16,6 +16,43 @@ Open `http://127.0.0.1:3847` locally (single-household zero-key mode; no `.env` 
 npm run dev
 ```
 
+## Testing & Playwright E2E
+
+Run static checks, unit/property tests, and the ephemeral local runtime smoke check:
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run verify:runtime
+```
+
+### Browser E2E setup (clean checkouts & CI)
+
+`npm run test:e2e` builds `dist/client` and runs Playwright desktop (`1280×800`) and mobile (`390×844`) specs against per-test isolated temporary SQLite databases (`MISE_DB_PATH` under `os.tmpdir()`; `data/mise.db` is never touched) with external browser requests blocked so execution stays completely offline.
+
+On a clean checkout without pre-installed Chrome/Chromium, install Playwright's managed Chromium binary once before running the suite:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+On minimal Linux hosts or CI runners without system browser libraries (for example, GitHub Actions `ubuntu-latest`), install OS dependencies alongside Chromium:
+
+```bash
+npx playwright install --with-deps chromium
+npm run test:e2e
+```
+
+`playwright.config.ts` resolves the browser binary in order:
+
+1. `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` when set to an explicit binary path.
+2. Playwright's managed Chromium binary installed by `npx playwright install chromium`.
+3. System Google Chrome fallback (`channel: 'chrome'` at `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, or `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`) if managed Chromium is absent.
+
+Note: `.github/workflows/ci.yml` currently runs `lint`, `typecheck`, `test`, `build`, and `verify:runtime` without Playwright; any CI job running `npm run test:e2e` should run `npx playwright install --with-deps chromium` first.
+
 ## Production deployment (Railway Hobby)
 
 `mise` ships with a multi-stage Node 22 [Dockerfile](Dockerfile), [railway.json](railway.json), built-in `node:crypto.scrypt` email/password authentication with 30-day `HttpOnly` session cookies, an optional `MISE_INVITE_CODE` signup gate, HTTP security headers, per-IP rate limiting, and graceful SQLite WAL shutdown on a single-replica Railway Persistent Volume (`/data/mise.db`).
