@@ -3,7 +3,11 @@ import http, { type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { MiseDb } from '../src/server/db.js';
 import { createApp } from '../src/server/app.js';
-import type { PinnedHttpRequest, PublicDnsLookup } from '../src/server/urlImporter.js';
+import {
+  createBoundedDnsLookup,
+  type PinnedHttpRequest,
+  type PublicDnsLookup,
+} from '../src/server/urlImporter.js';
 import { parseStorePriceDraft } from '../src/client/components/ProfileTab.js';
 
 let db: MiseDb;
@@ -1446,4 +1450,286 @@ describe('mise API integration', () => {
     expect(created.storePrice?.priceEur).toBe(0.01);
     expect(created.storePrice?.packUnit).toBe('g');
   });
+
+  it('deduplicates repeated CDN hostnames and bounds DNS timeout per request on store search without caching across requests', async () => {
+    const isolatedDb = new MiseDb(':memory:');
+    let rebindSharedCdn = false;
+    const lookupCalls: string[] = [];
+
+    const countingLookup: PublicDnsLookup = async (hostname) => {
+      lookupCalls.push(hostname);
+      if (hostname === 'cdn-shared.example.com') {
+        return rebindSharedCdn
+          ? [{ address: '127.0.0.1', family: 4 }]
+          : [{ address: '198.51.100.40', family: 4 }];
+      }
+      if (hostname === 'cdn-private.example.com') {
+        return [{ address: '100.64.0.5', family: 4 }];
+      }
+      if (hostname === 'cdn-hung.example.com') {
+        return new Promise(() => undefined);
+      }
+      throw new Error(`Unexpected hostname in search dedupe test: ${hostname}`);
+    };
+
+    const isolatedApp = createApp(isolatedDb, {
+      lookupDns: createBoundedDnsLookup(countingLookup, 40),
+    });
+
+    let isolatedServer!: Server;
+    let isolatedBaseUrl = '';
+    await new Promise<void>((resolve) => {
+      isolatedServer = isolatedApp.listen(0, '127.0.0.1', () => {
+        const addr = isolatedServer.address() as AddressInfo;
+        isolatedBaseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.startsWith(isolatedBaseUrl)) {
+          return originalFetch(input, init);
+        }
+        if (url.includes('/search?')) {
+          return new Response(
+            JSON.stringify({
+              items: [
+                {
+                  sku: 'dn-shared-1',
+                  name: 'Dunnes Chicken Fillets 500g',
+                  brand: 'Dunnes Stores',
+                  priceNumeric: 4.5,
+                  available: true,
+                  unitOfSize: { abbreviation: 'g', size: 500 },
+                  image: { cell: 'https://cdn-shared.example.com/1.jpg' },
+                },
+                {
+                  sku: 'dn-shared-2',
+                  name: 'Dunnes Chicken Breast 500g',
+                  brand: 'Dunnes Stores',
+                  priceNumeric: 4.75,
+                  available: true,
+                  unitOfSize: { abbreviation: 'g', size: 500 },
+                  image: { cell: 'https://CDN-SHARED.EXAMPLE.COM./2.jpg' },
+                },
+                {
+                  sku: 'dn-shared-3',
+                  name: 'Dunnes Chicken Thighs 500g',
+                  brand: 'Dunnes Stores',
+                  priceNumeric: 3.99,
+                  available: true,
+                  unitOfSize: { abbreviation: 'g', size: 500 },
+                  image: { cell: 'https://cdn-shared.example.com/3.jpg' },
+                },
+                {
+                  sku: 'dn-private-1',
+                  name: 'Dunnes Private Img Chicken 500g',
+                  brand: 'Dunnes Stores',
+                  priceNumeric: 4.1,
+                  available: true,
+                  unitOfSize: { abbreviation: 'g', size: 500 },
+                  image: { cell: 'https://cdn-private.example.com/p1.jpg' },
+                },
+                {
+                  sku: 'dn-private-2',
+                  name: 'Dunnes Private Img Chicken Two 500g',
+                  brand: 'Dunnes Stores',
+                  priceNumeric: 4.2,
+                  available: true,
+                  unitOfSize: { abbreviation: 'g', size: 500 },
+                  image: { cell: 'https://cdn-private.example.com/p2.jpg' },
+                },
+                {
+                  sku: 'dn-hung-1',
+                  name: 'Dunnes Slow DNS Chicken 500g',
+                  brand: 'Dunnes Stores',
+                  priceNumeric: 4.3,
+                  available: true,
+                  unitOfSize: { abbreviation: 'g', size: 500 },
+                  image: { cell: 'https://cdn-hung.example.com/slow1.jpg' },
+                },
+                {
+                  sku: 'dn-hung-2',
+                  name: 'Dunnes Slow DNS Chicken Two 500g',
+                  brand: 'Dunnes Stores',
+                  priceNumeric: 4.4,
+                  available: true,
+                  unitOfSize: { abbreviation: 'g', size: 500 },
+                  image: { cell: 'https://cdn-hung.example.com/slow2.jpg' },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        throw new Error(`Unexpected fetch URL in search dedupe test: ${url}`);
+      })
+    );
+
+    try {
+      const search1Res = await originalFetch(`${isolatedBaseUrl}/api/stores/dunnes/search?q=chicken`);
+      expect(search1Res.status).toBe(200);
+      const search1 = (await search1Res.json()) as {
+        products: Array<{ sku: string; imageUrl?: string }>;
+      };
+      expect(search1.products.find((p) => p.sku === 'dn-shared-1')?.imageUrl).toBe(
+        'https://cdn-shared.example.com/1.jpg'
+      );
+      expect(search1.products.find((p) => p.sku === 'dn-shared-2')?.imageUrl).toBe(
+        'https://cdn-shared.example.com./2.jpg'
+      );
+      expect(search1.products.find((p) => p.sku === 'dn-shared-3')?.imageUrl).toBe(
+        'https://cdn-shared.example.com/3.jpg'
+      );
+      expect(search1.products.find((p) => p.sku === 'dn-private-1')?.imageUrl).toBeUndefined();
+      expect(search1.products.find((p) => p.sku === 'dn-private-2')?.imageUrl).toBeUndefined();
+      expect(search1.products.find((p) => p.sku === 'dn-hung-1')?.imageUrl).toBeUndefined();
+      expect(search1.products.find((p) => p.sku === 'dn-hung-2')?.imageUrl).toBeUndefined();
+      expect(lookupCalls.filter((h) => h === 'cdn-shared.example.com')).toHaveLength(1);
+      expect(lookupCalls.filter((h) => h === 'cdn-private.example.com')).toHaveLength(1);
+      expect(lookupCalls.filter((h) => h === 'cdn-hung.example.com')).toHaveLength(1);
+
+      lookupCalls.length = 0;
+      rebindSharedCdn = true;
+
+      const search2Res = await originalFetch(`${isolatedBaseUrl}/api/stores/dunnes/search?q=chicken`);
+      expect(search2Res.status).toBe(200);
+      const search2 = (await search2Res.json()) as {
+        products: Array<{ sku: string; imageUrl?: string }>;
+      };
+      expect(search2.products.every((p) => p.imageUrl === undefined)).toBe(true);
+      expect(lookupCalls.filter((h) => h === 'cdn-shared.example.com')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+      await new Promise<void>((resolve) => isolatedServer.close(() => resolve()));
+      isolatedDb.close();
+    }
+  });
+
+  it(
+    'deduplicates repeated CDN hostnames per request on store refresh without caching across requests',
+    async () => {
+      const isolatedDb = new MiseDb(':memory:');
+      let nowMs = 1_700_000_000_000;
+      let rebindSharedCdn = false;
+      const lookupCalls: string[] = [];
+
+      const countingLookup: PublicDnsLookup = async (hostname) => {
+        lookupCalls.push(hostname);
+        if (hostname === 'cdn-shared.example.com') {
+          return rebindSharedCdn
+            ? [{ address: '127.0.0.1', family: 4 }]
+            : [{ address: '198.51.100.40', family: 4 }];
+        }
+        throw new Error(`Unexpected hostname in refresh dedupe test: ${hostname}`);
+      };
+
+      const isolatedApp = createApp(isolatedDb, {
+        lookupDns: createBoundedDnsLookup(countingLookup, 40),
+        rateLimits: {
+          now: () => nowMs,
+          refreshCooldownMs: 1_000,
+        },
+      });
+
+      let isolatedServer!: Server;
+      let isolatedBaseUrl = '';
+      await new Promise<void>((resolve) => {
+        isolatedServer = isolatedApp.listen(0, '127.0.0.1', () => {
+          const addr = isolatedServer.address() as AddressInfo;
+          isolatedBaseUrl = `http://127.0.0.1:${addr.port}`;
+          resolve();
+        });
+      });
+
+      const originalFetch = globalThis.fetch;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url =
+            typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.startsWith(isolatedBaseUrl)) {
+            return originalFetch(input, init);
+          }
+          if (url.includes('/search?')) {
+            return new Response(
+              JSON.stringify({
+                items: [
+                  {
+                    sku: 'dn-shared-1',
+                    name: 'Dunnes Refreshed Product 500g',
+                    brand: 'Dunnes Stores',
+                    priceNumeric: 4.5,
+                    available: true,
+                    unitOfSize: { abbreviation: 'g', size: 500 },
+                    image: { cell: 'https://cdn-shared.example.com/search.jpg' },
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          if (url.includes('/products/')) {
+            return new Response(
+              JSON.stringify({
+                sku: 'dn-shared-1',
+                name: 'Dunnes Refreshed Product 500g',
+                brand: 'Dunnes Stores',
+                price: '€4.50',
+                unitsOfSize: { abbreviation: 'g', size: 500 },
+                primaryImage: { cell: 'https://cdn-shared.example.com/detail.jpg' },
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          throw new Error(`Unexpected fetch URL in refresh dedupe test: ${url}`);
+        })
+      );
+
+      try {
+        const refresh1Res = await originalFetch(`${isolatedBaseUrl}/api/stores/dunnes/refresh`, {
+          method: 'POST',
+        });
+        expect(refresh1Res.status).toBe(200);
+        const refresh1 = (await refresh1Res.json()) as { status: string; updatedLive: number };
+        expect(refresh1.status).toBe('live_updated');
+        expect(refresh1.updatedLive).toBeGreaterThan(1);
+        expect(lookupCalls.filter((h) => h === 'cdn-shared.example.com')).toHaveLength(1);
+        const refreshedPrices1 = isolatedDb
+          .getStorePrices('dunnes')
+          .filter((p) => p.source === 'live');
+        expect(refreshedPrices1.length).toBeGreaterThan(1);
+        expect(
+          refreshedPrices1.every((p) => p.imageUrl === 'https://cdn-shared.example.com/detail.jpg')
+        ).toBe(true);
+
+        lookupCalls.length = 0;
+        nowMs += 5_000;
+        rebindSharedCdn = true;
+
+        const refresh2Res = await originalFetch(`${isolatedBaseUrl}/api/stores/dunnes/refresh`, {
+          method: 'POST',
+        });
+        expect(refresh2Res.status).toBe(200);
+        const refresh2 = (await refresh2Res.json()) as { status: string; updatedLive: number };
+        expect(refresh2.status).toBe('live_updated');
+        expect(refresh2.updatedLive).toBeGreaterThan(1);
+        expect(lookupCalls.filter((h) => h === 'cdn-shared.example.com')).toHaveLength(1);
+        const refreshedPrices2 = isolatedDb
+          .getStorePrices('dunnes')
+          .filter((p) => p.source === 'live');
+        expect(refreshedPrices2.every((p) => p.imageUrl === undefined)).toBe(true);
+      } finally {
+        vi.unstubAllGlobals();
+        await new Promise<void>((resolve) => isolatedServer.close(() => resolve()));
+        isolatedDb.close();
+      }
+    },
+    15_000
+  );
 });

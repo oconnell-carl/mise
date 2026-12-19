@@ -66,6 +66,7 @@ import {
 import { DEFAULT_USER_ID, MiseDb, RecipeOwnershipError, toPublicUser } from './db.js';
 import {
   createFallbackCatalogItem,
+  createRequestDnsLookup,
   importRecipeFromUrl,
   isHttpUrl,
   isSafeRecipeImageUrl,
@@ -235,12 +236,13 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
 
   const sanitizeImageUrl = (
     raw: unknown,
-    allowLocalAsset: boolean
+    allowLocalAsset: boolean,
+    lookupDns: PublicDnsLookup | undefined = options?.lookupDns
   ): Promise<string | undefined> =>
     typeof raw === 'string'
       ? resolveSafeRecipeImageUrl(raw, {
           allowLocalAsset,
-          lookupDns: options?.lookupDns,
+          lookupDns,
           offlineMode: options?.offlineMode,
         })
       : Promise.resolve(undefined);
@@ -1560,10 +1562,11 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     const ingredient = ingredientId ? catalogMap.get(ingredientId) : undefined;
     try {
       const products = await searchStoreProducts(storeId, q, ingredient, 12, storeFetchOptions);
+      const requestLookupDns = createRequestDnsLookup(options?.lookupDns);
       const sanitizedProducts = await Promise.all(
         products.map(async (product) => ({
           ...product,
-          imageUrl: await sanitizeImageUrl(product.imageUrl, false),
+          imageUrl: await sanitizeImageUrl(product.imageUrl, false, requestLookupDns),
         }))
       );
       res.json({ storeId, query: q, products: sanitizedProducts });
@@ -1655,12 +1658,13 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     let succeeded = false;
     try {
       const { ingredients, priceMap } = buildMaps(userId);
+      const requestLookupDns = createRequestDnsLookup(options?.lookupDns);
       const result = await refreshStorePricesLive(
         storeId,
         ingredients,
         priceMap,
         async (updated) => {
-          const safeImageUrl = await sanitizeImageUrl(updated.imageUrl, false);
+          const safeImageUrl = await sanitizeImageUrl(updated.imageUrl, false, requestLookupDns);
           const nextPrice = { ...updated, imageUrl: safeImageUrl };
           if (writeGlobal) {
             db.upsertStorePrice(nextPrice);

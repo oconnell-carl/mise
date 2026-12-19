@@ -2,6 +2,7 @@ import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type {
   Allergen,
   IngredientCatalogItem,
@@ -35,6 +36,8 @@ export { isBlockedIp } from '../shared/urlSafety.js';
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 5;
+export const DEFAULT_DNS_LOOKUP_TIMEOUT_MS = 3_000;
+const DNS_TIMEOUT_SENTINEL = Symbol('dns-timeout');
 
 export interface ValidatedPublicTarget {
   url: URL;
@@ -53,6 +56,7 @@ export type PinnedHttpRequest = (
 
 export interface FetchPublicHtmlOptions {
   timeoutMs?: number;
+  dnsTimeoutMs?: number;
   lookupDns?: PublicDnsLookup;
   requestHttp?: PinnedHttpRequest;
   requestHttps?: PinnedHttpRequest;
@@ -63,10 +67,12 @@ export interface ResolveSafeImageUrlOptions {
   allowLocalAsset?: boolean;
   lookupDns?: PublicDnsLookup;
   offlineMode?: boolean;
+  dnsTimeoutMs?: number;
 }
 
 export interface AssertSafePublicUrlOptions {
   offlineMode?: boolean;
+  dnsTimeoutMs?: number;
 }
 
 const MAX_IMAGE_CANDIDATES = 5;
@@ -81,10 +87,78 @@ export interface ImportRecipeResult {
   importNotice?: string;
 }
 
-async function defaultDnsLookup(
-  hostname: string
+function resolveDnsTimeoutMs(timeoutMs?: number): number {
+  return timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs
+    : DEFAULT_DNS_LOOKUP_TIMEOUT_MS;
+}
+
+export function createBoundedDnsLookup(
+  lookupDns: PublicDnsLookup,
+  timeoutMs: number = DEFAULT_DNS_LOOKUP_TIMEOUT_MS
+): PublicDnsLookup {
+  const effectiveTimeoutMs = resolveDnsTimeoutMs(timeoutMs);
+  return async (hostname: string) => {
+    const timeoutAbort = new AbortController();
+    const lookupPromise = Promise.resolve().then(() => lookupDns(hostname));
+    lookupPromise.catch(() => undefined);
+
+    const timeoutPromise: Promise<typeof DNS_TIMEOUT_SENTINEL> = delay(
+      effectiveTimeoutMs,
+      DNS_TIMEOUT_SENTINEL,
+      { signal: timeoutAbort.signal }
+    ).catch(() => DNS_TIMEOUT_SENTINEL);
+
+    try {
+      const outcome = await Promise.race([lookupPromise, timeoutPromise]);
+      if (outcome === DNS_TIMEOUT_SENTINEL) {
+        throw new Error('DNS lookup timed out.');
+      }
+      return outcome;
+    } finally {
+      timeoutAbort.abort();
+    }
+  };
+}
+
+export async function defaultDnsLookup(
+  hostname: string,
+  timeoutMs: number = DEFAULT_DNS_LOOKUP_TIMEOUT_MS
 ): Promise<Array<{ address: string; family: number }>> {
-  return dns.lookup(hostname, { all: true });
+  return createBoundedDnsLookup(
+    (target) => dns.lookup(target, { all: true }),
+    timeoutMs
+  )(hostname);
+}
+
+export function createRequestDnsLookup(
+  lookupDns: PublicDnsLookup = defaultDnsLookup
+): PublicDnsLookup {
+  const inflightByHost = new Map<string, Promise<Array<{ address: string; family: number }>>>();
+  return (hostname: string) => {
+    const key = normalizeHostname(hostname);
+    const existing = inflightByHost.get(key);
+    if (existing) {
+      return existing;
+    }
+    const pending = Promise.resolve().then(() => lookupDns(key));
+    pending.catch(() => undefined);
+    inflightByHost.set(key, pending);
+    return pending;
+  };
+}
+
+function withOptionalDnsTimeout(
+  lookupDns: PublicDnsLookup,
+  timeoutMs?: number
+): PublicDnsLookup {
+  if (timeoutMs === undefined) {
+    return lookupDns;
+  }
+  if (lookupDns === defaultDnsLookup) {
+    return (target: string) => defaultDnsLookup(target, timeoutMs);
+  }
+  return createBoundedDnsLookup(lookupDns, timeoutMs);
 }
 
 export async function assertSafePublicUrl(
@@ -127,7 +201,9 @@ export async function assertSafePublicUrl(
 
   assertOutboundFetchAllowed('recipe URL DNS lookup', options?.offlineMode);
 
-  const records = await lookupDns(host);
+  const effectiveLookup = withOptionalDnsTimeout(lookupDns, options?.dnsTimeoutMs);
+
+  const records = await effectiveLookup(host);
   if (records.length === 0) {
     throw new Error('Could not resolve hostname.');
   }
@@ -174,6 +250,7 @@ export async function resolveSafeRecipeImageUrl(
   try {
     const validated = await assertSafePublicUrl(trimmed, options?.lookupDns, {
       offlineMode: options?.offlineMode,
+      dnsTimeoutMs: options?.dnsTimeoutMs,
     });
     return validated.url.toString();
   } catch {
@@ -193,6 +270,7 @@ export async function fetchPublicHtml(
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const target = await assertSafePublicUrl(currentUrl, options?.lookupDns, {
       offlineMode: options?.offlineMode,
+      dnsTimeoutMs: options?.dnsTimeoutMs,
     });
     const response = await requestPinnedOnce(target, maxBytes, options);
 
@@ -657,13 +735,17 @@ export async function extractSafeRecipeImageUrl(
   raw: unknown,
   baseUrl: string,
   lookupDns?: PublicDnsLookup,
-  offlineMode?: boolean
+  offlineMode?: boolean,
+  dnsTimeoutMs?: number
 ): Promise<string | undefined> {
   const candidates = collectRecipeImageCandidates(raw, baseUrl);
+  const scopedLookup = createRequestDnsLookup(
+    withOptionalDnsTimeout(lookupDns ?? defaultDnsLookup, dnsTimeoutMs)
+  );
   for (const candidate of candidates) {
     const safeUrl = await resolveSafeRecipeImageUrl(candidate, {
       allowLocalAsset: false,
-      lookupDns,
+      lookupDns: scopedLookup,
       offlineMode,
     });
     if (safeUrl) return safeUrl;
@@ -835,7 +917,8 @@ export async function importRecipeFromUrl(
       draft.rawImageCandidates,
       finalUrl,
       options?.lookupDns,
-      options?.offlineMode
+      options?.offlineMode,
+      options?.dnsTimeoutMs
     );
     return {
       recipe: {
@@ -854,7 +937,8 @@ export async function importRecipeFromUrl(
     rawImage,
     finalUrl,
     options?.lookupDns,
-    options?.offlineMode
+    options?.offlineMode,
+    options?.dnsTimeoutMs
   );
   return {
     recipe: {
