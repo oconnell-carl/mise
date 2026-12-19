@@ -192,4 +192,144 @@ describe('shared urlSafety predicates and client/server parity', () => {
       expect(await resolveSafeRecipeImageUrl(blockedV6)).toBeUndefined();
     }
   });
+
+  it('decodes and blocks Teredo 2001::/32 addresses with private/reserved embedded IPv4 while allowing public Teredo', async () => {
+    const allowedTeredoAndAdjacentIps = [
+      '2001:0:4136:e378:8000:63bf:39cc:9bfe',
+      '2001:0000:4136:E378:8000:63BF:39CC:9BFE',
+      '2001:0:c633:6401:8000:63bf:34ff:8efa',
+      '2001:1:4136:e378:8000:63bf:80ff:fffe',
+      '2001:db8::1',
+    ];
+    for (const ip of allowedTeredoAndAdjacentIps) {
+      expect(detectIpFamily(ip), `expected IPv6 family for ${ip}`).toBe(6);
+      expect(isBlockedIp(ip), `expected ${ip} to be allowed`).toBe(false);
+      expect(isBlockedExternalHost(`[${ip}]`), `expected [${ip}] to be allowed`).toBe(false);
+    }
+
+    const blockedTeredoIps = [
+      '2001:0:4136:e378:8000:63bf:80ff:fffe',
+      '2001:0000:4136:E378:8000:63BF:80FF:FFFE',
+      '2001:0:c633:6401::80ff:fffe',
+      '2001:0:4136:e378:8000:63bf:128.255.255.254',
+      '2001:0:c633:6401:8000:63bf:f5ff:fffe',
+      '2001:0:c633:6401:8000:63bf:53ef:fffe',
+      '2001:0:c633:6401:8000:63bf:3f57:fefe',
+      '2001:0:c633:6401:8000:63bf:5601:5601',
+      '2001:0:c633:6401:8000:63bf:9bbf:fffe',
+      '2001:0:c633:6401:8000:63bf:ffff:ffff',
+      '2001:0:c633:6401:8000:63bf:1fff:fffe',
+      '2001:0:c633:6401:8000:63bf:0:0',
+      '2001:0:7f00:1:8000:63bf:39cc:9bfe',
+      '2001:0:a00:1:8000:63bf:39cc:9bfe',
+      '2001:0:c0a8:101:8000:63bf:39cc:9bfe',
+      '2001:0:a9fe:a9fe:8000:63bf:39cc:9bfe',
+      '2001:0:6440:1:8000:63bf:39cc:9bfe',
+      '2001:0::39cc:9bfe',
+      '2001::',
+    ];
+    for (const ip of blockedTeredoIps) {
+      expect(isBlockedIp(ip), `expected Teredo ${ip} to be blocked`).toBe(true);
+      expect(isBlockedExternalHost(`[${ip}]`), `expected [${ip}] to be blocked`).toBe(true);
+    }
+
+    const publicTeredoUrl = 'https://[2001:0:4136:e378:8000:63bf:39cc:9bfe]/photo.jpg';
+    expect(sanitizePublicHttpUrl(publicTeredoUrl)).toBe(publicTeredoUrl);
+    expect(safeExternalUrl(publicTeredoUrl)).toBe(publicTeredoUrl);
+    expect(isSafeRecipeImageUrl(publicTeredoUrl, true)).toBe(true);
+    const publicTarget = await assertSafePublicUrl(publicTeredoUrl);
+    expect(publicTarget.family).toBe(6);
+    expect(publicTarget.address).toBe('2001:0:4136:e378:8000:63bf:39cc:9bfe');
+
+    for (const blockedTeredoUrl of [
+      'https://[2001:0:4136:e378:8000:63bf:80ff:fffe]/photo.jpg',
+      'https://[2001:0:c633:6401:8000:63bf:5601:5601]/photo.jpg',
+      'https://[2001:0:7f00:1:8000:63bf:39cc:9bfe]/photo.jpg',
+    ]) {
+      expect(sanitizePublicHttpUrl(blockedTeredoUrl)).toBeNull();
+      expect(safeExternalUrl(blockedTeredoUrl)).toBeNull();
+      expect(isSafeRecipeImageUrl(blockedTeredoUrl, true)).toBe(false);
+      await expect(assertSafePublicUrl(blockedTeredoUrl)).rejects.toThrow(
+        'Private or loopback IP addresses are not allowed.'
+      );
+      expect(await resolveSafeRecipeImageUrl(blockedTeredoUrl)).toBeUndefined();
+    }
+
+    await expect(
+      assertSafePublicUrl('https://recipes.example.com/photo.jpg', async () => [
+        { address: '2001:0:4136:e378:8000:63bf:80ff:fffe', family: 6 },
+      ])
+    ).rejects.toThrow('URL resolves to a private or loopback IP address.');
+  });
+
+  it('rejects raw non-canonical IPv4 host inputs directly in isBlockedExternalHost without falsely blocking valid public hosts', () => {
+    const blockedRawHosts = [
+      '127.1',
+      '127.0.1',
+      '10.1',
+      '192.168.1',
+      '169.254.43518',
+      '100.4194305',
+      '0.0',
+      '198.51.25601',
+      '0177.0.0.1',
+      '0177.0000.0000.0001',
+      '127.0.0.01',
+      '012.0.0.1',
+      '0144.0100.0.1',
+      '0300.0250.0.1',
+      '0306.063.0144.01',
+      '0177.1',
+      '0x7f.0.0.1',
+      '0x7f.0x0.0x0.0x1',
+      '0X7F.0X0.0X0.0X1',
+      '0x7f.1',
+      '127.0x1',
+      '127.0.0.0x1',
+      '127.0.0.0x',
+      '0xc0.0xa8.0x01.0x01',
+      '0xc6.0x33.0x64.0x01',
+      '2130706433',
+      '0x7f000001',
+      '0X7F000001',
+      '017700000001',
+      '167772161',
+      '0',
+      '3325256705',
+      '0xc6336401',
+      '127.1.',
+      '0177.0.0.1.',
+      '2130706433.',
+      '0x7f000001.',
+      '[127.1]',
+      '[0177.0.0.1]',
+      ' 127.1 ',
+      '999.0.0.1',
+      '127.0.0.256',
+      '127.0.0.1.1',
+      'foo.123',
+      'foo.0x1',
+    ];
+    for (const host of blockedRawHosts) {
+      expect(isBlockedExternalHost(host), `expected raw host '${host}' to be blocked`).toBe(true);
+    }
+
+    const allowedHosts = [
+      '198.51.100.1',
+      '203.0.113.5',
+      '198.51.100.1.',
+      '[2001:db8::1]',
+      '[::ffff:c633:6401]',
+      '[2001:0:4136:e378:8000:63bf:39cc:9bfe]',
+      'example.com',
+      '123.example.com',
+      '0177.0.0.1.example.com',
+      '0x7f.example.org',
+      'cdn01.bbcgoodfood.com',
+      'recipes.xn--p1ai',
+    ];
+    for (const host of allowedHosts) {
+      expect(isBlockedExternalHost(host), `expected host '${host}' to be allowed`).toBe(false);
+    }
+  });
 });
