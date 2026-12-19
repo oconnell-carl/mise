@@ -3,6 +3,7 @@ export const LOCAL_RECIPE_IMAGE_RE =
 
 const IPV4_DOTTED_RE =
   /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;
+const IPV4_NUMBER_LABEL_RE = /^(?:\d+|0x[0-9a-f]*)$/;
 const IPV6_HEX_WORD_RE = /^[0-9a-f]{1,4}$/;
 
 export function isLocalRecipeImagePath(raw: string): boolean {
@@ -72,33 +73,56 @@ function parseIpv6Words(rawHost: string): number[] | null {
   return [...left, ...Array<number>(missing).fill(0), ...right];
 }
 
+function isBlockedIpv4Word(word: number): boolean {
+  return isBlockedIpv4Octets((word >> 8) & 0xff, word & 0xff);
+}
+
+function hasZeroWords(words: number[], endExclusive: number): boolean {
+  for (let i = 0; i < endExclusive; i++) {
+    if (words[i] !== 0) return false;
+  }
+  return true;
+}
+
+function isIpv4TailEmbeddedIpv6(words: number[]): boolean {
+  if (hasZeroWords(words, 6)) return true;
+  if (hasZeroWords(words, 5) && words[5] === 0xffff) return true;
+  if (hasZeroWords(words, 4) && words[4] === 0xffff && words[5] === 0) return true;
+  return (
+    words[0] === 0x0064 &&
+    words[1] === 0xff9b &&
+    words[2] === 0 &&
+    words[3] === 0 &&
+    words[4] === 0 &&
+    words[5] === 0
+  );
+}
+
+function isBlockedTeredoWords(words: number[]): boolean {
+  if (words[0] !== 0x2001 || words[1] !== 0) return false;
+  const serverIpv4High = words[2]!;
+  const clientIpv4High = words[6]! ^ 0xffff;
+  return isBlockedIpv4Word(serverIpv4High) || isBlockedIpv4Word(clientIpv4High);
+}
+
 function isBlockedIpv6Words(words: number[]): boolean {
   const w0 = words[0]!;
   const w1 = words[1]!;
   const w2 = words[2]!;
-  const w3 = words[3]!;
-  const w4 = words[4]!;
-  const w5 = words[5]!;
   const w6 = words[6]!;
   const w7 = words[7]!;
 
-  const firstFiveZero = w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0;
-  const firstSixZero = firstFiveZero && w5 === 0;
-  if (firstSixZero && w6 === 0 && (w7 === 0 || w7 === 1)) {
+  if (hasZeroWords(words, 6) && w6 === 0 && (w7 === 0 || w7 === 1)) {
     return true;
   }
 
-  const isIpv4Mapped = firstFiveZero && w5 === 0xffff;
-  const isIpv4Translated =
-    w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0xffff && w5 === 0;
-  const isNat64WellKnown =
-    w0 === 0x0064 && w1 === 0xff9b && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0;
-  if (isIpv4Mapped || isIpv4Translated || firstSixZero || isNat64WellKnown) {
-    return isBlockedIpv4Octets(w6 >> 8, w6 & 0xff);
+  if (isIpv4TailEmbeddedIpv6(words)) {
+    return isBlockedIpv4Word(w6);
   }
 
   if (w0 === 0x0064 && w1 === 0xff9b && w2 === 0x0001) return true;
-  if (w0 === 0x2002 && isBlockedIpv4Octets(w1 >> 8, w1 & 0xff)) return true;
+  if (w0 === 0x2002 && isBlockedIpv4Word(w1)) return true;
+  if (isBlockedTeredoWords(words)) return true;
 
   if ((w0 & 0xfe00) === 0xfc00) return true;
   if ((w0 & 0xffc0) === 0xfe80) return true;
@@ -144,6 +168,12 @@ export function isBlockedHostname(rawHostname: string): boolean {
   );
 }
 
+function endsInIpv4NumberLabel(host: string): boolean {
+  const lastDot = host.lastIndexOf('.');
+  const lastLabel = lastDot === -1 ? host : host.slice(lastDot + 1);
+  return IPV4_NUMBER_LABEL_RE.test(lastLabel);
+}
+
 export function isBlockedExternalHost(rawHostname: string): boolean {
   const unwrapped = unwrapHostname(rawHostname);
   const host = unwrapped.replace(/\.+$/, '');
@@ -160,6 +190,10 @@ export function isBlockedExternalHost(rawHostname: string): boolean {
   const ipv4Octets = parseIpv4Octets(host);
   if (ipv4Octets) {
     return isBlockedIpv4Octets(ipv4Octets[0], ipv4Octets[1]);
+  }
+
+  if (endsInIpv4NumberLabel(host)) {
+    return true;
   }
 
   return false;
