@@ -1,8 +1,14 @@
+import dns from 'node:dns/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, it, expect } from 'vitest';
+import { setTimeout as delay } from 'node:timers/promises';
+import { afterAll, afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
 import {
   assertSafePublicUrl,
+  createBoundedDnsLookup,
+  createRequestDnsLookup,
+  DEFAULT_DNS_LOOKUP_TIMEOUT_MS,
+  defaultDnsLookup,
   extractRecipeImageUrl,
   extractSafeRecipeImageUrl,
   fetchPublicHtml,
@@ -410,6 +416,150 @@ describe('urlImporter SSRF & parsing', () => {
         lookupDns
       )
     ).toBeUndefined();
+  });
+
+  it('bounds defaultDnsLookup timeout and fails closed without unhandled rejections', async () => {
+    expect(DEFAULT_DNS_LOOKUP_TIMEOUT_MS).toBeGreaterThan(0);
+
+    const lookupSpy = vi.spyOn(dns, 'lookup');
+    try {
+      lookupSpy.mockImplementationOnce(
+        (() => new Promise(() => undefined)) as unknown as typeof dns.lookup
+      );
+      const startedAt = Date.now();
+      await expect(defaultDnsLookup('hung.example.com', 40)).rejects.toThrow('DNS lookup timed out.');
+      expect(Date.now() - startedAt).toBeLessThan(1_000);
+
+      lookupSpy.mockImplementationOnce(
+        (() => new Promise(() => undefined)) as unknown as typeof dns.lookup
+      );
+      await expect(
+        assertSafePublicUrl('https://hung.example.com/recipe', defaultDnsLookup, {
+          dnsTimeoutMs: 40,
+        })
+      ).rejects.toThrow('DNS lookup timed out.');
+
+      lookupSpy.mockImplementationOnce(
+        (() => new Promise(() => undefined)) as unknown as typeof dns.lookup
+      );
+      await expect(
+        resolveSafeRecipeImageUrl('https://hung.example.com/photo.jpg', {
+          dnsTimeoutMs: 40,
+        })
+      ).resolves.toBeUndefined();
+
+      lookupSpy.mockImplementationOnce(
+        (async () => [{ address: '198.51.100.15', family: 4 }]) as unknown as typeof dns.lookup
+      );
+      await expect(defaultDnsLookup('fast.example.com', 500)).resolves.toEqual([
+        { address: '198.51.100.15', family: 4 },
+      ]);
+
+      lookupSpy.mockImplementationOnce(
+        (async () => {
+          throw new Error('ENOTFOUND');
+        }) as unknown as typeof dns.lookup
+      );
+      await expect(defaultDnsLookup('missing.example.com', 500)).rejects.toThrow('ENOTFOUND');
+
+      lookupSpy.mockImplementationOnce(
+        (async () => {
+          await delay(80);
+          throw new Error('EAI_AGAIN');
+        }) as unknown as typeof dns.lookup
+      );
+      await expect(defaultDnsLookup('late-fail.example.com', 25)).rejects.toThrow(
+        'DNS lookup timed out.'
+      );
+      await delay(100);
+    } finally {
+      lookupSpy.mockRestore();
+    }
+  });
+
+  it('deduplicates concurrent and repeated hostnames per request scope without weakening private IP or timeout blocking', async () => {
+    const calls: string[] = [];
+    const baseLookup: PublicDnsLookup = async (hostname) => {
+      calls.push(hostname);
+      await delay(15);
+      if (hostname === 'cdn.example.com') {
+        return [{ address: '198.51.100.10', family: 4 }];
+      }
+      if (hostname === 'other-cdn.example.com') {
+        return [{ address: '203.0.113.20', family: 4 }];
+      }
+      if (hostname === '127.0.0.1.nip.io') {
+        return [{ address: '127.0.0.1', family: 4 }];
+      }
+      if (hostname === 'hung.example.com') {
+        return new Promise(() => undefined);
+      }
+      throw new Error(`Unexpected hostname: ${hostname}`);
+    };
+
+    const scopedLookup = createRequestDnsLookup(createBoundedDnsLookup(baseLookup, 40));
+
+    const results = await Promise.all([
+      resolveSafeRecipeImageUrl('https://cdn.example.com/a.jpg', { lookupDns: scopedLookup }),
+      resolveSafeRecipeImageUrl('https://CDN.EXAMPLE.COM./b.jpg', { lookupDns: scopedLookup }),
+      resolveSafeRecipeImageUrl('https://cdn.example.com/c.jpg', { lookupDns: scopedLookup }),
+      resolveSafeRecipeImageUrl('https://other-cdn.example.com/d.jpg', { lookupDns: scopedLookup }),
+      resolveSafeRecipeImageUrl('https://127.0.0.1.nip.io/e.jpg', { lookupDns: scopedLookup }),
+      resolveSafeRecipeImageUrl('https://127.0.0.1.nip.io/f.jpg', { lookupDns: scopedLookup }),
+      resolveSafeRecipeImageUrl('https://hung.example.com/g.jpg', { lookupDns: scopedLookup }),
+      resolveSafeRecipeImageUrl('https://hung.example.com/h.jpg', { lookupDns: scopedLookup }),
+    ]);
+
+    expect(results).toEqual([
+      'https://cdn.example.com/a.jpg',
+      'https://cdn.example.com./b.jpg',
+      'https://cdn.example.com/c.jpg',
+      'https://other-cdn.example.com/d.jpg',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(calls).toEqual([
+      'cdn.example.com',
+      'other-cdn.example.com',
+      '127.0.0.1.nip.io',
+      'hung.example.com',
+    ]);
+
+    const secondScope = createRequestDnsLookup(baseLookup);
+    const secondResult = await resolveSafeRecipeImageUrl('https://cdn.example.com/fresh.jpg', {
+      lookupDns: secondScope,
+    });
+    expect(secondResult).toBe('https://cdn.example.com/fresh.jpg');
+    expect(calls.filter((h) => h === 'cdn.example.com')).toHaveLength(2);
+  });
+
+  it('extractSafeRecipeImageUrl deduplicates repeated failing candidate hostnames within one call', async () => {
+    const calls: string[] = [];
+    const lookupDns: PublicDnsLookup = async (hostname) => {
+      calls.push(hostname);
+      if (hostname === 'rebind.example.com') {
+        return [{ address: '10.0.0.9', family: 4 }];
+      }
+      if (hostname === 'cdn.example.com') {
+        return [{ address: '198.51.100.30', family: 4 }];
+      }
+      throw new Error(`Unexpected hostname: ${hostname}`);
+    };
+
+    const resolved = await extractSafeRecipeImageUrl(
+      [
+        'https://rebind.example.com/1.jpg',
+        'https://REBIND.EXAMPLE.COM./2.jpg',
+        'https://cdn.example.com/good.jpg',
+      ],
+      'https://example.com/recipe',
+      lookupDns
+    );
+
+    expect(resolved).toBe('https://cdn.example.com/good.jpg');
+    expect(calls).toEqual(['rebind.example.com', 'cdn.example.com']);
   });
 });
 
