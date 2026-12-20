@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useDismissableLayers } from '../hooks/useDismissableLayers.js';
 import { useTransientValue } from '../hooks/useTransientValue.js';
 import {
+  AlertTriangle,
   Beef,
   Carrot,
   Check,
@@ -27,16 +28,18 @@ import {
   AISLE_ORDER,
   type Aisle,
   type MealPlan,
+  type ShoppingListItem,
   type ShoppingListSummary,
   type StoreId,
   type StoreInfo,
 } from '../../shared/types.js';
 import { formatEur } from '../../shared/units.js';
 import {
+  countUnpricedItems,
+  formatDisplayItemPrice,
   formatShoppingListText,
   formatWeekRangeLabel,
   getDisplayItemName,
-  getDisplayItemPrice,
   getDisplayItemQty,
   getPricingModeLabel,
 } from '../../shared/groceryList.js';
@@ -64,6 +67,199 @@ const AISLE_ICONS: Record<Aisle, typeof Carrot> = {
   'Spices & Oils': Droplets,
   Other: ShoppingBasket,
 };
+
+interface ShoppingListItemRowProps {
+  item: ShoppingListItem;
+  storePacks: boolean;
+  onToggleCheck: (itemKey: string, checked: boolean) => void | Promise<void>;
+}
+
+function ShoppingListItemRow({ item, storePacks, onToggleCheck }: ShoppingListItemRowProps) {
+  const displayName = getDisplayItemName(item);
+  const displayQty = getDisplayItemQty(item, storePacks);
+  const displayPriceText = formatDisplayItemPrice(item, storePacks);
+  const subtitleParts: string[] = [];
+  if (item.brand) subtitleParts.push(item.brand);
+  if (storePacks && !item.priceMissing) subtitleParts.push(`Need ${item.displayQty}`);
+  if (item.sourceRecipes.length > 0) {
+    subtitleParts.push(item.sourceRecipes.join(', '));
+  }
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onToggleCheck(item.key, !item.checked)}
+        aria-pressed={item.checked}
+        className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-linen/70 active:bg-stone/60"
+      >
+        <span
+          aria-hidden="true"
+          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.75px] transition-colors duration-150 ${
+            item.checked
+              ? 'border-herb bg-herb text-ivory'
+              : 'border-rule bg-ivory text-transparent'
+          }`}
+        >
+          <Check className="h-3 w-3 stroke-[2.75]" />
+        </span>
+
+        {safeExternalUrl(item.imageUrl) && (
+          <img
+            src={safeExternalUrl(item.imageUrl)!}
+            alt=""
+            referrerPolicy="no-referrer"
+            className={`h-9 w-9 shrink-0 rounded-lg border border-rule bg-white object-contain p-0.5 transition-opacity duration-150 ${
+              item.checked ? 'opacity-45 grayscale' : ''
+            }`}
+            loading="lazy"
+          />
+        )}
+
+        <div className="min-w-0 flex-1">
+          <div
+            className={`truncate text-sm font-medium leading-snug transition-colors duration-150 ${
+              item.checked ? 'text-ash line-through' : 'text-ink'
+            }`}
+          >
+            {displayName}
+          </div>
+          {subtitleParts.length > 0 && (
+            <div className="mt-0.5 truncate text-xs text-ash">{subtitleParts.join(' · ')}</div>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-baseline gap-3.5 pl-2">
+          <span
+            className={`font-mono text-xs tabular-nums whitespace-nowrap ${
+              item.checked ? 'text-ash/70' : 'text-umber'
+            }`}
+          >
+            {displayQty}
+          </span>
+          {item.priceMissing ? (
+            <span
+              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${
+                item.checked
+                  ? 'border-rule bg-linen text-ash'
+                  : 'border-saffron/40 bg-saffron-soft text-ink'
+              }`}
+            >
+              {displayPriceText}
+            </span>
+          ) : (
+            <span
+              className={`min-w-[3.4rem] text-right text-sm font-semibold tabular-nums whitespace-nowrap ${
+                item.checked ? 'text-ash' : 'text-ink'
+              }`}
+            >
+              {displayPriceText}
+            </span>
+          )}
+        </div>
+      </button>
+    </li>
+  );
+}
+
+interface PricingInfoPanelProps {
+  storeName: string;
+  storePacks: boolean;
+  totalBasketCostEur: number;
+  mealProportionalCostEur: number;
+  liveItemCount: number;
+  pricedItemCount: number;
+  unpricedItemCount: number;
+  onOpenStores: () => void;
+}
+
+function PricingInfoPanel({
+  storeName,
+  storePacks,
+  totalBasketCostEur,
+  mealProportionalCostEur,
+  liveItemCount,
+  pricedItemCount,
+  unpricedItemCount,
+  onOpenStores,
+}: PricingInfoPanelProps) {
+  const sourceSummary =
+    pricedItemCount === 0
+      ? `None of the items on this list have a ${storeName} price yet.`
+      : liveItemCount > 0
+        ? `${liveItemCount} of ${pricedItemCount} priced items use live-fetched ${storeName} prices; the rest use your local editable catalogue.`
+        : `Using your local editable ${storeName} EUR catalogue.`;
+
+  return (
+    <div className="rounded-2xl border border-rule bg-ivory p-4 text-xs leading-relaxed text-umber shadow-[var(--shadow-card)]">
+      <p className="font-semibold text-ink">
+        {storePacks
+          ? `Store packs on — ${formatEur(totalBasketCostEur)} basket total`
+          : `Store packs off — ${formatEur(mealProportionalCostEur)} meal-portion cost`}
+      </p>
+      <p className="mt-1">
+        <strong className="font-semibold text-ink">Store packs on</strong> counts full supermarket
+        packs you buy at the till ({formatEur(totalBasketCostEur)}).{' '}
+        <strong className="font-semibold text-ink">Store packs off</strong> shows the exact
+        quantities used in this week&apos;s meals and their proportional cost (
+        {formatEur(mealProportionalCostEur)}).
+      </p>
+      <p className="mt-1.5 text-ash">{sourceSummary}</p>
+      {unpricedItemCount > 0 && (
+        <p className="mt-1.5 font-medium text-ink">
+          {unpricedItemCount} {unpricedItemCount === 1 ? 'item is' : 'items are'} currently unpriced
+          and excluded from both totals.
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={onOpenStores}
+        className="mt-2.5 inline-flex items-center gap-1 font-medium text-copper underline decoration-copper/40 underline-offset-4 hover:decoration-copper"
+      >
+        Manage or refresh store prices
+      </button>
+    </div>
+  );
+}
+
+interface UnpricedItemsBannerProps {
+  unpricedItemCount: number;
+  storeName: string;
+  activeTotalEur: number;
+  onOpenStores: () => void;
+}
+
+function UnpricedItemsBanner({
+  unpricedItemCount,
+  storeName,
+  activeTotalEur,
+  onOpenStores,
+}: UnpricedItemsBannerProps) {
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-2.5 rounded-2xl border border-saffron/35 bg-saffron-soft px-4 py-3 text-xs text-ink shadow-[var(--shadow-card)] sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="flex items-start gap-2.5">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.75] text-saffron" />
+        <span>
+          <strong className="font-semibold">
+            {unpricedItemCount} {unpricedItemCount === 1 ? 'item has' : 'items have'} no {storeName}{' '}
+            price yet.
+          </strong>{' '}
+          The {formatEur(activeTotalEur)} total excludes unpriced items.
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={onOpenStores}
+        className="self-start whitespace-nowrap font-semibold text-copper underline decoration-copper/40 underline-offset-4 hover:decoration-copper sm:self-center"
+      >
+        Add store prices
+      </button>
+    </div>
+  );
+}
 
 interface GroceryListViewProps {
   shopList: ShoppingListSummary;
@@ -129,10 +325,12 @@ export function GroceryListView({
     () => getPricingModeLabel(shopList.items),
     [shopList.items]
   );
+  const unpricedItemCount = useMemo(() => countUnpricedItems(shopList), [shopList]);
   const liveItemCount = useMemo(
-    () => shopList.items.filter((i) => i.priceSource === 'live').length,
+    () => shopList.items.filter((i) => !i.priceMissing && i.priceSource === 'live').length,
     [shopList.items]
   );
+  const pricedItemCount = shopList.totalCount - unpricedItemCount;
   const storeName = selectedStore?.name ?? shopList.storeId;
   const allChecked = shopList.totalCount > 0 && shopList.checkedCount === shopList.totalCount;
 
@@ -268,6 +466,11 @@ export function GroceryListView({
               <div className="mt-1 font-display text-3xl font-medium leading-none tracking-tight text-ivory tabular-nums sm:text-4xl">
                 {formatEur(activeTotalEur)}
               </div>
+              {unpricedItemCount > 0 && (
+                <div className="mt-1 text-xs font-medium text-copper-light">
+                  Excludes {unpricedItemCount} unpriced
+                </div>
+              )}
             </div>
           </div>
 
@@ -366,32 +569,25 @@ export function GroceryListView({
         </div>
 
         {showPricingInfo && (
-          <div className="rounded-2xl border border-rule bg-ivory p-4 text-xs leading-relaxed text-umber shadow-[var(--shadow-card)]">
-            <p className="font-semibold text-ink">
-              {storePacks
-                ? `Store packs on — ${formatEur(shopList.totalBasketCostEur)} basket total`
-                : `Store packs off — ${formatEur(shopList.mealProportionalCostEur)} meal-portion cost`}
-            </p>
-            <p className="mt-1">
-              <strong className="font-semibold text-ink">Store packs on</strong> counts full
-              supermarket packs you buy at the till ({formatEur(shopList.totalBasketCostEur)}).{' '}
-              <strong className="font-semibold text-ink">Store packs off</strong> shows the exact
-              quantities used in this week&apos;s meals and their proportional cost (
-              {formatEur(shopList.mealProportionalCostEur)}).
-            </p>
-            <p className="mt-1.5 text-ash">
-              {liveItemCount > 0
-                ? `${liveItemCount} of ${shopList.totalCount} items use live-fetched ${storeName} prices; the rest use your local editable catalogue.`
-                : `Using your local editable ${storeName} EUR catalogue.`}
-            </p>
-            <button
-              type="button"
-              onClick={onOpenStores}
-              className="mt-2.5 inline-flex items-center gap-1 font-medium text-copper underline decoration-copper/40 underline-offset-4 hover:decoration-copper"
-            >
-              Manage or refresh store prices
-            </button>
-          </div>
+          <PricingInfoPanel
+            storeName={storeName}
+            storePacks={storePacks}
+            totalBasketCostEur={shopList.totalBasketCostEur}
+            mealProportionalCostEur={shopList.mealProportionalCostEur}
+            liveItemCount={liveItemCount}
+            pricedItemCount={pricedItemCount}
+            unpricedItemCount={unpricedItemCount}
+            onOpenStores={onOpenStores}
+          />
+        )}
+
+        {unpricedItemCount > 0 && (
+          <UnpricedItemsBanner
+            unpricedItemCount={unpricedItemCount}
+            storeName={storeName}
+            activeTotalEur={activeTotalEur}
+            onOpenStores={onOpenStores}
+          />
         )}
 
         {copyError && (
@@ -444,85 +640,14 @@ export function GroceryListView({
 
                   <div className="overflow-hidden rounded-2xl border border-rule bg-ivory shadow-[var(--shadow-card)]">
                     <ul className="divide-y divide-rule/80">
-                      {items.map((item) => {
-                        const displayName = getDisplayItemName(item);
-                        const displayQty = getDisplayItemQty(item, storePacks);
-                        const displayPrice = getDisplayItemPrice(item, storePacks);
-                        const subtitleParts: string[] = [];
-                        if (item.brand) subtitleParts.push(item.brand);
-                        if (storePacks) subtitleParts.push(`Need ${item.displayQty}`);
-                        if (item.sourceRecipes.length > 0) {
-                          subtitleParts.push(item.sourceRecipes.join(', '));
-                        }
-
-                        return (
-                          <li key={item.key}>
-                            <button
-                              type="button"
-                              onClick={() => onToggleCheck(item.key, !item.checked)}
-                              aria-pressed={item.checked}
-                              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors duration-150 hover:bg-linen/70 active:bg-stone/60"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.75px] transition-colors duration-150 ${
-                                  item.checked
-                                    ? 'border-herb bg-herb text-ivory'
-                                    : 'border-rule bg-ivory text-transparent'
-                                }`}
-                              >
-                                <Check className="h-3 w-3 stroke-[2.75]" />
-                              </span>
-
-                              {safeExternalUrl(item.imageUrl) && (
-                                <img
-                                  src={safeExternalUrl(item.imageUrl)!}
-                                  alt=""
-                                  referrerPolicy="no-referrer"
-                                  className={`h-9 w-9 shrink-0 rounded-lg border border-rule bg-white object-contain p-0.5 transition-opacity duration-150 ${
-                                    item.checked ? 'opacity-45 grayscale' : ''
-                                  }`}
-                                  loading="lazy"
-                                />
-                              )}
-
-                              <div className="min-w-0 flex-1">
-                                <div
-                                  className={`truncate text-sm font-medium leading-snug transition-colors duration-150 ${
-                                    item.checked
-                                      ? 'text-ash line-through'
-                                      : 'text-ink'
-                                  }`}
-                                >
-                                  {displayName}
-                                </div>
-                                {subtitleParts.length > 0 && (
-                                  <div className="mt-0.5 truncate text-xs text-ash">
-                                    {subtitleParts.join(' · ')}
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="flex shrink-0 items-baseline gap-3.5 pl-2">
-                                <span
-                                  className={`font-mono text-xs tabular-nums whitespace-nowrap ${
-                                    item.checked ? 'text-ash/70' : 'text-umber'
-                                  }`}
-                                >
-                                  {displayQty}
-                                </span>
-                                <span
-                                  className={`min-w-[3.4rem] text-right text-sm font-semibold tabular-nums whitespace-nowrap ${
-                                    item.checked ? 'text-ash' : 'text-ink'
-                                  }`}
-                                >
-                                  {formatEur(displayPrice)}
-                                </span>
-                              </div>
-                            </button>
-                          </li>
-                        );
-                      })}
+                      {items.map((item) => (
+                        <ShoppingListItemRow
+                          key={item.key}
+                          item={item}
+                          storePacks={storePacks}
+                          onToggleCheck={onToggleCheck}
+                        />
+                      ))}
                     </ul>
                   </div>
                 </section>

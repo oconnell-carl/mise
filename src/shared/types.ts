@@ -268,6 +268,7 @@ export const FOOD_PRIORITY_OPTIONS: FoodPriorityOption[] = [
 
 export const MIN_WEEKLY_BUDGET_EUR = 10;
 export const MAX_WEEKLY_BUDGET_EUR = 1000;
+export const MIN_STORE_PRICE_EUR = 0.01;
 
 export interface HouseholdSettings {
   servings: number;
@@ -316,6 +317,7 @@ export interface ShoppingListItem {
   estimatedCostEur: number;
   proportionalCostEur: number;
   priceSource: PriceSource;
+  priceMissing: boolean;
   checked: boolean;
   sourceRecipes: string[];
 }
@@ -329,6 +331,7 @@ export interface ShoppingListSummary {
   mealProportionalCostEur: number;
   checkedCount: number;
   totalCount: number;
+  missingPriceIngredientIds: string[];
 }
 
 export interface StoreRefreshResult {
