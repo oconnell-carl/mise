@@ -70,12 +70,23 @@ export function formatWeekRangeLabel(weekStart: string, currentWeek: string): st
 export function getPricingModeLabel(items: ShoppingListItem[]): string {
   if (items.length === 0) return 'Everyday prices';
   let liveCount = 0;
+  let unpricedCount = 0;
   for (const item of items) {
-    if (item.priceSource === 'live') liveCount += 1;
+    if (item.priceMissing) {
+      unpricedCount += 1;
+    } else if (item.priceSource === 'live') {
+      liveCount += 1;
+    }
   }
-  if (liveCount === items.length) return 'Live prices';
-  if (liveCount > 0) return 'Live & everyday prices';
-  return 'Everyday prices';
+  const pricedCount = items.length - unpricedCount;
+  if (pricedCount === 0) return 'Prices missing';
+  const baseLabel =
+    liveCount === pricedCount
+      ? 'Live prices'
+      : liveCount > 0
+        ? 'Live & everyday prices'
+        : 'Everyday prices';
+  return unpricedCount > 0 ? `${baseLabel} · ${unpricedCount} unpriced` : baseLabel;
 }
 
 export function formatPackCount(packsNeeded: number): string {
@@ -83,15 +94,27 @@ export function formatPackCount(packsNeeded: number): string {
 }
 
 export function getDisplayItemName(item: ShoppingListItem): string {
-  return item.productName && item.priceSource === 'live' ? item.productName : item.name;
+  return !item.priceMissing && item.productName && item.priceSource === 'live'
+    ? item.productName
+    : item.name;
 }
 
 export function getDisplayItemPrice(item: ShoppingListItem, storePacks: boolean): number {
   return storePacks ? item.estimatedCostEur : item.proportionalCostEur;
 }
 
+export function formatDisplayItemPrice(item: ShoppingListItem, storePacks: boolean): string {
+  if (item.priceMissing) return 'Unpriced';
+  return formatEur(getDisplayItemPrice(item, storePacks));
+}
+
 export function getDisplayItemQty(item: ShoppingListItem, storePacks: boolean): string {
+  if (item.priceMissing) return item.displayQty;
   return storePacks ? formatPackCount(item.packsNeeded) : item.displayQty;
+}
+
+export function countUnpricedItems(summary: ShoppingListSummary): number {
+  return summary.items.filter((item) => item.priceMissing).length;
 }
 
 export function formatShoppingListText(
@@ -101,10 +124,20 @@ export function formatShoppingListText(
 ): string {
   const totalEur = storePacks ? summary.totalBasketCostEur : summary.mealProportionalCostEur;
   const pricingLabel = storePacks ? 'Store packs' : 'Meal portions';
+  const unpricedCount = countUnpricedItems(summary);
+  const unpricedHeaderSuffix = unpricedCount > 0 ? ` · excludes ${unpricedCount} unpriced` : '';
   const lines: string[] = [
-    `Grocery list — ${storeName} (${formatEur(totalEur)} · ${pricingLabel})`,
+    `Grocery list — ${storeName} (${formatEur(totalEur)} · ${pricingLabel}${unpricedHeaderSuffix})`,
     `Week of ${summary.weekStart} · ${summary.checkedCount}/${summary.totalCount} in trolley`,
   ];
+
+  if (unpricedCount > 0) {
+    const noun = unpricedCount === 1 ? 'item has' : 'items have';
+    const verb = unpricedCount === 1 ? 'is' : 'are';
+    lines.push(
+      `Note: ${unpricedCount} ${noun} no ${storeName} price yet and ${verb} excluded from the total.`
+    );
+  }
 
   for (const aisle of AISLE_ORDER) {
     const aisleItems = summary.byAisle[aisle] ?? [];
@@ -116,7 +149,7 @@ export function formatShoppingListText(
       const box = item.checked ? '[x]' : '[ ]';
       const name = getDisplayItemName(item);
       const qty = getDisplayItemQty(item, storePacks);
-      const price = formatEur(getDisplayItemPrice(item, storePacks));
+      const price = formatDisplayItemPrice(item, storePacks);
       lines.push(`${box} ${name} — ${qty} (${price})`);
     }
   }

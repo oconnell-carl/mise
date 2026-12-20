@@ -57,6 +57,39 @@ describe('export formatters', () => {
     expect(html).toContain('<!doctype html>');
     expect(html).toContain('Grocery List — Dunnes Stores');
     expect(html).toContain('Spaghetti');
+    expect(html).not.toContain('Unpriced');
+  });
+
+  it('marks unpriced and legacy €0 items explicitly across Markdown, CSV, and printable HTML exports', () => {
+    const partialPriceMap = new Map(priceMap);
+    const chickenKey = priceKey('dunnes', 'chicken-breast');
+    partialPriceMap.set(chickenKey, { ...partialPriceMap.get(chickenKey)!, priceEur: 0 });
+
+    const partialSummary = aggregateShoppingList(
+      '2026-12-07',
+      sampleDays,
+      recipesMap,
+      'dunnes',
+      catalogMap,
+      partialPriceMap
+    );
+
+    const md = formatShoppingListMarkdown(partialSummary, 'Dunnes Stores', true);
+    expect(md).toContain('excludes 1 unpriced');
+    expect(md).toContain('1 item has no Dunnes Stores price yet and is excluded from the total');
+    expect(md).toContain('· Unpriced');
+    expect(md).not.toContain('· €0.00');
+
+    const csv = formatShoppingListCsv(partialSummary, 'Dunnes Stores', true);
+    const chickenRow = csv.split('\n').find((line) => line.includes('Chicken breast')) ?? '';
+    expect(chickenRow).toContain(',,unpriced,');
+    expect(chickenRow).not.toContain(',0.00,');
+
+    const html = formatShoppingListHtml(partialSummary, 'Dunnes Stores', true);
+    expect(html).toContain('excludes 1 unpriced');
+    expect(html).toContain('1 item has no Dunnes Stores price yet.');
+    expect(html).toContain('class="price unpriced">Unpriced</td>');
+    expect(html).not.toContain('>€0.00</td>');
   });
 
   it('exports recipe engineer table as Markdown and Cookalong-style standalone HTML', () => {

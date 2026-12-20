@@ -1416,6 +1416,55 @@ describe('mise API integration', () => {
 
     const bootRes = await fetch(`${baseUrl}/api/bootstrap`);
     expect(bootRes.status).toBe(200);
+    const bootData = (await bootRes.json()) as {
+      currentWeek: string;
+      plan?: { days: Array<{ dayIndex: number; recipeId: string; servings: number; locked: boolean }> };
+    };
+
+    const updatedDays = (
+      bootData.plan?.days ??
+      Array.from({ length: 7 }, (_, dayIndex) => ({
+        dayIndex,
+        recipeId: createdRecipe.id,
+        servings: 2,
+        locked: false,
+      }))
+    ).map((day) =>
+      day.dayIndex === 0 ? { ...day, recipeId: createdRecipe.id, servings: 2 } : day
+    );
+
+    const planRes = await fetch(`${baseUrl}/api/plans/${bootData.currentWeek}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days: updatedDays }),
+    });
+    expect(planRes.status).toBe(200);
+    const planData = (await planRes.json()) as {
+      shoppingList: {
+        missingPriceIngredientIds: string[];
+        items: Array<{ ingredientId: string; priceMissing: boolean; packPriceEur: number }>;
+      };
+    };
+    expect(planData.shoppingList.missingPriceIngredientIds).toEqual(['legacy-zero-price-ing']);
+    const legacyShopItem = planData.shoppingList.items.find(
+      (i) => i.ingredientId === 'legacy-zero-price-ing'
+    );
+    const onionShopItem = planData.shoppingList.items.find((i) => i.ingredientId === 'onion');
+    expect(legacyShopItem?.priceMissing).toBe(true);
+    expect(legacyShopItem?.packPriceEur).toBe(0);
+    expect(onionShopItem?.priceMissing).toBe(false);
+
+    const getShopRes = await fetch(`${baseUrl}/api/shopping-list/${bootData.currentWeek}`);
+    expect(getShopRes.status).toBe(200);
+    const getShopData = (await getShopRes.json()) as {
+      missingPriceIngredientIds: string[];
+      items: Array<{ ingredientId: string; priceMissing: boolean }>;
+    };
+    expect(getShopData.missingPriceIngredientIds).toEqual(['legacy-zero-price-ing']);
+    expect(
+      getShopData.items.find((i) => i.ingredientId === 'legacy-zero-price-ing')?.priceMissing
+    ).toBe(true);
+
     const storedRow = db
       .getStorePrices('tesco-ie')
       .find((p) => p.ingredientId === 'legacy-zero-price-ing');

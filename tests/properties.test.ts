@@ -173,6 +173,7 @@ function makeShoppingListItem(index: number, priceSource: PriceSource): Shopping
     estimatedCostEur: 2.0,
     proportionalCostEur: 1.0,
     priceSource,
+    priceMissing: false,
     checked: false,
     sourceRecipes: ['Test Recipe'],
   };
@@ -298,6 +299,19 @@ describe('Domain property-based invariants', () => {
           expect(summary.totalBasketCostEur + 0.02).toBeGreaterThanOrEqual(
             summary.mealProportionalCostEur
           );
+          const expectedMissingIds = Array.from(
+            new Set(summary.items.filter((item) => item.priceMissing).map((item) => item.ingredientId))
+          ).sort();
+          expect(summary.missingPriceIngredientIds).toEqual(expectedMissingIds);
+          for (const item of summary.items) {
+            if (item.priceMissing) {
+              expect(item.packPriceEur).toBe(0);
+              expect(item.estimatedCostEur).toBe(0);
+              expect(item.proportionalCostEur).toBe(0);
+            } else {
+              expect(item.packPriceEur).toBeGreaterThanOrEqual(0.01);
+            }
+          }
         }
       ),
       { numRuns: 80 }

@@ -1,5 +1,6 @@
 import {
   AISLE_ORDER,
+  MIN_STORE_PRICE_EUR,
   type Aisle,
   type Allergen,
   type IngredientCatalogItem,
@@ -25,13 +26,14 @@ export function priceKey(storeId: StoreId, ingredientId: string): string {
   return `${storeId}:${ingredientId}`;
 }
 
-function hasValidStorePrice(price: StorePrice | undefined): price is StorePrice {
+export function hasValidStorePrice(price: StorePrice | undefined): price is StorePrice {
   return (
     price !== undefined &&
     Number.isFinite(price.packSize) &&
     price.packSize > 0 &&
     Number.isFinite(price.priceEur) &&
-    price.priceEur > 0
+    price.priceEur > 0 &&
+    round2(price.priceEur) >= MIN_STORE_PRICE_EUR
   );
 }
 
@@ -165,11 +167,16 @@ export function aggregateShoppingList(
   }
 
   const items: ShoppingListItem[] = [];
+  const missingPriceIngredientIdSet = new Set<string>();
   let totalBasketCostEur = 0;
 
   for (const [key, acc] of map.entries()) {
     const rawPrice = priceMap.get(priceKey(storeId, acc.ingredientId));
     const price = hasValidStorePrice(rawPrice) ? rawPrice : undefined;
+    const priceMissing = price === undefined;
+    if (priceMissing) {
+      missingPriceIngredientIdSet.add(acc.ingredientId);
+    }
     const packSize = price ? price.packSize : acc.totalBaseQty;
     const packUnit = price?.packUnit ?? acc.baseUnit;
     const packPriceEur = price?.priceEur ?? 0;
@@ -198,6 +205,7 @@ export function aggregateShoppingList(
       estimatedCostEur,
       proportionalCostEur,
       priceSource: price?.source ?? 'local',
+      priceMissing,
       checked: checkedKeys.has(key),
       sourceRecipes: Array.from(acc.sourceRecipes).sort(),
     });
@@ -226,5 +234,6 @@ export function aggregateShoppingList(
     mealProportionalCostEur: round2(mealProportionalCostEur),
     checkedCount: items.filter((i) => i.checked).length,
     totalCount: items.length,
+    missingPriceIngredientIds: Array.from(missingPriceIngredientIdSet).sort(),
   };
 }

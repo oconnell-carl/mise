@@ -57,3 +57,25 @@ constraints here rather than in inline code comments (`mise/no-comments`).
   on boot, and routes the Railway public domain to Railway's injected runtime
   port (`8080`). Public docs omit live instance URLs and project/service UUIDs
   to keep public-repo hygiene clean.
+
+## 2026-12-20 — €0.01 store price floor and "€0 means unpriced" rule
+
+- **Write-side €0.01 minimum store price floor (`MIN_STORE_PRICE_EUR`)**: Every
+  valid supermarket pack price must satisfy `priceEur > 0`,
+  `round2(priceEur) >= 0.01` (upper bound `€500`), and `packSize > 0`. This
+  floor is enforced across `PUT /api/stores/:storeId/prices/:ingredientId`,
+  `POST /api/ingredients` (when `initialPrice` is supplied), `ProfileTab`, and
+  `ResolveIngredientSheet` so sub-cent inputs (such as `0.004`) cannot round
+  down to `€0.00` and masquerade as priced rows.
+- **Read-side "€0 means unpriced" rule (non-mutating)**: Missing store price
+  rows and any legacy on-disk SQLite rows with `priceEur <= 0`, sub-cent prices
+  that round below `€0.01`, or `packSize <= 0` are treated as unpriced by
+  `hasValidStorePrice` (`src/shared/calculations.ts`) and
+  `hasPositiveStorePrice` (`src/shared/ingredientResolution.ts`) without
+  mutating or deleting SQLite rows on read.
+- **Explicit surfacing**: Unpriced items are tracked in
+  `missingPriceIngredientIds` on both `RecipeMetrics` and `ShoppingListSummary`
+  and via `priceMissing: true` on `ShoppingListItem`. The shopping list UI
+  (`GroceryListView`) and plain-text / Markdown / CSV / HTML exports render
+  explicit unpriced indicators and total-exclusion notes rather than silently
+  displaying `€0.00` as a verified pack price.

@@ -9,6 +9,8 @@ import {
   formatCfeSubtitle,
 } from './cfe.js';
 import {
+  countUnpricedItems,
+  formatDisplayItemPrice,
   getDisplayItemName,
   getDisplayItemPrice,
   getDisplayItemQty,
@@ -56,13 +58,24 @@ export function formatShoppingListMarkdown(
 ): string {
   const totalEur = storePacks ? summary.totalBasketCostEur : summary.mealProportionalCostEur;
   const pricingLabel = storePacks ? 'Store packs' : 'Meal portions';
+  const unpricedCount = countUnpricedItems(summary);
+  const totalDetail =
+    unpricedCount > 0 ? `${pricingLabel} · excludes ${unpricedCount} unpriced` : pricingLabel;
   const lines: string[] = [
     `# Grocery List — ${storeName}`,
     '',
     `- **Week:** ${summary.weekStart}`,
-    `- **Total:** ${formatEur(totalEur)} (${pricingLabel})`,
+    `- **Total:** ${formatEur(totalEur)} (${totalDetail})`,
     `- **Progress:** ${summary.checkedCount}/${summary.totalCount} items`,
   ];
+
+  if (unpricedCount > 0) {
+    const noun = unpricedCount === 1 ? 'item has' : 'items have';
+    const verb = unpricedCount === 1 ? 'is' : 'are';
+    lines.push(
+      `- **Unpriced items:** ${unpricedCount} ${noun} no ${storeName} price yet and ${verb} excluded from the total`
+    );
+  }
 
   for (const aisle of AISLE_ORDER) {
     const items = summary.byAisle[aisle] ?? [];
@@ -75,8 +88,8 @@ export function formatShoppingListMarkdown(
       const box = item.checked ? 'x' : ' ';
       const name = getDisplayItemName(item);
       const qty = getDisplayItemQty(item, storePacks);
-      const price = formatEur(getDisplayItemPrice(item, storePacks));
-      const detail = storePacks ? ` (need ${item.displayQty})` : '';
+      const price = formatDisplayItemPrice(item, storePacks);
+      const detail = storePacks && !item.priceMissing ? ` (need ${item.displayQty})` : '';
       const meals = item.sourceRecipes.length > 0 ? ` — _${item.sourceRecipes.join(', ')}_` : '';
       lines.push(`- [${box}] **${name}** — ${qty}${detail} · ${price}${meals}`);
     }
@@ -118,8 +131,8 @@ export function formatShoppingListCsv(
           item.brand ?? '',
           getDisplayItemQty(item, storePacks),
           item.displayQty,
-          getDisplayItemPrice(item, storePacks).toFixed(2),
-          item.priceSource,
+          item.priceMissing ? '' : getDisplayItemPrice(item, storePacks).toFixed(2),
+          item.priceMissing ? 'unpriced' : item.priceSource,
           item.sourceRecipes.join('; '),
           item.checked ? 'Yes' : 'No',
         ]
@@ -139,6 +152,11 @@ export function formatShoppingListHtml(
 ): string {
   const totalEur = storePacks ? summary.totalBasketCostEur : summary.mealProportionalCostEur;
   const pricingLabel = storePacks ? 'Store packs' : 'Meal portions';
+  const unpricedCount = countUnpricedItems(summary);
+  const unpricedBannerHtml =
+    unpricedCount > 0
+      ? `<div class="notice">${unpricedCount} ${unpricedCount === 1 ? 'item has' : 'items have'} no ${escapeHtml(storeName)} price yet. The ${escapeHtml(formatEur(totalEur))} total excludes unpriced items.</div>`
+      : '';
 
   const sections = AISLE_ORDER.map((aisle) => {
     const items = summary.byAisle[aisle] ?? [];
@@ -147,10 +165,10 @@ export function formatShoppingListHtml(
       .map((item) => {
         const name = escapeHtml(getDisplayItemName(item));
         const qty = escapeHtml(getDisplayItemQty(item, storePacks));
-        const price = escapeHtml(formatEur(getDisplayItemPrice(item, storePacks)));
+        const price = escapeHtml(formatDisplayItemPrice(item, storePacks));
         const sub = [
           item.brand,
-          storePacks ? `Need ${item.displayQty}` : '',
+          storePacks && !item.priceMissing ? `Need ${item.displayQty}` : '',
           item.sourceRecipes.join(', '),
         ]
           .filter(Boolean)
@@ -159,7 +177,7 @@ export function formatShoppingListHtml(
           <td class="check">${item.checked ? '☑' : '☐'}</td>
           <td class="name"><div>${name}</div>${sub ? `<div class="sub">${escapeHtml(sub)}</div>` : ''}</td>
           <td class="qty">${qty}</td>
-          <td class="price">${price}</td>
+          <td class="price${item.priceMissing ? ' unpriced' : ''}">${price}</td>
         </tr>`;
       })
       .join('');
@@ -193,6 +211,8 @@ export function formatShoppingListHtml(
     td.check { width: 26px; font-size: 15px; }
     td.qty { white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); text-align: right; }
     td.price { white-space: nowrap; font-weight: 600; text-align: right; width: 72px; }
+    td.price.unpriced { color: #8c5a0d; font-size: 12px; }
+    .notice { margin: -6px 0 16px; padding: 9px 12px; border-radius: 10px; border: 1px solid #e2c896; background: #fbf2df; color: var(--ink); font-size: 12px; }
     .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
     @media print { body { background: #fff; padding: 0; } .sheet { border: none; padding: 0; max-width: none; } }
   </style>
@@ -206,9 +226,10 @@ export function formatShoppingListHtml(
       </div>
       <div class="total">
         <strong>${escapeHtml(formatEur(totalEur))}</strong>
-        <span class="meta">${summary.checkedCount}/${summary.totalCount} checked</span>
+        <span class="meta">${summary.checkedCount}/${summary.totalCount} checked${unpricedCount > 0 ? ` · excludes ${unpricedCount} unpriced` : ''}</span>
       </div>
     </header>
+    ${unpricedBannerHtml}
     ${sections}
   </div>
 </body>

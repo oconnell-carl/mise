@@ -1,5 +1,9 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, it, expect } from 'vitest';
 import {
+  countUnpricedItems,
+  formatDisplayItemPrice,
   formatPackCount,
   formatShoppingListText,
   formatWeekRangeLabel,
@@ -9,6 +13,8 @@ import {
 } from '../src/shared/groceryList.js';
 import { aggregateShoppingList, priceKey } from '../src/shared/calculations.js';
 import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS } from '../src/server/seedData.js';
+import { IRISH_STORES } from '../src/shared/types.js';
+import { GroceryListView } from '../src/client/components/GroceryListView.js';
 
 const now = '2026-12-06T00:00:00.000Z';
 const catalogMap = new Map(SEED_INGREDIENTS.map((i) => [i.id, i]));
@@ -46,6 +52,14 @@ describe('groceryList helpers', () => {
 
     const allLive = summary.items.map((item) => ({ ...item, priceSource: 'live' as const }));
     expect(getPricingModeLabel(allLive)).toBe('Live prices');
+
+    const withUnpriced = summary.items.map((item, idx) =>
+      idx === 0 ? { ...item, priceMissing: true } : { ...item, priceSource: 'live' as const }
+    );
+    expect(getPricingModeLabel(withUnpriced)).toBe('Live prices · 1 unpriced');
+
+    const allUnpriced = summary.items.map((item) => ({ ...item, priceMissing: true }));
+    expect(getPricingModeLabel(allUnpriced)).toBe('Prices missing');
   });
 
   it('switches cleanly between Store packs ON and OFF without dropping or duplicating items', () => {
@@ -91,5 +105,91 @@ describe('groceryList helpers', () => {
     const mealLines = mealText.split('\n').filter((l) => l.startsWith('['));
     expect(packLines).toHaveLength(summary.totalCount);
     expect(mealLines).toHaveLength(summary.totalCount);
+  });
+
+  it('surfaces unpriced and legacy €0 items explicitly in text output and GroceryListView without displaying €0.00', () => {
+    const tuscan = recipes.find((r) => r.id === 'tuscan-chicken-pasta')!;
+    const partialPriceMap = new Map(priceMap);
+    const chickenKey = priceKey('tesco-ie', 'chicken-breast');
+    const spinachKey = priceKey('tesco-ie', 'baby-spinach');
+    partialPriceMap.set(chickenKey, { ...partialPriceMap.get(chickenKey)!, priceEur: 0 });
+    partialPriceMap.delete(spinachKey);
+
+    const summary = aggregateShoppingList(
+      '2026-12-07',
+      [{ dayIndex: 0, recipeId: tuscan.id, servings: 4, locked: false }],
+      new Map([[tuscan.id, tuscan]]),
+      'tesco-ie',
+      catalogMap,
+      partialPriceMap
+    );
+
+    expect(summary.missingPriceIngredientIds).toEqual(['baby-spinach', 'chicken-breast']);
+    expect(countUnpricedItems(summary)).toBe(2);
+
+    const chicken = summary.items.find((i) => i.ingredientId === 'chicken-breast')!;
+    const spinach = summary.items.find((i) => i.ingredientId === 'baby-spinach')!;
+    expect(formatDisplayItemPrice(chicken, true)).toBe('Unpriced');
+    expect(formatDisplayItemPrice(chicken, false)).toBe('Unpriced');
+    expect(getDisplayItemQty(chicken, true)).toBe(chicken.displayQty);
+    expect(formatDisplayItemPrice(spinach, true)).toBe('Unpriced');
+
+    const text = formatShoppingListText(summary, 'Tesco Ireland', true);
+    expect(text).toContain('excludes 2 unpriced');
+    expect(text).toContain('2 items have no Tesco Ireland price yet and are excluded from the total.');
+    expect(text).toContain('(Unpriced)');
+    expect(text).not.toContain('(€0.00)');
+
+    const tescoStore = IRISH_STORES.find((s) => s.id === 'tesco-ie')!;
+    const htmlWithUnpriced = renderToStaticMarkup(
+      createElement(GroceryListView, {
+        shopList: summary,
+        stores: IRISH_STORES,
+        selectedStore: tescoStore,
+        selectedWeek: '2026-12-07',
+        currentWeek: '2026-12-07',
+        plans: [],
+        onBackToPlan: () => {},
+        onOpenStores: () => {},
+        onSelectStore: () => {},
+        onSelectWeek: () => {},
+        onToggleCheck: () => {},
+      })
+    );
+
+    expect(htmlWithUnpriced).toContain('Excludes 2 unpriced');
+    expect(htmlWithUnpriced).toContain('2 items have no Tesco Ireland price yet.');
+    expect(htmlWithUnpriced).toContain('Add store prices');
+    expect(htmlWithUnpriced).toContain('Unpriced');
+    expect(htmlWithUnpriced).toContain('Everyday prices · 2 unpriced');
+    expect(htmlWithUnpriced).not.toContain('€0.00');
+
+    const fullyPricedSummary = aggregateShoppingList(
+      '2026-12-07',
+      [{ dayIndex: 0, recipeId: tuscan.id, servings: 4, locked: false }],
+      new Map([[tuscan.id, tuscan]]),
+      'tesco-ie',
+      catalogMap,
+      priceMap
+    );
+    const htmlPriced = renderToStaticMarkup(
+      createElement(GroceryListView, {
+        shopList: fullyPricedSummary,
+        stores: IRISH_STORES,
+        selectedStore: tescoStore,
+        selectedWeek: '2026-12-07',
+        currentWeek: '2026-12-07',
+        plans: [],
+        onBackToPlan: () => {},
+        onOpenStores: () => {},
+        onSelectStore: () => {},
+        onSelectWeek: () => {},
+        onToggleCheck: () => {},
+      })
+    );
+
+    expect(htmlPriced).not.toContain('Excludes');
+    expect(htmlPriced).not.toContain('Unpriced');
+    expect(htmlPriced).not.toContain('Add store prices');
   });
 });
