@@ -43,7 +43,7 @@ const mockLookupDns: PublicDnsLookup = async (hostname) => {
 
 beforeAll(async () => {
   db = new MiseDb(':memory:');
-  const app = createApp(db, { lookupDns: mockLookupDns });
+  const app = createApp(db, { lookupDns: mockLookupDns, politeDelayMs: 0 });
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
       const addr = server.address();
@@ -1680,6 +1680,7 @@ describe('mise API integration', () => {
 
       const isolatedApp = createApp(isolatedDb, {
         lookupDns: createBoundedDnsLookup(countingLookup, 40),
+        politeDelayMs: 0,
         rateLimits: {
           now: () => nowMs,
           refreshCooldownMs: 1_000,

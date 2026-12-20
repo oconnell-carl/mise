@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { delayMock } = vi.hoisted(() => ({
+  delayMock: vi.fn(async (_ms?: number) => undefined),
+}));
+
+vi.mock('node:timers/promises', () => ({
+  setTimeout: (...args: [number?]) => delayMock(...args),
+}));
+
 import {
+  DEFAULT_STORE_FETCH_POLITE_DELAY_MS,
   extractWynshopNutrition,
   fetchStoreProductDetail,
   parseAndNormalizePackSize,
@@ -209,6 +219,7 @@ describe('storeFetcher Wynshop helpers', () => {
 
 describe('storeFetcher mocked HTTP search, detail, and refresh loops', () => {
   beforeEach(() => {
+    delayMock.mockClear();
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -723,6 +734,76 @@ describe('storeFetcher mocked HTTP search, detail, and refresh loops', () => {
       expect(result.updatedLive).toBe(5);
       expect(result.fallbackLocal).toBe(0);
       expect(updates).toHaveLength(5);
+      expect(DEFAULT_STORE_FETCH_POLITE_DELAY_MS).toBe(100);
+      expect(delayMock).toHaveBeenCalledTimes(1);
+      expect(delayMock).toHaveBeenCalledWith(100);
+    });
+
+    it('honours politeDelayMs override and preserves the 100ms default when omitted or invalid', async () => {
+      const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/search?')) {
+          const parsed = new URL(url);
+          const q = parsed.searchParams.get('q') ?? 'item';
+          const sku = `dn-${q.replace(/\s+/g, '-')}`;
+          return jsonResponse({
+            items: [
+              {
+                sku,
+                name: `Dunnes ${q} 500g`,
+                priceNumeric: 2.5,
+                available: true,
+                unitOfSize: { abbreviation: 'g', size: 500 },
+              },
+            ],
+          });
+        }
+        return new Response('Not Found', { status: 404 });
+      });
+      vi.stubGlobal('fetch', mockFetch);
+
+      const fiveIngredients = [CHICKEN_ING, ONION_ING, PASTA_ING, CARROT_ING, BROCCOLI_ING];
+      const existingPrices = makeExistingPrices('dunnes', fiveIngredients);
+
+      delayMock.mockClear();
+      await refreshStorePricesLive('dunnes', fiveIngredients, existingPrices, vi.fn());
+      expect(delayMock).toHaveBeenCalledTimes(1);
+      expect(delayMock).toHaveBeenCalledWith(100);
+
+      delayMock.mockClear();
+      await refreshStorePricesLive('dunnes', fiveIngredients, existingPrices, vi.fn(), 100, undefined, {
+        offlineMode: false,
+      });
+      expect(delayMock).toHaveBeenCalledTimes(1);
+      expect(delayMock).toHaveBeenCalledWith(100);
+
+      delayMock.mockClear();
+      await refreshStorePricesLive('dunnes', fiveIngredients, existingPrices, vi.fn(), 100, undefined, {
+        politeDelayMs: 0,
+      });
+      expect(delayMock).not.toHaveBeenCalled();
+
+      delayMock.mockClear();
+      await refreshStorePricesLive('dunnes', fiveIngredients, existingPrices, vi.fn(), 100, undefined, {
+        politeDelayMs: 25,
+      });
+      expect(delayMock).toHaveBeenCalledTimes(1);
+      expect(delayMock).toHaveBeenCalledWith(25);
+
+      for (const invalidDelay of [-10, Number.NaN, Number.POSITIVE_INFINITY]) {
+        delayMock.mockClear();
+        await refreshStorePricesLive(
+          'dunnes',
+          fiveIngredients,
+          existingPrices,
+          vi.fn(),
+          100,
+          undefined,
+          { politeDelayMs: invalidDelay }
+        );
+        expect(delayMock).toHaveBeenCalledTimes(1);
+        expect(delayMock).toHaveBeenCalledWith(100);
+      }
     });
 
     it.each([

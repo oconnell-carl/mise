@@ -11,7 +11,7 @@ Self-hosted recipe, budgeting, nutrition, weekly meal planning, and Irish superm
 - `npm run test:coverage` — run Vitest with V8 coverage and write machine-readable `coverage/coverage-summary.json` (gitignored)
 - `npm run test:e2e` — build client and run Playwright browser E2E smoke tests across desktop and mobile viewports against isolated temporary SQLite databases (`MISE_DB_PATH`)
 - `npm run typecheck` — run `tsc --noEmit`
-- `npm run lint` — run ESLint flat config + custom `mise` architecture/code-quality guardrails (`eslint-rules/mise-guardrails.mjs`) and warning-only cyclomatic complexity reporting
+- `npm run lint` — run ESLint flat config + custom `mise` architecture/code-quality guardrails (`eslint-rules/mise-guardrails.mjs`) and enforced zero-warning cyclomatic complexity ratchet (`max: 20` default, per-file legacy ceilings)
 - `npm run lint:metrics` — run ESLint complexity reporting across `src/` as JSON (`npm run -s lint:metrics`) for deterministic worst-function complexity measurement
 - `npm run verify:runtime` — run ephemeral, zero-key local server smoke verification (including a scrubbed-env child boot) across core API/domain flows
 - `npm run preview:pr` — build the client and boot an isolated temporary-DB PR preview server on `127.0.0.1:3848` (override with `PREVIEW_PORT`/`PREVIEW_HOST`; never touches `data/mise.db` and needs zero `.env` secrets)
