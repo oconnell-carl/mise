@@ -14,16 +14,18 @@
   ],
   "paths": {
     "A": ["docs/", "tests/", "e2e/", "README.md"],
-    "B": ["src/"],
+    "B": ["src/", "scripts/"],
     "C": [
       ".github/",
       "package.json",
       "package-lock.json",
-      "pnpm-lock.yaml",
-      "bun.lock",
-      "migrations/",
-      "prisma/migrations/",
-      "drizzle/"
+      "Dockerfile",
+      "railway.json",
+      "src/server/auth.ts",
+      "src/server/securityMiddleware.ts",
+      "src/server/db.ts",
+      "src/shared/urlSafety.ts",
+      "src/server/urlImporter.ts"
     ],
     "D": [
       "**/.env*"

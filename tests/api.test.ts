@@ -1781,4 +1781,113 @@ describe('mise API integration', () => {
     },
     15_000
   );
+
+  it('strips unsafe productUrl values on link-product while preserving valid public HTTPS URLs', async () => {
+    const productUrlBySku: Record<string, string> = {
+      'sku-js': 'javascript:alert(1)',
+      'sku-file': 'file:///etc/passwd',
+      'sku-data': 'data:text/html,<svg onload=alert(1)>',
+      'sku-loopback': 'http://127.0.0.1:3847/admin',
+      'sku-localhost': 'http://localhost:3847/internal',
+      'sku-lan': 'http://10.20.30.40/product',
+      'sku-tailnet': 'https://box.example.ts.net/product',
+      'sku-local-asset': '/api/recipe-images/tuscan-chicken-pasta.jpg',
+      'sku-creds': 'https://user:secret@www.dunnesstoresgrocery.com/sm/delivery/rsid/258/product/-id-dn-123',
+      'sku-valid': 'https://www.dunnesstoresgrocery.com/sm/delivery/rsid/258/product/-id-dn-123',
+    };
+
+    const isolatedDb = new MiseDb(':memory:');
+    const isolatedApp = createApp(isolatedDb, {
+      offlineMode: false,
+      fetchStoreProductDetail: async (storeId, sku) => {
+        const productUrl = productUrlBySku[sku];
+        if (productUrl === undefined) return null;
+        return {
+          storeId,
+          sku,
+          name: `Test Product ${sku}`,
+          brand: 'Dunnes Stores',
+          priceEur: 3.5,
+          packSize: 500,
+          packUnit: 'g',
+          rawSizeLabel: '500g',
+          productUrl,
+        };
+      },
+    });
+    let isolatedBaseUrl = '';
+    const isolatedServer = await new Promise<ReturnType<typeof isolatedApp.listen>>((resolve) => {
+      const s = isolatedApp.listen(0, '127.0.0.1', () => {
+        const addr = s.address() as AddressInfo;
+        isolatedBaseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve(s);
+      });
+    });
+
+    try {
+      const unsafeSkus = [
+        'sku-js',
+        'sku-file',
+        'sku-data',
+        'sku-loopback',
+        'sku-localhost',
+        'sku-lan',
+        'sku-tailnet',
+        'sku-local-asset',
+      ];
+      for (const sku of unsafeSkus) {
+        const res = await fetch(
+          `${isolatedBaseUrl}/api/stores/dunnes/prices/chicken-breast/link-product`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sku }),
+          }
+        );
+        expect(res.status, `sku ${sku}`).toBe(200);
+        const body = (await res.json()) as { productUrl?: string; sku?: string };
+        expect(body.sku).toBe(sku);
+        expect(body.productUrl, `response productUrl for ${sku}`).toBeUndefined();
+        const stored = isolatedDb
+          .getStorePrices('dunnes')
+          .find((p) => p.ingredientId === 'chicken-breast');
+        expect(stored?.productUrl, `stored productUrl for ${sku}`).toBeUndefined();
+      }
+
+      const validRes = await fetch(
+        `${isolatedBaseUrl}/api/stores/dunnes/prices/chicken-breast/link-product`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sku: 'sku-valid' }),
+        }
+      );
+      expect(validRes.status).toBe(200);
+      const validBody = (await validRes.json()) as { productUrl?: string };
+      expect(validBody.productUrl).toBe(
+        'https://www.dunnesstoresgrocery.com/sm/delivery/rsid/258/product/-id-dn-123'
+      );
+      expect(
+        isolatedDb.getStorePrices('dunnes').find((p) => p.ingredientId === 'chicken-breast')
+          ?.productUrl
+      ).toBe('https://www.dunnesstoresgrocery.com/sm/delivery/rsid/258/product/-id-dn-123');
+
+      const credsRes = await fetch(
+        `${isolatedBaseUrl}/api/stores/dunnes/prices/chicken-breast/link-product`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sku: 'sku-creds' }),
+        }
+      );
+      expect(credsRes.status).toBe(200);
+      const credsBody = (await credsRes.json()) as { productUrl?: string };
+      expect(credsBody.productUrl).toBe(
+        'https://www.dunnesstoresgrocery.com/sm/delivery/rsid/258/product/-id-dn-123'
+      );
+    } finally {
+      await new Promise<void>((resolve) => isolatedServer.close(() => resolve()));
+      isolatedDb.close();
+    }
+  });
 });

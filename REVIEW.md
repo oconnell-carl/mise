@@ -17,6 +17,9 @@ or the Cooking for Engineers tabular recipe view drops or misorders steps and in
 - Plan-mutation freshness: any route or client action that mutates a week's meal plan (`generate`, `save`, `swap`, `lock`) returns/refreshes the updated shopping list and prunes stale checked keys.
 - Budget cap enforcement and dietary/allergen filtering during meal plan generation or swaps.
 - Cooking for Engineers tabular recipe view fidelity (every ingredient and step preserved in chronological/dependency order with accurate cell merges).
+- Multi-user tenant isolation, auth session cookies, and recipe-creator ownership: verify per-user data (settings, meal plans, shopping check-offs, favourites, store-price overrides, credentials) cannot leak across accounts, cookies keep `HttpOnly`/`SameSite`/conditional `Secure` flags, and only recipe creators (or admins) can edit or delete user-contributed recipes.
+- SSRF and external URL safety: verify outbound fetches block loopback, private LAN, link-local, CGNAT/tailnet, and DNS-rebinding targets, stored external URLs (`imageUrl`, `sourceUrl`, `productUrl`) are sanitized server-side, and client `<img>`/`<a>` tags use `safeExternalUrl` / `buildYouTubeTimestampUrl` with `referrerPolicy="no-referrer"` or `rel="noopener noreferrer"`.
+- Sibling-surface single-source sweeps: whenever a change tightens or adds a shared validation bound, price/budget floor, or formatting rule, verify every sibling route, UI form, helper, and export surface consumes the same shared constant/helper rather than duplicating literals.
 - Protected paths (`CODEOWNERS`, `holdout/`, `.github/`, `docs/intent.md`).
 
 ## Skip
