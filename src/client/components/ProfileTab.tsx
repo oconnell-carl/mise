@@ -34,7 +34,7 @@ import {
   MAX_WEEKLY_BUDGET_EUR,
   MIN_WEEKLY_BUDGET_EUR,
 } from '../../shared/types.js';
-import { INGREDIENT_BOUNDS } from '../../shared/ingredientResolution.js';
+import { INGREDIENT_BOUNDS, hasPositiveStorePrice } from '../../shared/ingredientResolution.js';
 import { formatEur } from '../../shared/units.js';
 import { safeExternalUrl } from '../recipeDisplay.js';
 import { AUTH_PASSWORD_MAX_LENGTH, AUTH_PASSWORD_MIN_LENGTH } from './AuthScreen.js';
@@ -480,7 +480,12 @@ export function ProfileTab({
   );
 
   const storePricesForSelected = prices.filter((p) => p.storeId === settings.selectedStoreId);
-  const priceByIng = new Map(storePricesForSelected.map((p) => [p.ingredientId, p]));
+  const rawPriceByIng = new Map(storePricesForSelected.map((p) => [p.ingredientId, p]));
+  const priceByIng = new Map(
+    storePricesForSelected
+      .filter((p) => hasPositiveStorePrice(p))
+      .map((p) => [p.ingredientId, p])
+  );
   const filteredIngredients = ingredients.filter((i) =>
     storeSearch.trim() ? i.name.toLowerCase().includes(storeSearch.toLowerCase()) : true
   );
@@ -810,7 +815,8 @@ export function ProfileTab({
               {filteredIngredients.map((ing) => {
                 const p = priceByIng.get(ing.id);
                 const isEditing = editingPriceId === ing.id;
-                const nutr = p?.nutritionPer100 ?? ing.nutritionPer100;
+                const nutr =
+                  p?.nutritionPer100 ?? rawPriceByIng.get(ing.id)?.nutritionPer100 ?? ing.nutritionPer100;
                 return (
                   <tr key={ing.id} className="hover:bg-linen/60">
                     <td className="px-3.5 py-2.5">

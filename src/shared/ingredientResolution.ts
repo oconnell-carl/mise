@@ -8,6 +8,7 @@ import type {
   Unit,
 } from './types.js';
 import { priceKey } from './calculations.js';
+import { round2 } from './units.js';
 
 export interface CatalogMatchCandidate {
   item: IngredientCatalogItem;
@@ -22,6 +23,17 @@ export const INGREDIENT_BOUNDS = {
   maxStorePriceEur: 500,
   maxPackSize: 100000,
 } as const;
+
+export function hasPositiveStorePrice(price: StorePrice | undefined): price is StorePrice {
+  return (
+    price !== undefined &&
+    Number.isFinite(price.priceEur) &&
+    price.priceEur > 0 &&
+    round2(price.priceEur) >= 0.01 &&
+    Number.isFinite(price.packSize) &&
+    price.packSize > 0
+  );
+}
 
 export function slugifyIngredientId(name: string): string {
   const slug = name
@@ -75,7 +87,7 @@ export function rankCatalogMatches(
   const priceMap = new Map<string, StorePrice>();
   if (storeId) {
     for (const p of prices) {
-      if (p.storeId === storeId) {
+      if (p.storeId === storeId && hasPositiveStorePrice(p)) {
         priceMap.set(priceKey(storeId, p.ingredientId), p);
       }
     }
