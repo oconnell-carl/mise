@@ -40,6 +40,7 @@ import {
 } from '../shared/ingredientResolution.js';
 import { findSwapCandidates, generateWeeklyPlan } from '../shared/planner.js';
 import { round2 } from '../shared/units.js';
+import { sanitizePublicHttpUrl } from '../shared/urlSafety.js';
 import { sanitizeVideoTimestampSec } from '../shared/youtube.js';
 import {
   computeSessionExpiryIso,
@@ -69,7 +70,6 @@ import {
   createRequestDnsLookup,
   importRecipeFromUrl,
   isHttpUrl,
-  isSafeRecipeImageUrl,
   resolveSafeRecipeImageUrl,
   type FetchPublicHtmlOptions,
   type PinnedHttpRequest,
@@ -117,6 +117,7 @@ export interface CreateAppOptions {
   lookupDns?: PublicDnsLookup;
   requestHttp?: PinnedHttpRequest;
   requestHttps?: PinnedHttpRequest;
+  fetchStoreProductDetail?: typeof fetchStoreProductDetail;
   authRequired?: boolean;
   inviteCode?: string;
   secureCookies?: boolean;
@@ -153,6 +154,12 @@ function respondIfOfflineBlocked(res: express.Response, err: unknown): boolean {
     return true;
   }
   return false;
+}
+
+function sanitizeExternalProductUrl(raw: unknown): string | undefined {
+  return typeof raw === 'string'
+    ? sanitizePublicHttpUrl(raw, { allowLocalAsset: false }) ?? undefined
+    : undefined;
 }
 
 export function createApp(db: MiseDb, options?: CreateAppOptions) {
@@ -249,6 +256,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
 
   const storeFetchOptions: StoreFetchOptions | undefined =
     options?.offlineMode !== undefined ? { offlineMode: options.offlineMode } : undefined;
+  const loadStoreProductDetail = options?.fetchStoreProductDetail ?? fetchStoreProductDetail;
 
   const importFetchOptions: FetchPublicHtmlOptions | undefined =
     options?.lookupDns ||
@@ -1415,10 +1423,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
             ? rawPrice.pricePerUnit.trim().slice(0, 40)
             : undefined,
         nutritionPer100: body.nutritionPer100 !== undefined ? nutritionPer100 : undefined,
-        productUrl:
-          typeof rawPrice.productUrl === 'string' && isSafeRecipeImageUrl(rawPrice.productUrl, false)
-            ? rawPrice.productUrl.trim()
-            : undefined,
+        productUrl: sanitizeExternalProductUrl(rawPrice.productUrl),
         source: sku && rawPrice.source === 'live' ? 'live' : 'local',
         updatedAt: new Date().toISOString(),
       };
@@ -1533,7 +1538,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       imageUrl: existing?.imageUrl,
       pricePerUnit: existing?.pricePerUnit,
       nutritionPer100: existing?.nutritionPer100,
-      productUrl: existing?.productUrl,
+      productUrl: sanitizeExternalProductUrl(existing?.productUrl),
       source: 'local',
       updatedAt: new Date().toISOString(),
     };
@@ -1597,7 +1602,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     }
     let detail;
     try {
-      detail = await fetchStoreProductDetail(storeId, sku, ingredient, storeFetchOptions);
+      detail = await loadStoreProductDetail(storeId, sku, ingredient, storeFetchOptions);
     } catch (err) {
       if (respondIfOfflineBlocked(res, err)) return;
       throw err;
@@ -1607,6 +1612,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       return;
     }
     const safeImageUrl = await sanitizeImageUrl(detail.imageUrl, false);
+    const safeProductUrl = sanitizeExternalProductUrl(detail.productUrl);
     const nowIso = new Date().toISOString();
     const updated: StorePrice = {
       storeId,
@@ -1620,7 +1626,7 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       imageUrl: safeImageUrl,
       pricePerUnit: detail.pricePerUnit,
       nutritionPer100: detail.nutritionPer100,
-      productUrl: detail.productUrl,
+      productUrl: safeProductUrl,
       source: 'live',
       updatedAt: nowIso,
     };
@@ -1665,7 +1671,8 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
         priceMap,
         async (updated) => {
           const safeImageUrl = await sanitizeImageUrl(updated.imageUrl, false, requestLookupDns);
-          const nextPrice = { ...updated, imageUrl: safeImageUrl };
+          const safeProductUrl = sanitizeExternalProductUrl(updated.productUrl);
+          const nextPrice = { ...updated, imageUrl: safeImageUrl, productUrl: safeProductUrl };
           if (writeGlobal) {
             db.upsertStorePrice(nextPrice);
           } else {

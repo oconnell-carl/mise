@@ -16,9 +16,10 @@ constraints here rather than in inline code comments (`mise/no-comments`).
 
 - Strict layer import boundaries (`src/shared/` -> no client/server; `src/client/`
   and `src/server/` cannot cross-import), zero inline comments across `src/`,
-  `tests/`, and `scripts/`, zero lint/type suppressions, and confined client
-  hooks/timers are enforced by `eslint.config.mjs`,
-  `eslint-rules/mise-guardrails.mjs`, and `tests/invariants.test.ts`.
+  `tests/`, `scripts/`, `e2e/`, and `playwright.config.ts`, zero lint/type
+  suppressions, and confined client hooks/timers are enforced by
+  `eslint.config.mjs`, `eslint-rules/mise-guardrails.mjs`, and
+  `tests/invariants.test.ts`.
 - `src/client/download.ts` is the sole explicit allowlist for a blob/print
   cleanup timer outside `src/client/hooks/`.
 

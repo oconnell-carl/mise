@@ -137,6 +137,36 @@ TEMPLATE_MAP_CASES = [
     ([".github/cstack/tier-map.json"], "C", 0, ".github/cstack/tier-map.json accepts C for .github/"),
     (["src/my.env"], "C", 1, ".github/cstack/tier-map.json preserves D suffix for src/my.env"),
     (["src/my.env"], "D", 0, ".github/cstack/tier-map.json accepts D for src/my.env suffix"),
+    (["src/server/auth.ts"], "B", 1, ".github/cstack/tier-map.json floors src/server/auth.ts at C"),
+    (["src/server/auth.ts"], "C", 0, ".github/cstack/tier-map.json accepts C for src/server/auth.ts"),
+    (["src/server/securityMiddleware.ts"], "B", 1, ".github/cstack/tier-map.json floors src/server/securityMiddleware.ts at C"),
+    (["src/server/securityMiddleware.ts"], "C", 0, ".github/cstack/tier-map.json accepts C for src/server/securityMiddleware.ts"),
+    (["src/server/db.ts"], "B", 1, ".github/cstack/tier-map.json floors src/server/db.ts at C"),
+    (["src/server/db.ts"], "C", 0, ".github/cstack/tier-map.json accepts C for src/server/db.ts"),
+    (["src/shared/urlSafety.ts"], "B", 1, ".github/cstack/tier-map.json floors src/shared/urlSafety.ts at C"),
+    (["src/shared/urlSafety.ts"], "C", 0, ".github/cstack/tier-map.json accepts C for src/shared/urlSafety.ts"),
+    (["src/server/urlImporter.ts"], "B", 1, ".github/cstack/tier-map.json floors src/server/urlImporter.ts at C"),
+    (["src/server/urlImporter.ts"], "C", 0, ".github/cstack/tier-map.json accepts C for src/server/urlImporter.ts"),
+    (["Dockerfile"], "B", 1, ".github/cstack/tier-map.json floors Dockerfile at C"),
+    (["Dockerfile"], "C", 0, ".github/cstack/tier-map.json accepts C for Dockerfile"),
+    (["railway.json"], "B", 1, ".github/cstack/tier-map.json floors railway.json at C"),
+    (["railway.json"], "C", 0, ".github/cstack/tier-map.json accepts C for railway.json"),
+    (["package.json"], "B", 1, ".github/cstack/tier-map.json preserves C floor for package.json"),
+    (["package.json"], "C", 0, ".github/cstack/tier-map.json accepts C for package.json"),
+    (["package-lock.json"], "B", 1, ".github/cstack/tier-map.json preserves C floor for package-lock.json"),
+    (["package-lock.json"], "C", 0, ".github/cstack/tier-map.json accepts C for package-lock.json"),
+    (["scripts/verify-runtime.ts"], "A", 1, ".github/cstack/tier-map.json floors scripts/ at B"),
+    (["scripts/verify-runtime.ts"], "B", 0, ".github/cstack/tier-map.json accepts B for scripts/"),
+    (["scripts/.env"], "C", 1, ".github/cstack/tier-map.json keeps scripts/.env floored at D"),
+    (["scripts/.env"], "D", 0, ".github/cstack/tier-map.json accepts D for scripts/.env"),
+]
+
+REMOVED_DEAD_PATHS = [
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "migrations/",
+    "prisma/migrations/",
+    "drizzle/",
 ]
 
 PRECEDENCE_CASES = [
@@ -185,7 +215,11 @@ def main():
         (TEMPLATE_MAP_CASES, False, None, TEMPLATE_MAP),
         (PRECEDENCE_CASES, False, PRECEDENCE_MAP, None),
     ]
-    total = sum(len(cases) for cases, _, _, _ in suites) + len(INVALID_RECURSIVE_PATTERNS)
+    total = (
+        sum(len(cases) for cases, _, _, _ in suites)
+        + len(INVALID_RECURSIVE_PATTERNS)
+        + len(REMOVED_DEAD_PATHS)
+    )
     for cases, null, tier_map, map_path in suites:
         for files, declared, expected, why in cases:
             got = run(files, declared, null=null, tier_map=tier_map, map_path=map_path)
@@ -202,6 +236,16 @@ def main():
             print(f"FAIL {why}\n  pattern={bad_pattern!r}\n"
                   f"  expected 2, got {got.returncode}\n"
                   f"  stdout: {got.stdout.strip()}\n  stderr: {got.stderr.strip()}")
+    template_data = json.loads(TEMPLATE_MAP.read_text(encoding="utf-8"))
+    listed_paths = {
+        p
+        for entries in template_data.get("paths", {}).values()
+        for p in (entries if isinstance(entries, list) else [entries])
+    }
+    for dead_path in REMOVED_DEAD_PATHS:
+        if dead_path in listed_paths:
+            failures += 1
+            print(f"FAIL dead template path still present in tier-map.json: {dead_path!r}")
     print(f"{total - failures}/{total} cases pass")
     return 1 if failures else 0
 
