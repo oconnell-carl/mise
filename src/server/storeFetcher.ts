@@ -14,8 +14,18 @@ import { assertOutboundFetchAllowed } from './offlineGuard.js';
 
 export type { StoreRefreshResult };
 
+export const DEFAULT_STORE_FETCH_POLITE_DELAY_MS = 100;
+
 export interface StoreFetchOptions {
   offlineMode?: boolean;
+  politeDelayMs?: number;
+}
+
+function resolvePoliteDelayMs(politeDelayMs: number | undefined): number {
+  if (typeof politeDelayMs !== 'number' || !Number.isFinite(politeDelayMs) || politeDelayMs < 0) {
+    return DEFAULT_STORE_FETCH_POLITE_DELAY_MS;
+  }
+  return politeDelayMs;
 }
 
 interface WynshopStoreConfig {
@@ -690,6 +700,7 @@ export async function refreshStorePricesLive(
     let updatedLive = 0;
     let nutritionUpdated = 0;
     const CONCURRENCY = 4;
+    const politeDelayMs = resolvePoliteDelayMs(options?.politeDelayMs);
 
     for (let i = 0; i < sample.length; i += CONCURRENCY) {
       const batch = sample.slice(i, i + CONCURRENCY);
@@ -729,8 +740,8 @@ export async function refreshStorePricesLive(
           }
         })
       );
-      if (i + CONCURRENCY < sample.length) {
-        await delay(100);
+      if (i + CONCURRENCY < sample.length && politeDelayMs > 0) {
+        await delay(politeDelayMs);
       }
     }
 

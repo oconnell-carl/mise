@@ -125,6 +125,7 @@ export interface CreateAppOptions {
   rateLimits?: SecurityRateLimitConfig;
   isProduction?: boolean;
   offlineMode?: boolean;
+  politeDelayMs?: number;
 }
 
 interface RequestAuthState {
@@ -255,7 +256,12 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
       : Promise.resolve(undefined);
 
   const storeFetchOptions: StoreFetchOptions | undefined =
-    options?.offlineMode !== undefined ? { offlineMode: options.offlineMode } : undefined;
+    options?.offlineMode !== undefined || options?.politeDelayMs !== undefined
+      ? {
+          offlineMode: options.offlineMode,
+          politeDelayMs: options.politeDelayMs,
+        }
+      : undefined;
   const loadStoreProductDetail = options?.fetchStoreProductDetail ?? fetchStoreProductDetail;
 
   const importFetchOptions: FetchPublicHtmlOptions | undefined =
