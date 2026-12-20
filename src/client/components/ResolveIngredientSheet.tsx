@@ -25,10 +25,11 @@ import {
 } from '../../shared/types.js';
 import {
   INGREDIENT_BOUNDS,
+  hasPositiveStorePrice,
   inferBaseUnitFromRecipeUnit,
   rankCatalogMatches,
 } from '../../shared/ingredientResolution.js';
-import { formatEur } from '../../shared/units.js';
+import { formatEur, round2 } from '../../shared/units.js';
 import { api, type CreateIngredientPayload } from '../api.js';
 import { safeExternalUrl } from '../recipeDisplay.js';
 import { BottomSheet, PrimaryButton, SecondaryButton, SegmentedControl } from './ui/index.js';
@@ -60,6 +61,60 @@ const UNIT_LABELS: Record<BaseUnit, string> = {
   ml: 'ml (millilitres)',
   pcs: 'pcs (pieces)',
 };
+
+export type ResolveInitialPriceDraftResult =
+  | { ok: true; price: { priceEur: number; packSize: number } | null }
+  | { ok: false; error: string };
+
+export function parseResolveInitialPriceDraft(draft: {
+  priceEur: string;
+  packSize: string;
+}): ResolveInitialPriceDraftResult {
+  const trimmedPrice = draft.priceEur.trim();
+  const trimmedPack = draft.packSize.trim();
+  if (trimmedPrice === '' && trimmedPack === '') {
+    return { ok: true, price: null };
+  }
+  if (trimmedPrice === '' || trimmedPack === '') {
+    return {
+      ok: false,
+      error: 'Enter both pack price and pack size, or leave both blank.',
+    };
+  }
+  const parsedPrice = Number(trimmedPrice);
+  const roundedPriceEur = round2(parsedPrice);
+  if (
+    !Number.isFinite(parsedPrice) ||
+    parsedPrice <= 0 ||
+    roundedPriceEur < 0.01 ||
+    parsedPrice > INGREDIENT_BOUNDS.maxStorePriceEur
+  ) {
+    return {
+      ok: false,
+      error: `Enter a valid pack price (€0.01 – €${INGREDIENT_BOUNDS.maxStorePriceEur}), or leave both price fields blank.`,
+    };
+  }
+  const parsedPack = Number(trimmedPack);
+  const roundedPackSize = round2(parsedPack);
+  if (
+    !Number.isFinite(parsedPack) ||
+    parsedPack <= 0 ||
+    roundedPackSize <= 0 ||
+    parsedPack > INGREDIENT_BOUNDS.maxPackSize
+  ) {
+    return {
+      ok: false,
+      error: `Enter a valid pack size (> 0 and ≤ ${INGREDIENT_BOUNDS.maxPackSize}), or leave both price fields blank.`,
+    };
+  }
+  return {
+    ok: true,
+    price: {
+      priceEur: roundedPriceEur,
+      packSize: roundedPackSize,
+    },
+  };
+}
 
 export function ResolveIngredientSheet({
   recipe,
@@ -234,46 +289,27 @@ export function ResolveIngredientSheet({
       return;
     }
 
+    const parsedInitialPrice = parseResolveInitialPriceDraft({
+      priceEur: priceEurText,
+      packSize: packSizeText,
+    });
+    if (!parsedInitialPrice.ok) {
+      setError(parsedInitialPrice.error);
+      return;
+    }
+
     let initialPrice: CreateIngredientPayload['initialPrice'];
-    const trimmedPrice = priceEurText.trim();
-    const trimmedPack = packSizeText.trim();
-    const hasPriceInput = trimmedPrice !== '' || trimmedPack !== '';
-    if (hasPriceInput) {
-      if (trimmedPrice === '' || trimmedPack === '') {
-        setError('Enter both pack price and pack size, or leave both blank.');
-        return;
-      }
-      const parsedPrice = Number(trimmedPrice);
-      const parsedPack = Number(trimmedPack);
-      if (
-        !Number.isFinite(parsedPrice) ||
-        parsedPrice < 0 ||
-        parsedPrice > INGREDIENT_BOUNDS.maxStorePriceEur
-      ) {
-        setError(
-          `Enter a valid pack price (€0.00 – €${INGREDIENT_BOUNDS.maxStorePriceEur}), or leave both price fields blank.`
-        );
-        return;
-      }
-      if (
-        !Number.isFinite(parsedPack) ||
-        parsedPack <= 0 ||
-        parsedPack > INGREDIENT_BOUNDS.maxPackSize
-      ) {
-        setError(
-          `Enter a valid pack size (> 0 and ≤ ${INGREDIENT_BOUNDS.maxPackSize}), or leave both price fields blank.`
-        );
-        return;
-      }
+    if (parsedInitialPrice.price) {
+      const { priceEur, packSize } = parsedInitialPrice.price;
       const sameProduct =
         linkedProduct &&
         linkedProduct.packUnit === baseUnit &&
-        Math.abs(linkedProduct.priceEur - parsedPrice) < 0.001 &&
-        Math.abs(linkedProduct.packSize - parsedPack) < 0.001;
+        Math.abs(round2(linkedProduct.priceEur) - priceEur) < 0.001 &&
+        Math.abs(round2(linkedProduct.packSize) - packSize) < 0.001;
       initialPrice = {
         storeId,
-        priceEur: Math.round(parsedPrice * 100) / 100,
-        packSize: Math.round(parsedPack * 100) / 100,
+        priceEur,
+        packSize,
         packUnit: baseUnit,
         productName: sameProduct ? linkedProduct.name : trimmedName,
         brand: sameProduct ? linkedProduct.brand : undefined,
@@ -405,7 +441,7 @@ export function ResolveIngredientSheet({
                         <span className="font-mono text-[10px] text-ash">{item.baseUnit}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-umber">
-                        {storePrice ? (
+                        {hasPositiveStorePrice(storePrice) ? (
                           <span className="tabular-nums">
                             {storePrice.productName} · {formatEur(storePrice.priceEur)} /{' '}
                             {storePrice.packSize}
@@ -649,7 +685,7 @@ export function ResolveIngredientSheet({
                   <input
                     type="number"
                     step="0.01"
-                    min={0}
+                    min={0.01}
                     max={INGREDIENT_BOUNDS.maxStorePriceEur}
                     value={priceEurText}
                     onChange={(e) => {
