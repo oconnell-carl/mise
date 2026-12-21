@@ -51,7 +51,7 @@ npm run test:e2e
 2. Playwright's managed Chromium binary installed by `npx playwright install chromium`.
 3. System Google Chrome fallback (`channel: 'chrome'` at `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, or `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`) if managed Chromium is absent.
 
-Note: `.github/workflows/ci.yml` currently runs `lint`, `typecheck`, `test`, `build`, and `verify:runtime` without Playwright; any CI job running `npm run test:e2e` should run `npx playwright install --with-deps chromium` first.
+CI: `.github/workflows/ci.yml` installs Chromium via `npx playwright install --with-deps chromium` and runs `npm run test:e2e` offline (`MISE_E2E_OFFLINE=true`, zero `.env` secrets) alongside `lint`, `typecheck`, `test`, `build`, `verify:runtime`, and `.github/cstack/test-tier-floor.py` on every pull request and push to `main`.
 
 ## Production deployment (Railway Hobby)
 
