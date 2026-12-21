@@ -12,6 +12,7 @@ jobs:
   ci:
     name: ci
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,3 +26,9 @@ jobs:
       - run: npm run build
       - run: npm run verify:runtime
       - run: python3 .github/cstack/test-tier-floor.py
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright E2E tests
+        env:
+          MISE_E2E_OFFLINE: "true"
+        run: npm run test:e2e

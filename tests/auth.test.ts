@@ -16,7 +16,7 @@ import {
   verifyInviteCode,
   verifyPassword,
 } from '../src/server/auth.js';
-import { createApp, type CreateAppOptions } from '../src/server/app.js';
+import { createApp, getMondayIso, type CreateAppOptions } from '../src/server/app.js';
 import { DEFAULT_USER_EMAIL, MiseDb } from '../src/server/db.js';
 import type {
   AuthStatusPayload,
@@ -27,6 +27,12 @@ import type {
   ShoppingListSummary,
   StorePrice,
 } from '../src/shared/types.js';
+
+function addDaysUtcIso(isoDate: string, days: number): string {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const date = new Date(Date.UTC(year!, month! - 1, day! + days));
+  return date.toISOString().slice(0, 10);
+}
 
 interface TestServerHandle {
   db: MiseDb;
@@ -567,8 +573,6 @@ describe('multi-user API isolation and shared community recipe library', () => {
   });
 
   it('isolates settings, weekly meal plans, swaps, locks, shopping checks, and store-price overrides between users', async () => {
-    const weekStart = '2026-12-21';
-
     const setA = await fetch(`${srv.baseUrl}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Cookie: cookieA },
@@ -595,10 +599,11 @@ describe('multi-user API isolation and shared community recipe library', () => {
 
     const bootA = (await (
       await fetch(`${srv.baseUrl}/api/bootstrap`, { headers: { Cookie: cookieA } })
-    ).json()) as { settings: HouseholdSettings; prices: StorePrice[] };
+    ).json()) as { currentWeek: string; settings: HouseholdSettings; prices: StorePrice[] };
     const bootB = (await (
       await fetch(`${srv.baseUrl}/api/bootstrap`, { headers: { Cookie: cookieB } })
-    ).json()) as { settings: HouseholdSettings; prices: StorePrice[] };
+    ).json()) as { currentWeek: string; settings: HouseholdSettings; prices: StorePrice[] };
+    const weekStart = addDaysUtcIso(bootB.currentWeek, 7);
 
     expect(bootA.settings.servings).toBe(6);
     expect(bootA.settings.weeklyBudgetEur).toBe(130);
@@ -791,7 +796,7 @@ describe('multi-user API isolation and shared community recipe library', () => {
     ).json()) as { recipes: Recipe[] };
     expect(recipesAAfterBFav.recipes.find((r) => r.id === createdRecipe.id)?.isFavorite).toBe(true);
 
-    const weekB = '2026-12-28';
+    const weekB = addDaysUtcIso(getMondayIso(), 14);
     const planDays = Array.from({ length: 7 }, (_, dayIndex) => ({
       dayIndex,
       recipeId: createdRecipe.id,
