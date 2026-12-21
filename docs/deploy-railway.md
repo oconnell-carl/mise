@@ -40,7 +40,7 @@
    - Open **Settings -> Deploy** and keep **Replicas** at **1** (e.g. `europe-west4-drams3a` / `ams` for low latency to Ireland).
    - SQLite with a Railway Persistent Volume supports only a single writer instance. Running more than one replica against the same SQLite file risks lock contention and database corruption; Railway volumes also require single-replica deployments.
    - During redeployments with an attached volume, Railway sends `SIGTERM` to stop the old container before starting the new container on the volume. `mise` handles `SIGTERM` by draining requests and running `PRAGMA wal_checkpoint(TRUNCATE)` before exiting so deploys do not leave uncommitted WAL frames behind.
-   - **GitHub auto-deploys & PR previews:** Connecting the GitHub repository (`main` branch) auto-deploys merged changes to `production`. Project-level PR preview environments (`prDeploys`) default to **off** (`false`) so open PRs do not spin up extra ephemeral containers/volumes unless explicitly enabled in Railway project settings.
+   - **GitHub auto-deploys & PR previews:** Connecting the GitHub repository (`main` branch) auto-deploys merged changes to `production`. Project-level Railway PR preview environments are currently **enabled** on pull requests (observed on PRs `#109`, `#111`–`#113`, `#115`–`#117`, `#119`) and can be toggled in Railway project settings. Public docs and PR cards continue to omit project/service UUIDs, live instance URLs, and secrets.
    - **Config as Code note:** `railway.json` is supported by Railway until `2027-01-01`; you can optionally migrate to Railway IaC (`.railway/railway.ts`) later with `railway config migrate`.
 
 ## Healthcheck verification
