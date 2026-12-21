@@ -27,7 +27,13 @@ jobs:
       - run: npm run verify:runtime
       - run: python3 .github/cstack/test-tier-floor.py
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: |
+          for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            if [ -f "$f" ] && grep -q 'packages\.microsoft\.com' "$f"; then
+              sudo rm -f "$f"
+            fi
+          done
+          npx playwright install --with-deps chromium
       - name: Run Playwright E2E tests
         env:
           MISE_E2E_OFFLINE: "true"
