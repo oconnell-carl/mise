@@ -22,6 +22,7 @@ import {
   extractChefs,
   extractCuisines,
   formatChefAttribution,
+  formatKcalDisplay,
   matchesCollection,
   queryRecipes,
   safeExternalUrl,
@@ -492,7 +493,11 @@ export function RecipesView({
                       {m && (
                         <span className="inline-flex items-center gap-1">
                           <Flame className="h-3.5 w-3.5 stroke-[1.5] text-ash" />
-                          {m.nutritionPerServing.kcal} kcal · {m.nutritionPerServing.proteinG}g P
+                          {formatKcalDisplay(
+                            m.nutritionPerServing.kcal,
+                            m.estimatedNutritionIngredientIds.length > 0
+                          )}{' '}
+                          · {m.nutritionPerServing.proteinG}g P
                         </span>
                       )}
                     </div>

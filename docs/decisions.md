@@ -82,3 +82,25 @@ constraints here rather than in inline code comments (`mise/no-comments`).
   (`GroceryListView`) and plain-text / Markdown / CSV / HTML exports render
   explicit unpriced indicators and total-exclusion notes rather than silently
   displaying `€0.00` as a verified pack price.
+
+## 2026-12-22 — Synthetic fallback placeholder nutrition for auto-created imported ingredients
+
+- **Synthetic placeholder profile (`FALLBACK_PLACEHOLDER_NUTRITION`)**: When URL
+  or YouTube recipe import encounters an ingredient absent from the local
+  catalog, `createFallbackCatalogItem` (`src/server/urlImporter.ts`) assigns
+  `gramsPerPiece: 100` and the synthetic placeholder profile
+  `{ kcal: 100, proteinG: 4, carbsG: 12, fatG: 3, fiberG: 2 }` per 100 g/ml
+  (`src/shared/types.ts`). These values are an intentional generic placeholder
+  (not measured from an authoritative food database and not Atwater-calibrated
+  to a real food) carried over from initial URL import scaffolding.
+- **Explicit estimated provenance (`nutritionEstimated`)**: Every fallback
+  catalog item created by `createFallbackCatalogItem` is marked
+  `nutritionEstimated: true` and persisted in `ingredients.nutrition_estimated`
+  (with a one-time backfill for legacy `custom-%` rows carrying the exact
+  placeholder JSON). `hasEstimatedNutrition` (`src/shared/calculations.ts`)
+  clears the estimated flag per user as soon as a verified store price supplies
+  `nutritionPer100` (and global link/refresh clears `nutritionEstimated: false`
+  on the catalog row). UI surfaces (`RecipeDetail`, `RecipesView`,
+  `AddToWeekSheet`, `ProfileTab`, `WeeklyQuizFlow`, and the swap modal) always
+  annotate estimated nutrition so placeholder values are never presented as
+  verified data.

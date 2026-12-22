@@ -78,6 +78,103 @@ export function getQuizBudgetSliderPct(budget: number): number {
   );
 }
 
+export interface ArrangedQuizStats {
+  totalCostEur: number;
+  headroomEur: number;
+  avgKcal: number;
+  avgProteinG: number;
+  hasEstimatedNutrition: boolean;
+}
+
+export function computeArrangedQuizStats(
+  arrangedDays: ReadonlyArray<MealPlanDay>,
+  metricsByRecipeId: Record<string, RecipeMetrics>,
+  weeklyBudgetEur: number
+): ArrangedQuizStats {
+  let totalCost = 0;
+  let totalKcal = 0;
+  let totalProtein = 0;
+  let count = 0;
+  let hasEstimatedNutrition = false;
+
+  for (const d of arrangedDays) {
+    const m = metricsByRecipeId[d.recipeId];
+    if (!m) continue;
+    totalCost += d.servings === m.servings ? m.totalCostEur : m.costPerServingEur * d.servings;
+    totalKcal += m.nutritionPerServing.kcal;
+    totalProtein += m.nutritionPerServing.proteinG;
+    if (m.estimatedNutritionIngredientIds.length > 0) {
+      hasEstimatedNutrition = true;
+    }
+    count++;
+  }
+
+  return {
+    totalCostEur: round2(totalCost),
+    headroomEur: round2(weeklyBudgetEur - totalCost),
+    avgKcal: count > 0 ? Math.round(totalKcal / count) : 0,
+    avgProteinG: count > 0 ? Math.round(totalProtein / count) : 0,
+    hasEstimatedNutrition,
+  };
+}
+
+export function QuizCardNutritionStats({ metrics }: { metrics: RecipeMetrics }) {
+  const isEstimated = metrics.estimatedNutritionIngredientIds.length > 0;
+  return (
+    <>
+      <div>
+        <div className="text-[11px] font-medium text-umber">
+          {isEstimated ? 'Calories (est.)' : 'Calories'}
+        </div>
+        <div className="mt-0.5 flex items-center justify-center gap-1 text-sm font-semibold text-ink tabular-nums">
+          <Flame className="h-3.5 w-3.5 text-saffron" />
+          {isEstimated ? `~${metrics.nutritionPerServing.kcal}` : metrics.nutritionPerServing.kcal}
+        </div>
+      </div>
+      <div>
+        <div className="text-[11px] font-medium text-umber">
+          {isEstimated ? 'Protein (est.)' : 'Protein'}
+        </div>
+        <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">
+          {isEstimated
+            ? `~${metrics.nutritionPerServing.proteinG}g`
+            : `${metrics.nutritionPerServing.proteinG}g`}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function ArrangedNutritionSummary({
+  avgKcal,
+  avgProteinG,
+  hasEstimatedNutrition,
+}: Pick<ArrangedQuizStats, 'avgKcal' | 'avgProteinG' | 'hasEstimatedNutrition'>) {
+  const subLabel = hasEstimatedNutrition ? 'per serving · est.' : 'per serving';
+  return (
+    <>
+      <div>
+        <div className="text-[11px] font-medium text-ivory/70">
+          {hasEstimatedNutrition ? 'Avg kcal (est.)' : 'Avg kcal'}
+        </div>
+        <div className="mt-0.5 text-lg font-semibold tabular-nums">
+          {hasEstimatedNutrition ? `~${avgKcal}` : avgKcal}
+        </div>
+        <div className="text-[10px] text-ivory/70">{subLabel}</div>
+      </div>
+      <div>
+        <div className="text-[11px] font-medium text-ivory/70">
+          {hasEstimatedNutrition ? 'Avg protein (est.)' : 'Avg protein'}
+        </div>
+        <div className="mt-0.5 text-lg font-semibold tabular-nums">
+          {hasEstimatedNutrition ? `~${avgProteinG}g` : `${avgProteinG}g`}
+        </div>
+        <div className="text-[10px] text-ivory/70">{subLabel}</div>
+      </div>
+    </>
+  );
+}
+
 export function WeeklyQuizFlow({
   weekStart,
   weekRangeLabel,
@@ -408,28 +505,10 @@ export function WeeklyQuizFlow({
     setSwapSourceDay(null);
   };
 
-  const arrangedStats = useMemo(() => {
-    let totalCost = 0;
-    let totalKcal = 0;
-    let totalProtein = 0;
-    let count = 0;
-
-    for (const d of arrangedDays) {
-      const m = metricsByRecipeId[d.recipeId];
-      if (!m) continue;
-      totalCost += d.servings === m.servings ? m.totalCostEur : m.costPerServingEur * d.servings;
-      totalKcal += m.nutritionPerServing.kcal;
-      totalProtein += m.nutritionPerServing.proteinG;
-      count++;
-    }
-
-    return {
-      totalCostEur: round2(totalCost),
-      headroomEur: round2(settings.weeklyBudgetEur - totalCost),
-      avgKcal: count > 0 ? Math.round(totalKcal / count) : 0,
-      avgProteinG: count > 0 ? Math.round(totalProtein / count) : 0,
-    };
-  }, [arrangedDays, metricsByRecipeId, settings.weeklyBudgetEur]);
+  const arrangedStats = useMemo(
+    () => computeArrangedQuizStats(arrangedDays, metricsByRecipeId, settings.weeklyBudgetEur),
+    [arrangedDays, metricsByRecipeId, settings.weeklyBudgetEur]
+  );
 
   const handleBackToPicker = () => {
     setStageError(null);
@@ -870,19 +949,7 @@ export function WeeklyQuizFlow({
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 rounded-2xl bg-linen p-3 text-center">
-                      <div>
-                        <div className="text-[11px] font-medium text-umber">Calories</div>
-                        <div className="mt-0.5 flex items-center justify-center gap-1 text-sm font-semibold text-ink tabular-nums">
-                          <Flame className="h-3.5 w-3.5 text-saffron" />
-                          {currentCard.metrics.nutritionPerServing.kcal}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] font-medium text-umber">Protein</div>
-                        <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">
-                          {currentCard.metrics.nutritionPerServing.proteinG}g
-                        </div>
-                      </div>
+                      <QuizCardNutritionStats metrics={currentCard.metrics} />
                       <div>
                         <div className="text-[11px] font-medium text-umber">Per serving</div>
                         <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">
@@ -1050,20 +1117,11 @@ export function WeeklyQuizFlow({
                       : `${formatEur(Math.abs(arrangedStats.headroomEur))} over cap`}
                   </div>
                 </div>
-                <div>
-                  <div className="text-[11px] font-medium text-ivory/70">Avg kcal</div>
-                  <div className="mt-0.5 text-lg font-semibold tabular-nums">
-                    {arrangedStats.avgKcal}
-                  </div>
-                  <div className="text-[10px] text-ivory/70">per serving</div>
-                </div>
-                <div>
-                  <div className="text-[11px] font-medium text-ivory/70">Avg protein</div>
-                  <div className="mt-0.5 text-lg font-semibold tabular-nums">
-                    {arrangedStats.avgProteinG}g
-                  </div>
-                  <div className="text-[10px] text-ivory/70">per serving</div>
-                </div>
+                <ArrangedNutritionSummary
+                  avgKcal={arrangedStats.avgKcal}
+                  avgProteinG={arrangedStats.avgProteinG}
+                  hasEstimatedNutrition={arrangedStats.hasEstimatedNutrition}
+                />
               </div>
 
               {swapSourceDay !== null && (

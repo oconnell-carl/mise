@@ -1,8 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import http, { type Server } from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { AddressInfo } from 'node:net';
 import { MiseDb } from '../src/server/db.js';
 import { createApp } from '../src/server/app.js';
+import { FALLBACK_PLACEHOLDER_NUTRITION } from '../src/shared/types.js';
 import {
   createBoundedDnsLookup,
   type PinnedHttpRequest,
@@ -1886,6 +1891,307 @@ describe('mise API integration', () => {
       expect(credsBody.productUrl).toBe(
         'https://www.dunnesstoresgrocery.com/sm/delivery/rsid/258/product/-id-dn-123'
       );
+    } finally {
+      await new Promise<void>((resolve) => isolatedServer.close(() => resolve()));
+      isolatedDb.close();
+    }
+  });
+
+  it('persists nutritionEstimated on auto-created imported ingredients, surfaces it in recipe metrics, clears on live nutrition link, and backfills legacy DBs', async () => {
+    const isolatedDb = new MiseDb(':memory:');
+    const isolatedApp = createApp(isolatedDb, {
+      offlineMode: false,
+      fetchStoreProductDetail: async (storeId, sku) => ({
+        storeId,
+        sku,
+        name: 'Tesco Fermented Chilli Crisp 200g',
+        brand: 'Tesco',
+        priceEur: 3.75,
+        packSize: 200,
+        packUnit: 'g',
+        rawSizeLabel: '200g',
+        productUrl: 'https://www.tesco.ie/groceries/en-IE/products/123456',
+        nutritionPer100: { kcal: 520, proteinG: 6.2, carbsG: 14.0, fatG: 48.0, fiberG: 4.5 },
+      }),
+    });
+
+    let isolatedBaseUrl = '';
+    const isolatedServer = await new Promise<ReturnType<typeof isolatedApp.listen>>((resolve) => {
+      const s = isolatedApp.listen(0, '127.0.0.1', () => {
+        const addr = s.address() as AddressInfo;
+        isolatedBaseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve(s);
+      });
+    });
+
+    try {
+      const createRes = await fetch(`${isolatedBaseUrl}/api/recipes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Chilli Crisp Noodles',
+          servings: 2,
+          prepMin: 5,
+          cookMin: 10,
+          autoCreateCustomIngredients: true,
+          ingredients: [
+            {
+              id: 'ing-1',
+              ingredientId: 'spaghetti',
+              name: 'Spaghetti',
+              quantity: 200,
+              unit: 'g',
+              orderIndex: 0,
+            },
+            {
+              id: 'ing-2',
+              ingredientId: 'custom-chilli-crisp-a1b2',
+              name: 'Fermented chilli crisp',
+              quantity: 30,
+              unit: 'g',
+              orderIndex: 1,
+            },
+          ],
+          steps: [
+            {
+              id: 's-1',
+              stageIndex: 0,
+              stageLabel: 'Cook',
+              instruction: 'Boil noodles and toss with chilli crisp.',
+              ingredientIds: ['ing-1', 'ing-2'],
+            },
+          ],
+        }),
+      });
+      expect(createRes.status).toBe(201);
+      const created = (await createRes.json()) as { id: string };
+
+      const storedIng = isolatedDb.getIngredient('custom-chilli-crisp-a1b2');
+      expect(storedIng?.nutritionEstimated).toBe(true);
+      expect(storedIng?.nutritionPer100).toEqual(FALLBACK_PLACEHOLDER_NUTRITION);
+
+      const recipesRes = await fetch(`${isolatedBaseUrl}/api/recipes`);
+      expect(recipesRes.status).toBe(200);
+      const recipesPayload = (await recipesRes.json()) as {
+        metricsByRecipeId: Record<string, { estimatedNutritionIngredientIds: string[] }>;
+      };
+      expect(recipesPayload.metricsByRecipeId[created.id]?.estimatedNutritionIngredientIds).toEqual([
+        'custom-chilli-crisp-a1b2',
+      ]);
+
+      const linkRes = await fetch(
+        `${isolatedBaseUrl}/api/stores/tesco-ie/prices/custom-chilli-crisp-a1b2/link-product`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sku: '123456' }),
+        }
+      );
+      expect(linkRes.status).toBe(200);
+
+      const updatedIng = isolatedDb.getIngredient('custom-chilli-crisp-a1b2');
+      expect(updatedIng?.nutritionEstimated).toBeUndefined();
+      expect(updatedIng?.nutritionPer100.kcal).toBe(520);
+
+      const recipesAfterRes = await fetch(`${isolatedBaseUrl}/api/recipes`);
+      const recipesAfter = (await recipesAfterRes.json()) as {
+        metricsByRecipeId: Record<string, { estimatedNutritionIngredientIds: string[] }>;
+      };
+      expect(
+        recipesAfter.metricsByRecipeId[created.id]?.estimatedNutritionIngredientIds
+      ).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => isolatedServer.close(() => resolve()));
+      isolatedDb.close();
+    }
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-legacy-est-'));
+    const dbPath = path.join(tmpDir, 'legacy.db');
+    try {
+      const legacy = new DatabaseSync(dbPath);
+      legacy.exec(`
+        CREATE TABLE ingredients (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          aisle TEXT NOT NULL,
+          base_unit TEXT NOT NULL,
+          grams_per_piece REAL NOT NULL,
+          nutrition_json TEXT NOT NULL,
+          allergens_json TEXT NOT NULL
+        );
+      `);
+      legacy
+        .prepare(
+          'INSERT INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )
+        .run(
+          'custom-legacy-paste-9f9f',
+          'Legacy paste',
+          'Other',
+          'g',
+          100,
+          JSON.stringify(FALLBACK_PLACEHOLDER_NUTRITION),
+          '[]'
+        );
+      legacy
+        .prepare(
+          'INSERT INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )
+        .run(
+          'custom-verified-paste-1111',
+          'Verified paste',
+          'Other',
+          'g',
+          100,
+          JSON.stringify({ kcal: 240, proteinG: 5, carbsG: 15, fatG: 18, fiberG: 2 }),
+          '[]'
+        );
+      legacy.exec('PRAGMA user_version = 5');
+      legacy.close();
+
+      const upgraded = new MiseDb(dbPath);
+      try {
+        expect(upgraded.getIngredient('custom-legacy-paste-9f9f')?.nutritionEstimated).toBe(true);
+        expect(upgraded.getIngredient('custom-verified-paste-1111')?.nutritionEstimated).toBeUndefined();
+      } finally {
+        upgraded.close();
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('isolates per-user store-price nutrition overrides when clearing estimated nutrition in multi-user mode', async () => {
+    const isolatedDb = new MiseDb(':memory:');
+    const isolatedApp = createApp(isolatedDb, {
+      authRequired: true,
+      offlineMode: false,
+      fetchStoreProductDetail: async (storeId, sku) => ({
+        storeId,
+        sku,
+        name: 'Member Verified Yuzu Sauce 200ml',
+        brand: 'Tesco',
+        priceEur: 3.25,
+        packSize: 200,
+        packUnit: 'ml',
+        rawSizeLabel: '200ml',
+        productUrl: 'https://www.tesco.ie/groceries/en-IE/products/654321',
+        nutritionPer100: { kcal: 140, proteinG: 2.0, carbsG: 28.0, fatG: 1.0, fiberG: 0.5 },
+      }),
+    });
+
+    let isolatedBaseUrl = '';
+    const isolatedServer = await new Promise<ReturnType<typeof isolatedApp.listen>>((resolve) => {
+      const s = isolatedApp.listen(0, '127.0.0.1', () => {
+        const addr = s.address() as AddressInfo;
+        isolatedBaseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve(s);
+      });
+    });
+
+    const extractCookie = (res: Response): string => {
+      const raw = res.headers.get('set-cookie') ?? '';
+      return raw.split(';')[0] ?? '';
+    };
+
+    try {
+      const regAdmin = await fetch(`${isolatedBaseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'admin@example.ie',
+          password: 'password-admin-123',
+          displayName: 'Admin',
+        }),
+      });
+      expect(regAdmin.status).toBe(201);
+
+      const regMemberA = await fetch(`${isolatedBaseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'member-a@example.ie',
+          password: 'password-member-a-123',
+          displayName: 'Member A',
+        }),
+      });
+      expect(regMemberA.status).toBe(201);
+      const cookieA = extractCookie(regMemberA);
+
+      const regMemberB = await fetch(`${isolatedBaseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'member-b@example.ie',
+          password: 'password-member-b-123',
+          displayName: 'Member B',
+        }),
+      });
+      expect(regMemberB.status).toBe(201);
+      const cookieB = extractCookie(regMemberB);
+
+      const createRecipeRes = await fetch(`${isolatedBaseUrl}/api/recipes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        body: JSON.stringify({
+          title: 'Member Yuzu Stir-Fry',
+          servings: 2,
+          prepMin: 5,
+          cookMin: 10,
+          autoCreateCustomIngredients: true,
+          ingredients: [
+            {
+              id: 'ing-1',
+              ingredientId: 'custom-yuzu-sauce-44cc',
+              name: 'Yuzu glaze sauce',
+              quantity: 40,
+              unit: 'ml',
+              orderIndex: 0,
+            },
+          ],
+          steps: [
+            {
+              id: 's-1',
+              stageIndex: 0,
+              stageLabel: 'Toss',
+              instruction: 'Glaze with yuzu sauce.',
+              ingredientIds: ['ing-1'],
+            },
+          ],
+        }),
+      });
+      expect(createRecipeRes.status).toBe(201);
+      const created = (await createRecipeRes.json()) as { id: string };
+
+      const linkMemberARes = await fetch(
+        `${isolatedBaseUrl}/api/stores/tesco-ie/prices/custom-yuzu-sauce-44cc/link-product`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+          body: JSON.stringify({ sku: '654321' }),
+        }
+      );
+      expect(linkMemberARes.status).toBe(200);
+
+      expect(isolatedDb.getIngredient('custom-yuzu-sauce-44cc')?.nutritionEstimated).toBe(true);
+
+      const memberARecipes = (await (
+        await fetch(`${isolatedBaseUrl}/api/recipes`, { headers: { Cookie: cookieA } })
+      ).json()) as {
+        metricsByRecipeId: Record<string, { estimatedNutritionIngredientIds: string[] }>;
+      };
+      expect(memberARecipes.metricsByRecipeId[created.id]?.estimatedNutritionIngredientIds).toEqual(
+        []
+      );
+
+      const memberBRecipes = (await (
+        await fetch(`${isolatedBaseUrl}/api/recipes`, { headers: { Cookie: cookieB } })
+      ).json()) as {
+        metricsByRecipeId: Record<string, { estimatedNutritionIngredientIds: string[] }>;
+      };
+      expect(memberBRecipes.metricsByRecipeId[created.id]?.estimatedNutritionIngredientIds).toEqual([
+        'custom-yuzu-sauce-44cc',
+      ]);
     } finally {
       await new Promise<void>((resolve) => isolatedServer.close(() => resolve()));
       isolatedDb.close();

@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, it, expect, vi } from 'vitest
 import {
   assertSafePublicUrl,
   createBoundedDnsLookup,
+  createFallbackCatalogItem,
   createRequestDnsLookup,
   DEFAULT_DNS_LOOKUP_TIMEOUT_MS,
   defaultDnsLookup,
@@ -26,6 +27,7 @@ import {
 } from '../src/server/urlImporter.js';
 import { extractEurPriceFromHtml } from '../src/server/storeFetcher.js';
 import { SEED_INGREDIENTS } from '../src/server/seedData.js';
+import { FALLBACK_PLACEHOLDER_NUTRITION } from '../src/shared/types.js';
 
 describe('urlImporter SSRF & parsing', () => {
   it('blocks private, loopback, link-local, and Tailscale CGNAT IPs', () => {
@@ -1108,5 +1110,51 @@ describe('fetchPublicHtml HTTP, redirect, SSRF, 2 MB cap, and timeout handling',
     );
     expect(fallback.recipe.title).toBe('Fallback Image Pasta');
     expect(fallback.recipe.imageUrl).toBe('https://cdn.example/good.jpg');
+  });
+
+  it('marks auto-created fallback catalog items as nutritionEstimated across recipe-page and YouTube imports', () => {
+    const direct = createFallbackCatalogItem('custom-yuzu-kosho-1a2b', 'Yuzu Kosho', 'tsp');
+    expect(direct.nutritionEstimated).toBe(true);
+    expect(direct.nutritionPer100).toEqual(FALLBACK_PLACEHOLDER_NUTRITION);
+    expect(direct.baseUnit).toBe('ml');
+
+    const recipePageHtml = `
+      <html><head><script type="application/ld+json">
+      {
+        "@type": "Recipe",
+        "name": "Yuzu Noodle Bowl",
+        "recipeYield": "2 servings",
+        "recipeIngredient": ["200g spaghetti", "1 tbsp fermented yuzu kosho"],
+        "recipeInstructions": ["Boil spaghetti and toss with fermented yuzu kosho."]
+      }
+      </script></head></html>
+    `;
+    const parsedPage = parseRecipeFromHtml(
+      recipePageHtml,
+      'https://recipes.example/yuzu-noodles',
+      SEED_INGREDIENTS
+    );
+    expect(parsedPage.newCatalogItems).toHaveLength(1);
+    expect(parsedPage.newCatalogItems[0]?.nutritionEstimated).toBe(true);
+    expect(parsedPage.newCatalogItems[0]?.nutritionPer100).toEqual(FALLBACK_PLACEHOLDER_NUTRITION);
+
+    const ytPayload = JSON.stringify({
+      videoDetails: {
+        videoId: 'dQw4w9WgXcQ',
+        title: 'Yuzu Ramen',
+        author: 'Test Chef',
+        shortDescription:
+          'Ingredients:\n- 200g spaghetti\n- 2 tbsp fermented black garlic oil\n\n0:00 Cook\n0:30 Serve',
+      },
+    });
+    const ytHtml = `<html><body><script>var ytInitialPlayerResponse = ${ytPayload};</script></body></html>`;
+    const parsedYt = parseRecipeFromHtml(
+      ytHtml,
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      SEED_INGREDIENTS
+    );
+    expect(parsedYt.newCatalogItems).toHaveLength(1);
+    expect(parsedYt.newCatalogItems[0]?.nutritionEstimated).toBe(true);
+    expect(parsedYt.newCatalogItems[0]?.nutritionPer100).toEqual(FALLBACK_PLACEHOLDER_NUTRITION);
   });
 });

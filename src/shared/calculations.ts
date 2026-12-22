@@ -37,6 +37,13 @@ export function hasValidStorePrice(price: StorePrice | undefined): price is Stor
   );
 }
 
+export function hasEstimatedNutrition(
+  catalogItem: IngredientCatalogItem | undefined,
+  price?: StorePrice
+): boolean {
+  return Boolean(catalogItem?.nutritionEstimated) && price?.nutritionPer100 === undefined;
+}
+
 export function calculateRecipeMetrics(
   recipe: Recipe,
   targetServings: number,
@@ -56,6 +63,7 @@ export function calculateRecipeMetrics(
   const allergenSet = new Set<Allergen>();
   const missingPriceIngredientIdSet = new Set<string>();
   const unknownIngredientIdSet = new Set<string>();
+  const estimatedNutritionIngredientIdSet = new Set<string>();
 
   for (const ing of recipe.ingredients) {
     const scaledQty = scaleQuantity(ing.quantity, recipe.servings, safeServings);
@@ -75,6 +83,9 @@ export function calculateRecipeMetrics(
     const gramsEq = toGramsEquivalent(base.amount, base.unit, catalogItem.gramsPerPiece);
     const factor = gramsEq / 100;
     const nutr = price?.nutritionPer100 ?? catalogItem.nutritionPer100;
+    if (hasEstimatedNutrition(catalogItem, price)) {
+      estimatedNutritionIngredientIdSet.add(ing.ingredientId);
+    }
     nutritionTotal.kcal += nutr.kcal * factor;
     nutritionTotal.proteinG += nutr.proteinG * factor;
     nutritionTotal.carbsG += nutr.carbsG * factor;
@@ -112,6 +123,7 @@ export function calculateRecipeMetrics(
     allergens: Array.from(allergenSet).sort(),
     missingPriceIngredientIds: Array.from(missingPriceIngredientIdSet),
     unknownIngredientIds: Array.from(unknownIngredientIdSet),
+    estimatedNutritionIngredientIds: Array.from(estimatedNutritionIngredientIdSet),
   };
 }
 

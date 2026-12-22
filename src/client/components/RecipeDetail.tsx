@@ -31,6 +31,7 @@ import {
   computeMacroSegments,
   formatChefAttribution,
   getCfeDesktopMaxWidthClass,
+  getEstimatedNutritionNames,
   safeExternalUrl,
 } from '../recipeDisplay.js';
 import { useKitchenTimers } from '../hooks/useKitchenTimers.js';
@@ -73,6 +74,38 @@ const DETAIL_TABS: ReadonlyArray<{ value: DetailTab; label: string }> = [
   { value: 'preparation', label: 'Preparation' },
   { value: 'cfe', label: 'Engineers Table' },
 ];
+
+function EstimatedNutritionNotice({ names }: { names: string[] }) {
+  if (names.length === 0) return null;
+  const count = names.length;
+  return (
+    <div
+      data-estimated-nutrition-warning="true"
+      className="flex items-start gap-2.5 rounded-xl border border-saffron/30 bg-saffron-soft px-4 py-3 text-xs text-ink"
+    >
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.75] text-saffron" />
+      <span>
+        {count} imported {count === 1 ? 'ingredient uses' : 'ingredients use'} estimated
+        placeholder nutrition ({names.join(', ')}). Link a store product in Profile for verified
+        nutrition.
+      </span>
+    </div>
+  );
+}
+
+function KcalStatTile({ kcal, isEstimated }: { kcal: number; isEstimated: boolean }) {
+  return (
+    <div className="flex flex-col items-center justify-center px-1">
+      <div className="text-lg font-semibold tabular-nums text-ink">
+        {isEstimated ? `~${kcal}` : kcal}
+      </div>
+      <div className="mt-1.5 inline-flex items-center gap-1 text-xs text-ash">
+        <Flame className="h-3.5 w-3.5 stroke-[1.5]" />
+        <span>{isEstimated ? 'kcal (est.)' : 'kcal'}</span>
+      </div>
+    </div>
+  );
+}
 
 export function RecipeDetail({
   recipe,
@@ -132,6 +165,18 @@ export function RecipeDetail({
     const priceMap = new Map(prices.map((p) => [priceKey(p.storeId, p.ingredientId), p]));
     return calculateRecipeMetrics(recipe, servings, storeId, catalogMap, priceMap);
   }, [recipe, servings, storeId, catalogMap, prices]);
+
+  const estimatedNutritionIdSet = useMemo(
+    () => new Set(metrics.estimatedNutritionIngredientIds),
+    [metrics.estimatedNutritionIngredientIds]
+  );
+
+  const estimatedNutritionNames = useMemo(
+    () => getEstimatedNutritionNames(recipe, metrics.estimatedNutritionIngredientIds),
+    [recipe, metrics.estimatedNutritionIngredientIds]
+  );
+
+  const hasEstimatedNutritionFlag = metrics.estimatedNutritionIngredientIds.length > 0;
 
   const totalTimeMin = recipe.prepMin + recipe.cookMin;
   const isQuickPrep = totalTimeMin > 0 && totalTimeMin <= 30;
@@ -347,15 +392,10 @@ export function RecipeDetail({
               </div>
             </div>
 
-            <div className="flex flex-col items-center justify-center px-1">
-              <div className="text-lg font-semibold tabular-nums text-ink">
-                {metrics.nutritionPerServing.kcal}
-              </div>
-              <div className="mt-1.5 inline-flex items-center gap-1 text-xs text-ash">
-                <Flame className="h-3.5 w-3.5 stroke-[1.5]" />
-                <span>kcal</span>
-              </div>
-            </div>
+            <KcalStatTile
+              kcal={metrics.nutritionPerServing.kcal}
+              isEstimated={hasEstimatedNutritionFlag}
+            />
           </div>
 
           <div className="space-y-3 border-t border-rule pt-4">
@@ -471,6 +511,8 @@ export function RecipeDetail({
           </div>
         )}
 
+        <EstimatedNutritionNotice names={estimatedNutritionNames} />
+
         {metrics.allergens.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-umber">
             <AlertTriangle className="h-3.5 w-3.5 stroke-[1.75] text-saffron" />
@@ -507,6 +549,7 @@ export function RecipeDetail({
               {recipe.ingredients.map((ing) => {
                 const cat = catalogMap.get(ing.ingredientId);
                 const isUnresolved = !cat;
+                const isEstimatedNutrition = estimatedNutritionIdSet.has(ing.ingredientId);
                 const scaledQty = formatQuantity(
                   scaleQuantity(ing.quantity, recipe.servings, servings),
                   ing.unit
@@ -524,6 +567,11 @@ export function RecipeDetail({
                         {isUnresolved && (
                           <span className="inline-flex items-center gap-1 rounded-md border border-saffron/40 bg-saffron-soft px-1.5 py-0.5 text-[10px] font-semibold text-ink">
                             Unresolved
+                          </span>
+                        )}
+                        {isEstimatedNutrition && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-saffron/40 bg-saffron-soft px-1.5 py-0.5 text-[10px] font-semibold text-ink">
+                            Est. nutrition
                           </span>
                         )}
                       </div>

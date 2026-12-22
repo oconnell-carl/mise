@@ -1,6 +1,7 @@
 import { AlertTriangle, CalendarPlus, Check, Lock } from 'lucide-react';
 import type { MealPlan, Recipe, RecipeMetrics } from '../../shared/types.js';
 import { formatEur } from '../../shared/units.js';
+import { formatKcalDisplay } from '../recipeDisplay.js';
 import { BottomSheet, PrimaryButton } from './ui/index.js';
 
 const DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -32,7 +33,7 @@ export function AddToWeekSheet({
   onClose,
 }: Props) {
   const subtitle = recipeMetrics
-    ? `${recipe.title} · ${formatEur(recipeMetrics.costPerServingEur)} pp · ${recipeMetrics.nutritionPerServing.kcal} kcal`
+    ? `${recipe.title} · ${formatEur(recipeMetrics.costPerServingEur)} pp · ${formatKcalDisplay(recipeMetrics.nutritionPerServing.kcal, recipeMetrics.estimatedNutritionIngredientIds.length > 0)}`
     : recipe.title;
 
   return (

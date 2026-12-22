@@ -120,6 +120,14 @@ export interface NutritionProfile {
   fiberG: number;
 }
 
+export const FALLBACK_PLACEHOLDER_NUTRITION: Readonly<NutritionProfile> = {
+  kcal: 100,
+  proteinG: 4,
+  carbsG: 12,
+  fatG: 3,
+  fiberG: 2,
+};
+
 export interface IngredientCatalogItem {
   id: string;
   name: string;
@@ -128,6 +136,7 @@ export interface IngredientCatalogItem {
   gramsPerPiece: number;
   nutritionPer100: NutritionProfile;
   allergens: Allergen[];
+  nutritionEstimated?: boolean;
 }
 
 export type PriceSource = 'live' | 'cached' | 'local';
@@ -213,6 +222,7 @@ export interface RecipeMetrics {
   allergens: Allergen[];
   missingPriceIngredientIds: string[];
   unknownIngredientIds: string[];
+  estimatedNutritionIngredientIds: string[];
 }
 
 export interface NutritionTargets {

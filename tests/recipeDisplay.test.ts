@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   classifyCreatorGroup,
@@ -6,12 +8,20 @@ import {
   extractCuisines,
   filterRecipes,
   formatChefAttribution,
+  formatKcalDisplay,
   getCfeDesktopMaxWidthClass,
+  getEstimatedNutritionNames,
   getIngredientEmoji,
   queryRecipes,
   safeExternalUrl,
 } from '../src/client/recipeDisplay.js';
-import type { Recipe, RecipeMetrics } from '../src/shared/types.js';
+import { RecipeDetail } from '../src/client/components/RecipeDetail.js';
+import {
+  ArrangedNutritionSummary,
+  QuizCardNutritionStats,
+  computeArrangedQuizStats,
+} from '../src/client/components/WeeklyQuizFlow.js';
+import { FALLBACK_PLACEHOLDER_NUTRITION, type IngredientCatalogItem, type Recipe, type RecipeMetrics } from '../src/shared/types.js';
 import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS } from '../src/server/seedData.js';
 import { calculateRecipeMetrics, priceKey } from '../src/shared/calculations.js';
 import { buildCfeTable } from '../src/shared/cfe.js';
@@ -259,6 +269,7 @@ describe('recipe discovery filtering & sorting', () => {
       allergens: [],
       missingPriceIngredientIds: [],
       unknownIngredientIds: [],
+      estimatedNutritionIngredientIds: [],
     };
   }
 
@@ -433,5 +444,171 @@ describe('recipe discovery filtering & sorting', () => {
     expect(getCfeDesktopMaxWidthClass(4)).toBe('lg:max-w-6xl');
     expect(getCfeDesktopMaxWidthClass(5)).toBe('lg:max-w-7xl');
     expect(getCfeDesktopMaxWidthClass(8)).toBe('lg:max-w-7xl');
+  });
+
+  it('formats estimated kcal labels and surfaces estimated placeholder nutrition warnings on RecipeDetail', () => {
+    expect(formatKcalDisplay(450, false)).toBe('450 kcal');
+    expect(formatKcalDisplay(450, true)).toBe('~450 kcal (est.)');
+
+    const fallbackItem: IngredientCatalogItem = {
+      id: 'custom-miso-tare-11aa',
+      name: 'Smoked miso tare',
+      aisle: 'Other',
+      baseUnit: 'ml',
+      gramsPerPiece: 100,
+      nutritionPer100: { ...FALLBACK_PLACEHOLDER_NUTRITION },
+      allergens: ['soy'],
+      nutritionEstimated: true,
+    };
+    const baseRecipe = buildSeedRecipes('2026-12-06T00:00:00.000Z')[0]!;
+    const importedRecipe: Recipe = {
+      ...baseRecipe,
+      id: 'imported-miso-bowl',
+      ingredients: [
+        ...baseRecipe.ingredients,
+        {
+          id: 'ing-est',
+          ingredientId: fallbackItem.id,
+          name: fallbackItem.name,
+          quantity: 30,
+          unit: 'ml',
+          orderIndex: baseRecipe.ingredients.length,
+        },
+      ],
+    };
+
+    expect(getEstimatedNutritionNames(importedRecipe, [fallbackItem.id])).toEqual([
+      'Smoked miso tare',
+    ]);
+    expect(getEstimatedNutritionNames(importedRecipe, [])).toEqual([]);
+
+    const seedPrices = buildSeedStorePrices('2026-12-06T00:00:00.000Z');
+    const htmlWithEstimated = renderToStaticMarkup(
+      createElement(RecipeDetail, {
+        recipe: importedRecipe,
+        defaultServings: 4,
+        storeId: 'tesco-ie',
+        storeName: 'Tesco Ireland',
+        ingredientsCatalog: [...SEED_INGREDIENTS, fallbackItem],
+        prices: seedPrices,
+        onBack: () => undefined,
+        onToggleFavorite: async () => undefined,
+        onUpdateSteps: async () => undefined,
+      })
+    );
+    expect(htmlWithEstimated).toContain('data-estimated-nutrition-warning="true"');
+    expect(htmlWithEstimated).toContain('estimated placeholder nutrition (Smoked miso tare)');
+    expect(htmlWithEstimated).toContain('kcal (est.)');
+    expect(htmlWithEstimated).toContain('Est. nutrition');
+
+    const htmlWithVerifiedStoreNutrition = renderToStaticMarkup(
+      createElement(RecipeDetail, {
+        recipe: importedRecipe,
+        defaultServings: 4,
+        storeId: 'tesco-ie',
+        storeName: 'Tesco Ireland',
+        ingredientsCatalog: [...SEED_INGREDIENTS, fallbackItem],
+        prices: [
+          ...seedPrices,
+          {
+            storeId: 'tesco-ie',
+            ingredientId: fallbackItem.id,
+            packSize: 250,
+            packUnit: 'ml',
+            priceEur: 3.4,
+            productName: 'Smoked Miso Tare 250ml',
+            nutritionPer100: { kcal: 160, proteinG: 8, carbsG: 18, fatG: 4, fiberG: 2 },
+            source: 'live',
+            updatedAt: '2026-12-06T00:00:00.000Z',
+          },
+        ],
+        onBack: () => undefined,
+        onToggleFavorite: async () => undefined,
+        onUpdateSteps: async () => undefined,
+      })
+    );
+    expect(htmlWithVerifiedStoreNutrition).not.toContain('data-estimated-nutrition-warning="true"');
+    expect(htmlWithVerifiedStoreNutrition).not.toContain('kcal (est.)');
+    expect(htmlWithVerifiedStoreNutrition).not.toContain('Est. nutrition');
+  });
+
+  it('flags estimated calories and protein in WeeklyQuizFlow review cards and stage-3 lineup summary', () => {
+    const verifiedMetrics: RecipeMetrics = {
+      servings: 4,
+      totalCostEur: 8,
+      costPerServingEur: 2,
+      nutritionTotal: { kcal: 2000, proteinG: 120, carbsG: 200, fatG: 60, fiberG: 20 },
+      nutritionPerServing: { kcal: 500, proteinG: 30, carbsG: 50, fatG: 15, fiberG: 5 },
+      allergens: [],
+      missingPriceIngredientIds: [],
+      unknownIngredientIds: [],
+      estimatedNutritionIngredientIds: [],
+    };
+    const estimatedMetrics: RecipeMetrics = {
+      ...verifiedMetrics,
+      nutritionPerServing: { kcal: 420, proteinG: 22, carbsG: 48, fatG: 12, fiberG: 4 },
+      estimatedNutritionIngredientIds: ['custom-miso-tare-11aa'],
+    };
+
+    const verifiedCardHtml = renderToStaticMarkup(
+      createElement(QuizCardNutritionStats, { metrics: verifiedMetrics })
+    );
+    expect(verifiedCardHtml).toContain('Calories');
+    expect(verifiedCardHtml).not.toContain('Calories (est.)');
+    expect(verifiedCardHtml).toContain('Protein');
+    expect(verifiedCardHtml).not.toContain('Protein (est.)');
+    expect(verifiedCardHtml).toContain('30g');
+
+    const estimatedCardHtml = renderToStaticMarkup(
+      createElement(QuizCardNutritionStats, { metrics: estimatedMetrics })
+    );
+    expect(estimatedCardHtml).toContain('Calories (est.)');
+    expect(estimatedCardHtml).toContain('~420');
+    expect(estimatedCardHtml).toContain('Protein (est.)');
+    expect(estimatedCardHtml).toContain('~22g');
+
+    const statsVerified = computeArrangedQuizStats(
+      [{ dayIndex: 0, recipeId: 'r-verified', servings: 4, locked: false }],
+      { 'r-verified': verifiedMetrics },
+      80
+    );
+    expect(statsVerified.hasEstimatedNutrition).toBe(false);
+
+    const statsWithEstimated = computeArrangedQuizStats(
+      [
+        { dayIndex: 0, recipeId: 'r-verified', servings: 4, locked: false },
+        { dayIndex: 1, recipeId: 'r-estimated', servings: 4, locked: false },
+      ],
+      { 'r-verified': verifiedMetrics, 'r-estimated': estimatedMetrics },
+      80
+    );
+    expect(statsWithEstimated.hasEstimatedNutrition).toBe(true);
+    expect(statsWithEstimated.avgKcal).toBe(460);
+    expect(statsWithEstimated.avgProteinG).toBe(26);
+
+    const summaryVerifiedHtml = renderToStaticMarkup(
+      createElement(ArrangedNutritionSummary, {
+        avgKcal: statsVerified.avgKcal,
+        avgProteinG: statsVerified.avgProteinG,
+        hasEstimatedNutrition: statsVerified.hasEstimatedNutrition,
+      })
+    );
+    expect(summaryVerifiedHtml).toContain('Avg kcal');
+    expect(summaryVerifiedHtml).not.toContain('Avg kcal (est.)');
+    expect(summaryVerifiedHtml).toContain('Avg protein');
+    expect(summaryVerifiedHtml).not.toContain('Avg protein (est.)');
+
+    const summaryEstimatedHtml = renderToStaticMarkup(
+      createElement(ArrangedNutritionSummary, {
+        avgKcal: statsWithEstimated.avgKcal,
+        avgProteinG: statsWithEstimated.avgProteinG,
+        hasEstimatedNutrition: statsWithEstimated.hasEstimatedNutrition,
+      })
+    );
+    expect(summaryEstimatedHtml).toContain('Avg kcal (est.)');
+    expect(summaryEstimatedHtml).toContain('~460');
+    expect(summaryEstimatedHtml).toContain('Avg protein (est.)');
+    expect(summaryEstimatedHtml).toContain('~26g');
+    expect(summaryEstimatedHtml).toContain('per serving · est.');
   });
 });

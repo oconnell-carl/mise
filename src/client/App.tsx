@@ -31,7 +31,7 @@ import {
   type CreateIngredientPayload,
   type ImportRecipeResponse,
 } from './api.js';
-import { safeExternalUrl } from './recipeDisplay.js';
+import { formatKcalDisplay, safeExternalUrl } from './recipeDisplay.js';
 import { AuthScreen, type AuthMode } from './components/AuthScreen.js';
 import { RecipeDetail } from './components/RecipeDetail.js';
 import { NewRecipeModal } from './components/NewRecipeModal.js';
@@ -1032,7 +1032,11 @@ export function App() {
                       {c.recipe.title}
                     </div>
                     <div className="text-xs tabular-nums text-umber">
-                      {c.metrics.nutritionPerServing.kcal} kcal · {c.metrics.nutritionPerServing.proteinG}g protein
+                      {formatKcalDisplay(
+                        c.metrics.nutritionPerServing.kcal,
+                        c.metrics.estimatedNutritionIngredientIds.length > 0
+                      )}{' '}
+                      · {c.metrics.nutritionPerServing.proteinG}g protein
                     </div>
                   </div>
                   <span className="shrink-0 rounded-md bg-copper-soft px-2.5 py-1 text-xs font-semibold tabular-nums text-copper">

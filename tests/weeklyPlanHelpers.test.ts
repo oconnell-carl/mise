@@ -58,6 +58,7 @@ describe('WeeklyPlanView date and pill helpers', () => {
       allergens: [],
       missingPriceIngredientIds: [],
       unknownIngredientIds: [],
+      estimatedNutritionIngredientIds: [],
     };
     expect(deriveRecipePills(baseRecipe, baseMetrics)).toEqual(['Quick prep', 'High protein']);
 

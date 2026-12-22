@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aggregateShoppingList, priceKey } from '../src/shared/calculations.js';
 import {
+  escapeMdCell,
   formatCfeTableHtml,
   formatCfeTableMarkdown,
   formatShoppingListCsv,
@@ -8,6 +9,7 @@ import {
   formatShoppingListMarkdown,
   slugifyFilename,
 } from '../src/shared/export.js';
+import type { Recipe } from '../src/shared/types.js';
 import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS } from '../src/server/seedData.js';
 
 const nowIso = '2026-12-07T00:00:00.000Z';
@@ -155,5 +157,161 @@ describe('export formatters', () => {
       safeSourceUrl: 'https://[::ffff:198.51.100.1]/aglio',
     });
     expect(htmlPublicMappedV6).toContain('href="https://[::ffff:c633:6401]/aglio"');
+  });
+
+  it('escapes Markdown link, image, autolink, backslash, pipe, and newline syntax in escapeMdCell', () => {
+    expect(escapeMdCell('[Click me](https://evil.example)')).toBe(
+      '\\[Click me\\](https://evil.example)'
+    );
+    expect(escapeMdCell('![Track](https://evil.example/px.png)')).toBe(
+      '\\!\\[Track\\](https://evil.example/px.png)'
+    );
+    expect(escapeMdCell('\\[Bypass](https://evil.example)')).toBe(
+      '\\\\\\[Bypass\\](https://evil.example)'
+    );
+    expect(escapeMdCell('\\![Bypass](https://evil.example/px.png)')).toBe(
+      '\\\\\\!\\[Bypass\\](https://evil.example/px.png)'
+    );
+    expect(escapeMdCell('Col A | Col B\r\nNext\nLine')).toBe('Col A \\| Col B Next Line');
+    expect(escapeMdCell('<https://evil.example> <img src="x">')).toBe(
+      '\\<https://evil.example\\> \\<img src="x"\\>'
+    );
+    expect(escapeMdCell('Serve hot! (about 10 min)')).toBe('Serve hot! (about 10 min)');
+  });
+
+  it('neutralizes untrusted Markdown links/images in CFE export while preserving table structure and YouTube timestamps', () => {
+    const untrustedRecipe: Recipe = {
+      id: 'imported-untrusted-md',
+      title: 'Pasta [Click](https://evil.example) & ![Logo](https://evil.example/a.png)\n# Fake',
+      description: 'Desc ![Pixel](https://evil.example/px.gif)\n[Phish](https://evil.example)',
+      servings: 2,
+      prepMin: 5,
+      cookMin: 15,
+      cuisine: 'Italian [Promo](https://evil.example)',
+      sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      isFavorite: false,
+      dietaryTags: [],
+      appliances: ['hob'],
+      ingredients: [
+        {
+          id: 'ing-1',
+          ingredientId: 'spaghetti',
+          name: 'Spaghetti [Brand](https://evil.example) | Fresh',
+          quantity: 200,
+          unit: 'g',
+          prepNote: '![Badge](https://evil.example/b.png) broken',
+          orderIndex: 0,
+        },
+        {
+          id: 'ing-2',
+          ingredientId: 'garlic',
+          name: 'Garlic',
+          quantity: 2,
+          unit: 'clove',
+          orderIndex: 1,
+        },
+      ],
+      steps: [
+        {
+          id: 'step-prep',
+          stageIndex: 0,
+          stageLabel: 'Prep',
+          instruction: 'Preheat ![Ad](https://evil.example/ad.png) and read [guide](https://evil.example)',
+          ingredientIds: [],
+          videoTimestampSec: 15,
+        },
+        {
+          id: 'step-cook',
+          stageIndex: 1,
+          stageLabel: 'Cook | [Stage](https://evil.example)',
+          instruction:
+            'Boil \\[link](https://evil.example) and ![img](https://evil.example/i.png) | stir\nwell',
+          ingredientIds: ['ing-1', 'ing-2'],
+          durationMin: 10,
+          videoTimestampSec: 65,
+        },
+        {
+          id: 'step-extra',
+          stageIndex: 2,
+          stageLabel: 'Serve [Note](https://evil.example)',
+          instruction: 'Garnish ![Pic](https://evil.example/p.png) immediately!',
+          ingredientIds: ['ing-missing'],
+        },
+      ],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const md = formatCfeTableMarkdown(untrustedRecipe, 2);
+
+    expect(md).toContain(
+      '# Pasta \\[Click\\](https://evil.example) & \\!\\[Logo\\](https://evil.example/a.png) # Fake'
+    );
+    expect(md).toContain(
+      '> Desc \\!\\[Pixel\\](https://evil.example/px.gif) \\[Phish\\](https://evil.example)'
+    );
+    expect(md).toContain('**Cuisine:** Italian \\[Promo\\](https://evil.example)');
+    expect(md).toContain(
+      '- Preheat \\!\\[Ad\\](https://evil.example/ad.png) and read \\[guide\\](https://evil.example) ([0:15](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=15s))'
+    );
+    expect(md).toContain('[1:05](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=65s)');
+    expect(md).toContain(
+      '- **Serve \\[Note\\](https://evil.example):** Garnish \\!\\[Pic\\](https://evil.example/p.png) immediately!'
+    );
+
+    const withoutTrustedTimestamps = md.replace(
+      /\(\[\d+:\d{2}\]\(https:\/\/www\.youtube\.com\/watch\?v=dQw4w9WgXcQ&t=\d+s\)\)/g,
+      ''
+    );
+    expect(withoutTrustedTimestamps).not.toMatch(/(?<!\\)!?\[[^\]]*\]\([^)]*\)/);
+    expect(withoutTrustedTimestamps).not.toMatch(/\n# Fake/);
+
+    const tableLines = md.split('\n').filter((line) => line.startsWith('|'));
+    expect(tableLines).toHaveLength(4);
+    for (const line of tableLines) {
+      const unescapedPipes = line.match(/(?<!\\)\|/g) ?? [];
+      expect(unescapedPipes).toHaveLength(5);
+    }
+    expect(tableLines[0]).toContain('Cook \\| \\[Stage\\](https://evil.example)');
+    expect(tableLines[2]).toContain('Spaghetti \\[Brand\\](https://evil.example) \\| Fresh');
+    expect(tableLines[2]).toContain('Boil \\\\\\[link\\](https://evil.example)');
+    expect(tableLines[3]).toContain('| ↑ |');
+  });
+
+  it('escapes untrusted Markdown links/images in shopping list Markdown exports', () => {
+    const customSummary = {
+      ...summary,
+      byAisle: {
+        ...summary.byAisle,
+        Other: [
+          {
+            key: 'custom-oil::ml',
+            ingredientId: 'custom-oil',
+            name: 'Truffle [Buy](https://evil.example) ![Pic](https://evil.example/x.png)',
+            aisle: 'Other' as const,
+            totalBaseQty: 50,
+            baseUnit: 'ml' as const,
+            displayQty: '50 ml',
+            packsNeeded: 1,
+            packSize: 50,
+            packUnit: 'ml' as const,
+            packPriceEur: 0,
+            estimatedCostEur: 0,
+            proportionalCostEur: 0,
+            priceSource: 'local' as const,
+            priceMissing: true,
+            checked: false,
+            sourceRecipes: ['Imported [Dish](https://evil.example)'],
+          },
+        ],
+      },
+    };
+
+    const md = formatShoppingListMarkdown(customSummary, 'Dunnes Stores', true);
+    expect(md).toContain(
+      '**Truffle \\[Buy\\](https://evil.example) \\!\\[Pic\\](https://evil.example/x.png)**'
+    );
+    expect(md).toContain('_Imported \\[Dish\\](https://evil.example)_');
+    expect(md).not.toMatch(/(?<!\\)!?\[[^\]]*\]\([^)]*\)/);
   });
 });
