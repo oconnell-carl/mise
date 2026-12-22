@@ -2,9 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   aggregateShoppingList,
   calculateRecipeMetrics,
+  hasEstimatedNutrition,
   hasValidStorePrice,
   priceKey,
 } from '../src/shared/calculations.js';
+import { FALLBACK_PLACEHOLDER_NUTRITION, type IngredientCatalogItem } from '../src/shared/types.js';
 import { buildSeedRecipes, buildSeedStorePrices, SEED_INGREDIENTS } from '../src/server/seedData.js';
 
 const now = '2026-12-06T00:00:00.000Z';
@@ -155,6 +157,86 @@ describe('calculateRecipeMetrics', () => {
     floorMap.set(chickenKey, { ...baseRow, priceEur: 0.01 });
     const floorMetrics = calculateRecipeMetrics(tuscan, 4, 'tesco-ie', catalogMap, floorMap);
     expect(floorMetrics.missingPriceIngredientIds).toEqual([]);
+  });
+
+  it('flags estimated placeholder nutrition on fallback catalog items and clears once verified store nutrition exists', () => {
+    const base = recipes.find((r) => r.id === 'red-lentil-dahl')!;
+    const fallbackItem: IngredientCatalogItem = {
+      id: 'custom-truffle-paste-a1b2',
+      name: 'Black truffle paste',
+      aisle: 'Other',
+      baseUnit: 'g',
+      gramsPerPiece: 100,
+      nutritionPer100: { ...FALLBACK_PLACEHOLDER_NUTRITION },
+      allergens: [],
+      nutritionEstimated: true,
+    };
+    const extendedCatalog = new Map(catalogMap);
+    extendedCatalog.set(fallbackItem.id, fallbackItem);
+
+    const importedRecipe = {
+      ...base,
+      id: 'imported-truffle-dahl',
+      ingredients: [
+        ...base.ingredients,
+        {
+          id: 'ing-est-1',
+          ingredientId: fallbackItem.id,
+          name: fallbackItem.name,
+          quantity: 50,
+          unit: 'g' as const,
+          orderIndex: base.ingredients.length,
+        },
+        {
+          id: 'ing-est-2',
+          ingredientId: fallbackItem.id,
+          name: 'Black truffle paste (drizzle)',
+          quantity: 10,
+          unit: 'g' as const,
+          orderIndex: base.ingredients.length + 1,
+        },
+      ],
+    };
+
+    expect(hasEstimatedNutrition(fallbackItem)).toBe(true);
+    expect(hasEstimatedNutrition(SEED_INGREDIENTS[0])).toBe(false);
+
+    const baseMetrics = calculateRecipeMetrics(base, 4, 'tesco-ie', extendedCatalog, priceMap);
+    expect(baseMetrics.estimatedNutritionIngredientIds).toEqual([]);
+
+    const estMetrics = calculateRecipeMetrics(
+      importedRecipe,
+      4,
+      'tesco-ie',
+      extendedCatalog,
+      priceMap
+    );
+    expect(estMetrics.estimatedNutritionIngredientIds).toEqual([fallbackItem.id]);
+
+    const verifiedPriceMap = new Map(priceMap);
+    verifiedPriceMap.set(priceKey('tesco-ie', fallbackItem.id), {
+      storeId: 'tesco-ie',
+      ingredientId: fallbackItem.id,
+      packSize: 100,
+      packUnit: 'g',
+      priceEur: 4.5,
+      productName: 'Tesco Finest Black Truffle Paste 100g',
+      nutritionPer100: { kcal: 245, proteinG: 2.1, carbsG: 6.4, fatG: 23.0, fiberG: 3.1 },
+      source: 'live',
+      updatedAt: now,
+    });
+
+    expect(
+      hasEstimatedNutrition(fallbackItem, verifiedPriceMap.get(priceKey('tesco-ie', fallbackItem.id)))
+    ).toBe(false);
+    const verifiedMetrics = calculateRecipeMetrics(
+      importedRecipe,
+      4,
+      'tesco-ie',
+      extendedCatalog,
+      verifiedPriceMap
+    );
+    expect(verifiedMetrics.estimatedNutritionIngredientIds).toEqual([]);
   });
 });
 

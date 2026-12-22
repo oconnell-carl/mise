@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   ALL_APPLIANCES,
+  FALLBACK_PLACEHOLDER_NUTRITION,
   type HouseholdSettings,
   type IngredientCatalogItem,
   type MealPlan,
@@ -143,7 +144,8 @@ export class MiseDb {
         base_unit TEXT NOT NULL,
         grams_per_piece REAL NOT NULL,
         nutrition_json TEXT NOT NULL,
-        allergens_json TEXT NOT NULL
+        allergens_json TEXT NOT NULL,
+        nutrition_estimated INTEGER NOT NULL DEFAULT 0
       );
 
       CREATE TABLE IF NOT EXISTS store_prices (
@@ -264,6 +266,17 @@ export class MiseDb {
       if (!cols.has(col)) {
         this.db.exec(`ALTER TABLE store_prices ADD COLUMN ${col} ${sqlType}`);
       }
+    }
+
+    if (!this.hasColumn('ingredients', 'nutrition_estimated')) {
+      this.db.exec('ALTER TABLE ingredients ADD COLUMN nutrition_estimated INTEGER NOT NULL DEFAULT 0');
+      this.db
+        .prepare(
+          `UPDATE ingredients
+           SET nutrition_estimated = 1
+           WHERE id LIKE 'custom-%' AND nutrition_json = ?`
+        )
+        .run(JSON.stringify(FALLBACK_PLACEHOLDER_NUTRITION));
     }
 
     if (this.hasColumn('recipes', 'owner_user_id')) {
@@ -901,25 +914,8 @@ export class MiseDb {
     return Number(res.changes);
   }
 
-  getIngredients(): IngredientCatalogItem[] {
-    const rows = this.db.prepare('SELECT * FROM ingredients ORDER BY name ASC').all() as Array<Record<string, unknown>>;
-    return rows.map((r) => ({
-      id: String(r.id),
-      name: String(r.name),
-      aisle: String(r.aisle) as IngredientCatalogItem['aisle'],
-      baseUnit: String(r.base_unit) as IngredientCatalogItem['baseUnit'],
-      gramsPerPiece: Number(r.grams_per_piece),
-      nutritionPer100: JSON.parse(String(r.nutrition_json)),
-      allergens: JSON.parse(String(r.allergens_json)),
-    }));
-  }
-
-  getIngredient(id: string): IngredientCatalogItem | null {
-    const r = this.db.prepare('SELECT * FROM ingredients WHERE id = ?').get(id) as
-      | Record<string, unknown>
-      | undefined;
-    if (!r) return null;
-    return {
+  private mapIngredientRow(r: Record<string, unknown>): IngredientCatalogItem {
+    const item: IngredientCatalogItem = {
       id: String(r.id),
       name: String(r.name),
       aisle: String(r.aisle) as IngredientCatalogItem['aisle'],
@@ -928,6 +924,23 @@ export class MiseDb {
       nutritionPer100: JSON.parse(String(r.nutrition_json)),
       allergens: JSON.parse(String(r.allergens_json)),
     };
+    if (Number(r.nutrition_estimated) === 1) {
+      item.nutritionEstimated = true;
+    }
+    return item;
+  }
+
+  getIngredients(): IngredientCatalogItem[] {
+    const rows = this.db.prepare('SELECT * FROM ingredients ORDER BY name ASC').all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapIngredientRow(r));
+  }
+
+  getIngredient(id: string): IngredientCatalogItem | null {
+    const r = this.db.prepare('SELECT * FROM ingredients WHERE id = ?').get(id) as
+      | Record<string, unknown>
+      | undefined;
+    if (!r) return null;
+    return this.mapIngredientRow(r);
   }
 
   createIngredientWithOptionalPrice(
@@ -939,8 +952,8 @@ export class MiseDb {
     try {
       this.db
         .prepare(
-          `INSERT INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json, nutrition_estimated)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           item.id,
@@ -949,7 +962,8 @@ export class MiseDb {
           item.baseUnit,
           item.gramsPerPiece,
           JSON.stringify(item.nutritionPer100),
-          JSON.stringify(item.allergens)
+          JSON.stringify(item.allergens),
+          item.nutritionEstimated ? 1 : 0
         );
       if (initialPrice) {
         if (priceUserId) {
@@ -968,12 +982,12 @@ export class MiseDb {
   upsertIngredient(item: IngredientCatalogItem): void {
     this.db
       .prepare(
-        `INSERT INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO ingredients (id, name, aisle, base_unit, grams_per_piece, nutrition_json, allergens_json, nutrition_estimated)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, aisle=excluded.aisle, base_unit=excluded.base_unit,
            grams_per_piece=excluded.grams_per_piece, nutrition_json=excluded.nutrition_json,
-           allergens_json=excluded.allergens_json`
+           allergens_json=excluded.allergens_json, nutrition_estimated=excluded.nutrition_estimated`
       )
       .run(
         item.id,
@@ -982,7 +996,8 @@ export class MiseDb {
         item.baseUnit,
         item.gramsPerPiece,
         JSON.stringify(item.nutritionPer100),
-        JSON.stringify(item.allergens)
+        JSON.stringify(item.allergens),
+        item.nutritionEstimated ? 1 : 0
       );
   }
 

@@ -34,6 +34,7 @@ import {
   MAX_WEEKLY_BUDGET_EUR,
   MIN_WEEKLY_BUDGET_EUR,
 } from '../../shared/types.js';
+import { hasEstimatedNutrition } from '../../shared/calculations.js';
 import { INGREDIENT_BOUNDS, hasPositiveStorePrice } from '../../shared/ingredientResolution.js';
 import { formatEur } from '../../shared/units.js';
 import { safeExternalUrl } from '../recipeDisplay.js';
@@ -421,6 +422,37 @@ function profileHeaderDescription(authUser: PublicUser | null): string {
     return `Signed in as ${authUser.displayName} — your budget caps, dietary rules, and Irish supermarket prices stay saved to your account.`;
   }
   return 'Everything stays local on your device — budget caps, dietary rules, and Irish supermarket prices.';
+}
+
+function IngredientNutritionCell({
+  ing,
+  price,
+  rawPrice,
+}: {
+  ing: IngredientCatalogItem;
+  price?: StorePrice;
+  rawPrice?: StorePrice;
+}) {
+  const effectiveNutritionPrice = price?.nutritionPer100 ? price : rawPrice;
+  const nutr = effectiveNutritionPrice?.nutritionPer100 ?? ing.nutritionPer100;
+  const isEstimatedNutr = hasEstimatedNutrition(ing, effectiveNutritionPrice);
+  return (
+    <td className="px-3 py-2.5 tabular-nums text-[11px] text-umber">
+      <div className="flex flex-wrap items-center gap-1 font-medium text-ink">
+        <span>
+          {isEstimatedNutr ? `~${nutr.kcal}` : nutr.kcal} kcal · {nutr.proteinG}g P
+        </span>
+        {isEstimatedNutr && (
+          <span className="rounded border border-saffron/40 bg-saffron-soft px-1 py-0.5 text-[10px] font-semibold text-ink">
+            Est.
+          </span>
+        )}
+      </div>
+      <div className="text-[11px] text-ash">
+        {nutr.carbsG}g C · {nutr.fatG}g F
+      </div>
+    </td>
+  );
 }
 
 export function ProfileTab({
@@ -814,9 +846,8 @@ export function ProfileTab({
             <tbody className="divide-y divide-rule/80 bg-ivory">
               {filteredIngredients.map((ing) => {
                 const p = priceByIng.get(ing.id);
+                const rawPrice = rawPriceByIng.get(ing.id);
                 const isEditing = editingPriceId === ing.id;
-                const nutr =
-                  p?.nutritionPer100 ?? rawPriceByIng.get(ing.id)?.nutritionPer100 ?? ing.nutritionPer100;
                 return (
                   <tr key={ing.id} className="hover:bg-linen/60">
                     <td className="px-3.5 py-2.5">
@@ -840,14 +871,7 @@ export function ProfileTab({
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-2.5 tabular-nums text-[11px] text-umber">
-                      <div className="font-medium text-ink">
-                        {nutr.kcal} kcal · {nutr.proteinG}g P
-                      </div>
-                      <div className="text-[11px] text-ash">
-                        {nutr.carbsG}g C · {nutr.fatG}g F
-                      </div>
-                    </td>
+                    <IngredientNutritionCell ing={ing} price={p} rawPrice={rawPrice} />
                     <td className="px-3 py-2.5 tabular-nums text-ink">
                       {isEditing ? (
                         <input

@@ -368,3 +368,23 @@ export function getCfeDesktopMaxWidthClass(stageCount: number): string {
   if (stageCount >= 3) return 'lg:max-w-5xl';
   return 'lg:max-w-3xl';
 }
+
+export function formatKcalDisplay(kcal: number, isEstimated: boolean): string {
+  return isEstimated ? `~${kcal} kcal (est.)` : `${kcal} kcal`;
+}
+
+export function getEstimatedNutritionNames(
+  recipe: Recipe,
+  estimatedIngredientIds: ReadonlyArray<string>
+): string[] {
+  if (estimatedIngredientIds.length === 0) return [];
+  const idSet = new Set(estimatedIngredientIds);
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const ing of recipe.ingredients) {
+    if (!idSet.has(ing.ingredientId) || seen.has(ing.ingredientId)) continue;
+    seen.add(ing.ingredientId);
+    names.push(ing.name);
+  }
+  return names;
+}

@@ -1639,7 +1639,11 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
     if (canWriteGlobalCatalog(req)) {
       db.upsertStorePrice(updated);
       if (detail.nutritionPer100) {
-        db.upsertIngredient({ ...ingredient, nutritionPer100: detail.nutritionPer100 });
+        db.upsertIngredient({
+          ...ingredient,
+          nutritionPer100: detail.nutritionPer100,
+          nutritionEstimated: false,
+        });
       }
     } else {
       db.upsertUserStorePrice(userId, updated);
@@ -1687,7 +1691,8 @@ export function createApp(db: MiseDb, options?: CreateAppOptions) {
         },
         100,
         writeGlobal
-          ? (ing, nutrition) => db.upsertIngredient({ ...ing, nutritionPer100: nutrition })
+          ? (ing, nutrition) =>
+              db.upsertIngredient({ ...ing, nutritionPer100: nutrition, nutritionEstimated: false })
           : undefined,
         storeFetchOptions
       );

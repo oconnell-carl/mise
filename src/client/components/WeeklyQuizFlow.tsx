@@ -78,6 +78,20 @@ export function getQuizBudgetSliderPct(budget: number): number {
   );
 }
 
+function QuizCardCaloriesStat({ kcal, isEstimated }: { kcal: number; isEstimated: boolean }) {
+  return (
+    <div>
+      <div className="text-[11px] font-medium text-umber">
+        {isEstimated ? 'Calories (est.)' : 'Calories'}
+      </div>
+      <div className="mt-0.5 flex items-center justify-center gap-1 text-sm font-semibold text-ink tabular-nums">
+        <Flame className="h-3.5 w-3.5 text-saffron" />
+        {isEstimated ? `~${kcal}` : kcal}
+      </div>
+    </div>
+  );
+}
+
 export function WeeklyQuizFlow({
   weekStart,
   weekRangeLabel,
@@ -870,13 +884,10 @@ export function WeeklyQuizFlow({
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 rounded-2xl bg-linen p-3 text-center">
-                      <div>
-                        <div className="text-[11px] font-medium text-umber">Calories</div>
-                        <div className="mt-0.5 flex items-center justify-center gap-1 text-sm font-semibold text-ink tabular-nums">
-                          <Flame className="h-3.5 w-3.5 text-saffron" />
-                          {currentCard.metrics.nutritionPerServing.kcal}
-                        </div>
-                      </div>
+                      <QuizCardCaloriesStat
+                        kcal={currentCard.metrics.nutritionPerServing.kcal}
+                        isEstimated={currentCard.metrics.estimatedNutritionIngredientIds.length > 0}
+                      />
                       <div>
                         <div className="text-[11px] font-medium text-umber">Protein</div>
                         <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">

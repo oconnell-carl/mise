@@ -3,12 +3,13 @@ import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type {
-  Allergen,
-  IngredientCatalogItem,
-  Recipe,
-  RecipeIngredient,
-  Unit,
+import {
+  FALLBACK_PLACEHOLDER_NUTRITION,
+  type Allergen,
+  type IngredientCatalogItem,
+  type Recipe,
+  type RecipeIngredient,
+  type Unit,
 } from '../shared/types.js';
 import { deriveCfeStepsFromText } from '../shared/cfe.js';
 import {
@@ -769,8 +770,9 @@ export function createFallbackCatalogItem(
           ? 'pcs'
           : 'g',
     gramsPerPiece: 100,
-    nutritionPer100: { kcal: 100, proteinG: 4, carbsG: 12, fatG: 3, fiberG: 2 },
+    nutritionPer100: { ...FALLBACK_PLACEHOLDER_NUTRITION },
     allergens: inferAllergensFromName(name),
+    nutritionEstimated: true,
   };
 }
 

@@ -47,8 +47,10 @@ function escapeCsvCell(raw: string): string {
   return raw;
 }
 
-function escapeMdCell(raw: string): string {
-  return raw.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+export function escapeMdCell(raw: string): string {
+  return raw
+    .replace(/\r\n|\r|\n/g, ' ')
+    .replace(/[\\|[\]<>]|!(?=\[)/g, (ch) => `\\${ch}`);
 }
 
 export function formatShoppingListMarkdown(
@@ -61,8 +63,9 @@ export function formatShoppingListMarkdown(
   const unpricedCount = countUnpricedItems(summary);
   const totalDetail =
     unpricedCount > 0 ? `${pricingLabel} · excludes ${unpricedCount} unpriced` : pricingLabel;
+  const escapedStoreName = escapeMdCell(storeName);
   const lines: string[] = [
-    `# Grocery List — ${storeName}`,
+    `# Grocery List — ${escapedStoreName}`,
     '',
     `- **Week:** ${summary.weekStart}`,
     `- **Total:** ${formatEur(totalEur)} (${totalDetail})`,
@@ -73,7 +76,7 @@ export function formatShoppingListMarkdown(
     const noun = unpricedCount === 1 ? 'item has' : 'items have';
     const verb = unpricedCount === 1 ? 'is' : 'are';
     lines.push(
-      `- **Unpriced items:** ${unpricedCount} ${noun} no ${storeName} price yet and ${verb} excluded from the total`
+      `- **Unpriced items:** ${unpricedCount} ${noun} no ${escapedStoreName} price yet and ${verb} excluded from the total`
     );
   }
 
@@ -86,11 +89,14 @@ export function formatShoppingListMarkdown(
     lines.push('');
     for (const item of items) {
       const box = item.checked ? 'x' : ' ';
-      const name = getDisplayItemName(item);
+      const name = escapeMdCell(getDisplayItemName(item));
       const qty = getDisplayItemQty(item, storePacks);
       const price = formatDisplayItemPrice(item, storePacks);
       const detail = storePacks && !item.priceMissing ? ` (need ${item.displayQty})` : '';
-      const meals = item.sourceRecipes.length > 0 ? ` — _${item.sourceRecipes.join(', ')}_` : '';
+      const meals =
+        item.sourceRecipes.length > 0
+          ? ` — _${item.sourceRecipes.map(escapeMdCell).join(', ')}_`
+          : '';
       lines.push(`- [${box}] **${name}** — ${qty}${detail} · ${price}${meals}`);
     }
   }
@@ -257,12 +263,15 @@ export function formatCfeTableMarkdown(
   const table = buildCfeTable(recipe, safeServings);
   const totalMin = recipe.prepMin + recipe.cookMin;
 
+  const escapedDescription = recipe.description
+    ? escapeMdCell(recipe.description)
+    : 'Cooking for Engineers tabular recipe';
   const lines: string[] = [
-    `# ${recipe.title}`,
+    `# ${escapeMdCell(recipe.title)}`,
     '',
-    `> ${recipe.description || 'Cooking for Engineers tabular recipe'}`,
+    `> ${escapedDescription}`,
     '',
-    `- **Serves:** ${safeServings} · **Time:** ${totalMin} min (${recipe.prepMin}m prep, ${recipe.cookMin}m cook)${recipe.cuisine ? ` · **Cuisine:** ${recipe.cuisine}` : ''}`,
+    `- **Serves:** ${safeServings} · **Time:** ${totalMin} min (${recipe.prepMin}m prep, ${recipe.cookMin}m cook)${recipe.cuisine ? ` · **Cuisine:** ${escapeMdCell(recipe.cuisine)}` : ''}`,
   ];
 
   const prepSteps = table.unlinkedSteps.filter((s) => s.ingredientIds.length === 0);
@@ -277,7 +286,7 @@ export function formatCfeTableMarkdown(
         tsUrl && s.videoTimestampSec !== undefined
           ? ` ([${formatTimestamp(s.videoTimestampSec)}](${tsUrl}))`
           : '';
-      lines.push(`- ${s.instruction}${tsSuffix}`);
+      lines.push(`- ${escapeMdCell(s.instruction)}${tsSuffix}`);
     }
   }
 
@@ -294,8 +303,8 @@ export function formatCfeTableMarkdown(
   for (const row of table.rows) {
     const conv =
       showConversions && row.convertedQtyDisplay ? ` (${row.convertedQtyDisplay})` : '';
-    const ingLabel = `**${row.scaledQtyDisplay}**${conv} ${row.ingredient.name}${row.ingredient.prepNote ? `, _${row.ingredient.prepNote}_` : ''}`;
-    const cols: string[] = [escapeMdCell(ingLabel)];
+    const ingLabel = `**${row.scaledQtyDisplay}**${conv} ${escapeMdCell(row.ingredient.name)}${row.ingredient.prepNote ? `, _${escapeMdCell(row.ingredient.prepNote)}_` : ''}`;
+    const cols: string[] = [ingLabel];
 
     for (let c = 0; c < table.stages.length; c++) {
       const cell = row.cells[c];
@@ -307,9 +316,9 @@ export function formatCfeTableMarkdown(
             tsUrl && cell.videoTimestampSec !== undefined
               ? ` ([${formatTimestamp(cell.videoTimestampSec)}](${tsUrl}))`
               : '';
-          const titlePrefix = cell.stageLabel ? `**${cell.stageLabel}:** ` : '';
-          const text = `${titlePrefix}${cell.instruction ?? ''}${dur}${tsSuffix}`;
-          cols.push(escapeMdCell(text));
+          const titlePrefix = cell.stageLabel ? `**${escapeMdCell(cell.stageLabel)}:** ` : '';
+          const text = `${titlePrefix}${escapeMdCell(cell.instruction ?? '')}${dur}${tsSuffix}`;
+          cols.push(text);
           if (cell.rowSpan > 1) {
             activeSpanByCol.set(c, { remaining: cell.rowSpan - 1, label: '↑' });
           } else {
@@ -341,7 +350,7 @@ export function formatCfeTableMarkdown(
     lines.push('');
     lines.push('## Additional Notes');
     for (const s of extraSteps) {
-      lines.push(`- **${s.stageLabel}:** ${s.instruction}`);
+      lines.push(`- **${escapeMdCell(s.stageLabel)}:** ${escapeMdCell(s.instruction)}`);
     }
   }
 
