@@ -53,11 +53,13 @@ constraints here rather than in inline code comments (`mise/no-comments`).
   strictly isolated per user and never leaked across accounts.
 - **Production deployment specifics (verified live)**: Deployed on Railway Hobby
   in EU West (`europe-west4-drams3a` / `ams`, 1 replica) via multi-stage Node 22
-  `Dockerfile` linked to GitHub `main` auto-deploys (`prDeploys: false` by
-  default). Uses `RAILWAY_RUN_UID=0` so the mounted `/data` volume is writable
-  on boot, and routes the Railway public domain to Railway's injected runtime
-  port (`8080`). Public docs omit live instance URLs and project/service UUIDs
-  to keep public-repo hygiene clean.
+  `Dockerfile` linked to GitHub `main` auto-deploys, with Railway PR preview
+  environments currently enabled on pull requests (observed on PRs `#109`,
+  `#111`–`#113`, `#115`–`#117`, `#119`). Uses `RAILWAY_RUN_UID=0` so the mounted
+  `/data` volume is writable on boot, and routes the Railway public domain to
+  Railway's injected runtime port (`8080`). Public docs and PR cards continue to
+  omit live instance URLs, project/service UUIDs, and secrets to keep
+  public-repo hygiene clean.
 
 ## 2026-12-20 — €0.01 store price floor and "€0 means unpriced" rule
 
