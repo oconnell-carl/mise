@@ -111,8 +111,11 @@ async function runCheck(
 
 export async function verifyMealSwap(baseUrl: string, weekStart: string): Promise<string> {
   assert.ok(weekStart, 'Missing weekStart for meal-swap check');
+  const encodedWeekStart = encodeURIComponent(weekStart);
 
-  const candidatesRes = await fetch(`${baseUrl}/api/plans/${weekStart}/swap-candidates/0`);
+  const candidatesRes = await fetch(
+    `${baseUrl}/api/plans/${encodedWeekStart}/swap-candidates/0`
+  );
   assert.equal(candidatesRes.status, 200);
   const candidatesPayload = (await candidatesRes.json()) as {
     candidates?: Array<{ recipe?: { id?: string } }>;
@@ -130,7 +133,7 @@ export async function verifyMealSwap(baseUrl: string, weekStart: string): Promis
     `First eligible swap candidate for week ${weekStart} day 0 is missing recipe.id`
   );
 
-  const res = await fetch(`${baseUrl}/api/plans/${weekStart}/swap`, {
+  const res = await fetch(`${baseUrl}/api/plans/${encodedWeekStart}/swap`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ dayIndex: 0, recipeId: candidateId }),
@@ -158,7 +161,7 @@ export async function verifyMealSwap(baseUrl: string, weekStart: string): Promis
     `Persisted plan day 0 recipeId mismatch (expected ${candidateId}, got ${persistedDay0?.recipeId ?? 'missing'})`
   );
 
-  const freshRes = await fetch(`${baseUrl}/api/shopping-list/${weekStart}`);
+  const freshRes = await fetch(`${baseUrl}/api/shopping-list/${encodedWeekStart}`);
   assert.equal(freshRes.status, 200);
   const fresh = (await freshRes.json()) as ShoppingListSummary;
   assert.ok(fresh.totalCount > 0, 'Expected non-empty shopping list after meal swap');
