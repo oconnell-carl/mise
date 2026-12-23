@@ -587,7 +587,7 @@ export function ProfileTab({
                   aria-label="Weekly Budget Cap (EUR)"
                   min={MIN_WEEKLY_BUDGET_EUR}
                   max={MAX_WEEKLY_BUDGET_EUR}
-                  step={5}
+                  step={1}
                   value={budgetDraft}
                   onChange={(e) => setBudgetDraft(Number(e.target.value) || MIN_WEEKLY_BUDGET_EUR)}
                   onBlur={() => commitBudget(budgetDraft)}
@@ -605,7 +605,7 @@ export function ProfileTab({
                 aria-label="Weekly budget slider"
                 min={MIN_WEEKLY_BUDGET_EUR}
                 max={MAX_WEEKLY_BUDGET_EUR}
-                step={5}
+                step={1}
                 value={budgetDraft}
                 onChange={(e) => setBudgetDraft(Number(e.target.value))}
                 onMouseUp={() => commitBudget(budgetDraft)}

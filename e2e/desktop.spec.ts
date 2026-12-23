@@ -568,6 +568,127 @@ test.describe('Desktop core flows', () => {
     await expect(page.getByLabel('Weekly Budget Cap (EUR)')).toHaveValue('1000');
   });
 
+  test('preserves off-grid weekly budgets in ProfileTab and WeeklyQuizFlow without snapping or stepMismatch', async ({
+    page,
+    appServer,
+  }) => {
+    await page.goto(appServer.baseUrl);
+    await page.getByRole('button', { name: 'Skip' }).click();
+
+    await page
+      .getByRole('navigation', { name: 'Primary navigation' })
+      .getByRole('button', { name: 'Profile' })
+      .click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Preferences & stores' })
+    ).toBeVisible();
+
+    const budgetInput = page.getByLabel('Weekly Budget Cap (EUR)');
+    const budgetSlider = page.getByLabel('Weekly budget slider');
+    const savedWeeklyCap = page.getByText('Weekly cap', { exact: true }).locator('..');
+
+    const settingsUpdates: Array<Record<string, unknown>> = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === '/api/settings') {
+        settingsUpdates.push(request.postDataJSON() as Record<string, unknown>);
+      }
+    });
+
+    const updateTo87 = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'PUT' &&
+        new URL(res.url()).pathname === '/api/settings' &&
+        res.status() === 200,
+      { timeout: 5_000 }
+    );
+    await budgetInput.fill('87');
+    await budgetInput.press('Enter');
+    await updateTo87;
+
+    expect(settingsUpdates).toEqual([{ weeklyBudgetEur: 87 }]);
+    await expect(savedWeeklyCap).toContainText('€87.00');
+    await expect(budgetInput).toHaveValue('87');
+    await expect(budgetSlider).toHaveValue('87');
+    expect(
+      await budgetInput.evaluate((el: HTMLInputElement) => ({
+        value: el.value,
+        stepMismatch: el.validity.stepMismatch,
+        valid: el.validity.valid,
+      }))
+    ).toEqual({ value: '87', stepMismatch: false, valid: true });
+    expect(
+      await budgetSlider.evaluate((el: HTMLInputElement) => ({
+        value: el.value,
+        stepMismatch: el.validity.stepMismatch,
+        valid: el.validity.valid,
+      }))
+    ).toEqual({ value: '87', stepMismatch: false, valid: true });
+
+    await page.reload();
+    await page
+      .getByRole('navigation', { name: 'Primary navigation' })
+      .getByRole('button', { name: 'Profile' })
+      .click();
+
+    const reloadedInput = page.getByLabel('Weekly Budget Cap (EUR)');
+    const reloadedSlider = page.getByLabel('Weekly budget slider');
+    await expect(reloadedInput).toHaveValue('87');
+    await expect(reloadedSlider).toHaveValue('87');
+    expect(
+      await reloadedInput.evaluate((el: HTMLInputElement) => ({
+        value: el.value,
+        stepMismatch: el.validity.stepMismatch,
+        valid: el.validity.valid,
+      }))
+    ).toEqual({ value: '87', stepMismatch: false, valid: true });
+    expect(
+      await reloadedSlider.evaluate((el: HTMLInputElement) => ({
+        value: el.value,
+        stepMismatch: el.validity.stepMismatch,
+        valid: el.validity.valid,
+      }))
+    ).toEqual({ value: '87', stepMismatch: false, valid: true });
+
+    await reloadedInput.focus();
+    await reloadedInput.blur();
+    await page.waitForLoadState('networkidle');
+    expect(settingsUpdates).toEqual([{ weeklyBudgetEur: 87 }]);
+
+    await page
+      .getByRole('navigation', { name: 'Primary navigation' })
+      .getByRole('button', { name: 'Plan' })
+      .click();
+    await page.getByRole('button', { name: /Plan My Week/i }).click();
+
+    const quizSlider = page.getByLabel('Weekly budget in euros');
+    await expect(quizSlider).toBeVisible();
+    await expect(quizSlider).toHaveValue('87');
+    expect(
+      await quizSlider.evaluate((el: HTMLInputElement) => ({
+        value: el.value,
+        stepMismatch: el.validity.stepMismatch,
+        valid: el.validity.valid,
+      }))
+    ).toEqual({ value: '87', stepMismatch: false, valid: true });
+
+    await quizSlider.fill('93');
+    await expect(quizSlider).toHaveValue('93');
+
+    const updateTo93 = page.waitForResponse(
+      (res) =>
+        res.request().method() === 'PUT' &&
+        new URL(res.url()).pathname === '/api/settings' &&
+        res.status() === 200,
+      { timeout: 5_000 }
+    );
+    await page.getByRole('button', { name: /Pick \d+ dinners?/i }).click();
+    await updateTo93;
+    expect(settingsUpdates).toEqual([
+      { weeklyBudgetEur: 87 },
+      { weeklyBudgetEur: 93, servings: 4 },
+    ]);
+  });
+
   test('excludes ambient host environment variables from the spawned E2E server', async ({
     request,
     startCustomServer,

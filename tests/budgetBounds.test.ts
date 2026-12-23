@@ -80,14 +80,47 @@ describe('ProfileTab budget bounds', () => {
     }
   );
 
+  it('renders an off-grid saved €87 budget on both number and range inputs with step="1"', () => {
+    const html = renderProfileTab({
+      ...BASE_SETTINGS,
+      weeklyBudgetEur: 87,
+    });
+    const numberMatch = html.match(
+      /<input[^>]*aria-label="Weekly Budget Cap \(EUR\)"[^>]*>/
+    );
+    const sliderMatch = html.match(
+      /<input[^>]*aria-label="Weekly budget slider"[^>]*>/
+    );
+
+    expect(numberMatch).not.toBeNull();
+    expect(sliderMatch).not.toBeNull();
+
+    const numberTag = numberMatch![0];
+    expect(numberTag).toContain('type="number"');
+    expect(numberTag).toContain(`min="${MIN_WEEKLY_BUDGET_EUR}"`);
+    expect(numberTag).toContain(`max="${MAX_WEEKLY_BUDGET_EUR}"`);
+    expect(numberTag).toContain('step="1"');
+    expect(numberTag).toContain('value="87"');
+
+    const sliderTag = sliderMatch![0];
+    expect(sliderTag).toContain('type="range"');
+    expect(sliderTag).toContain(`min="${MIN_WEEKLY_BUDGET_EUR}"`);
+    expect(sliderTag).toContain(`max="${MAX_WEEKLY_BUDGET_EUR}"`);
+    expect(sliderTag).toContain('step="1"');
+    expect(sliderTag).toContain('value="87"');
+    expect(html).toContain('€87.00');
+  });
+
   it('issues no settings write when a saved in-range budget is blurred unchanged', () => {
     expect(resolveBudgetCommit(10, 10)).toEqual({ budgetDraft: 10, persist: false });
+    expect(resolveBudgetCommit(87, 87)).toEqual({ budgetDraft: 87, persist: false });
     expect(resolveBudgetCommit(1000, 1000)).toEqual({ budgetDraft: 1000, persist: false });
     expect(resolveBudgetCommit(12.5, 12.5)).toEqual({ budgetDraft: 12.5, persist: false });
   });
 
   it('clamps out-of-range edits to the shared bounds and persists only real changes', () => {
     expect(resolveBudgetCommit(5, 80)).toEqual({ budgetDraft: 10, persist: true });
+    expect(resolveBudgetCommit(87, 80)).toEqual({ budgetDraft: 87, persist: true });
     expect(resolveBudgetCommit(2000, 80)).toEqual({ budgetDraft: 1000, persist: true });
     expect(resolveBudgetCommit(250, 80)).toEqual({ budgetDraft: 250, persist: true });
     expect(resolveBudgetCommit(10.004, 10)).toEqual({ budgetDraft: 10, persist: false });
