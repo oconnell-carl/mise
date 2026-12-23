@@ -307,6 +307,40 @@ describe('WeeklyQuizFlow budget bounds', () => {
     }
   );
 
+  it('renders an off-grid saved €87 budget on the slider with step="1" and value="87"', () => {
+    const settings: HouseholdSettings = {
+      ...DEFAULT_SETTINGS,
+      weeklyBudgetEur: 87,
+    };
+    const metricsMap = computeMetricsMap(settings);
+
+    const html = renderToStaticMarkup(
+      createElement(WeeklyQuizFlow, {
+        weekStart: '2026-12-07',
+        weekRangeLabel: '7–13 Dec',
+        settings,
+        recipes: SEED_RECIPES,
+        metricsByRecipeId: metricsMap,
+        existingPlan: null,
+        onUpdateSettings: async () => {},
+        onSavePlan: async () => {},
+        onClose: () => {},
+      })
+    );
+    const sliderMatch = html.match(
+      /<input[^>]*aria-label="Weekly budget in euros"[^>]*>/
+    );
+
+    expect(sliderMatch).not.toBeNull();
+    const sliderTag = sliderMatch![0];
+    expect(sliderTag).toContain('type="range"');
+    expect(sliderTag).toContain(`min="${MIN_WEEKLY_BUDGET_EUR}"`);
+    expect(sliderTag).toContain(`max="${MAX_WEEKLY_BUDGET_EUR}"`);
+    expect(sliderTag).toContain('step="1"');
+    expect(sliderTag).toContain('value="87"');
+    expect(html).toContain('€87.00');
+  });
+
   it('steps budget within shared €10–€1000 bounds without jumping into the old €30–€200 range', () => {
     expect(MIN_WEEKLY_BUDGET_EUR).toBe(10);
     expect(MAX_WEEKLY_BUDGET_EUR).toBe(1000);
@@ -315,6 +349,8 @@ describe('WeeklyQuizFlow budget bounds', () => {
     expect(stepQuizBudget(12.5, -5)).toBe(10);
     expect(stepQuizBudget(25, -5)).toBe(20);
     expect(stepQuizBudget(25, 5)).toBe(30);
+    expect(stepQuizBudget(87, -5)).toBe(82);
+    expect(stepQuizBudget(87, 5)).toBe(92);
     expect(stepQuizBudget(250, -5)).toBe(245);
     expect(stepQuizBudget(250, 5)).toBe(255);
     expect(stepQuizBudget(998, 5)).toBe(1000);

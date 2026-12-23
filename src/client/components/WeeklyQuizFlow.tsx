@@ -808,7 +808,7 @@ export function WeeklyQuizFlow({
                   aria-label="Weekly budget in euros"
                   min={MIN_WEEKLY_BUDGET_EUR}
                   max={MAX_WEEKLY_BUDGET_EUR}
-                  step={5}
+                  step={1}
                   value={draftBudget}
                   onChange={(e) => setDraftBudget(Number(e.target.value))}
                   className="mise-budget-slider w-full cursor-pointer"
