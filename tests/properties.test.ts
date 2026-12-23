@@ -28,6 +28,7 @@ import {
   filterEligibleRecipes,
   findSwapCandidates,
   generateWeeklyPlan,
+  type PlanGenerationResult,
 } from '../src/shared/planner.js';
 import {
   ALL_DIETARY_TAGS,
@@ -177,6 +178,27 @@ function makeShoppingListItem(index: number, priceSource: PriceSource): Shopping
     checked: false,
     sourceRecipes: ['Test Recipe'],
   };
+}
+
+function assertNonEmptyPlanFailureInvariants(
+  result: Extract<PlanGenerationResult, { ok: false }>,
+  weeklyBudgetEur: number,
+  expectedEligibleCount: number,
+  expectedMinPossibleCostEur: number
+): void {
+  expect(result.reason.length).toBeGreaterThan(0);
+  expect(result.eligibleCount).toBe(expectedEligibleCount);
+  expect(result.minimumPossibleCostEur).toBeDefined();
+  expect(Number.isFinite(result.minimumPossibleCostEur)).toBe(true);
+  expect(result.minimumPossibleCostEur).toBeGreaterThanOrEqual(0);
+  expect(result.minimumPossibleCostEur).toBe(expectedMinPossibleCostEur);
+
+  if (result.reason.includes('below the minimum possible cost')) {
+    expect(result.minimumPossibleCostEur).toBeGreaterThan(weeklyBudgetEur);
+  } else {
+    expect(result.reason).toContain('Could not fit 7 meals');
+    expect(result.minimumPossibleCostEur).toBeLessThanOrEqual(weeklyBudgetEur + 0.001);
+  }
 }
 
 describe('Domain property-based invariants', () => {
@@ -665,10 +687,19 @@ describe('Domain property-based invariants', () => {
           );
 
           if (!result.ok) {
-            expect(result.reason.length).toBeGreaterThan(0);
-            expect(result.eligibleCount).toBe(eligible.length);
             if (eligible.length > 0) {
-              expect(result.minimumPossibleCostEur).toBeGreaterThan(weeklyBudgetEur);
+              const cheapestCost = Math.min(...eligible.map((item) => item.metrics.totalCostEur));
+              const expectedMinPossibleCostEur = round2(7 * cheapestCost);
+              assertNonEmptyPlanFailureInvariants(
+                result,
+                weeklyBudgetEur,
+                eligible.length,
+                expectedMinPossibleCostEur
+              );
+            } else {
+              expect(result.reason.length).toBeGreaterThan(0);
+              expect(result.eligibleCount).toBe(0);
+              expect(result.minimumPossibleCostEur).toBeUndefined();
             }
             return;
           }
@@ -704,6 +735,88 @@ describe('Domain property-based invariants', () => {
       ),
       { numRuns: 100 }
     );
+  });
+
+  it('assertNonEmptyPlanFailureInvariants distinguishes budget-floor failures from Could not fit 7 meals failures', () => {
+    assertNonEmptyPlanFailureInvariants(
+      {
+        ok: false,
+        reason: 'Weekly budget cap (€15.00) is below the minimum possible cost (€28.00) for 2 servings.',
+        eligibleCount: 3,
+        minimumPossibleCostEur: 28,
+      },
+      15,
+      3,
+      28
+    );
+
+    assertNonEmptyPlanFailureInvariants(
+      {
+        ok: false,
+        reason: 'Could not fit 7 meals within €30.00. Minimum possible is €28.00.',
+        eligibleCount: 3,
+        minimumPossibleCostEur: 28,
+      },
+      30,
+      3,
+      28
+    );
+
+    expect(() =>
+      assertNonEmptyPlanFailureInvariants(
+        {
+          ok: false,
+          reason: 'Weekly budget cap (€30.00) is below the minimum possible cost (€28.00) for 2 servings.',
+          eligibleCount: 3,
+          minimumPossibleCostEur: 28,
+        },
+        30,
+        3,
+        28
+      )
+    ).toThrow();
+
+    expect(() =>
+      assertNonEmptyPlanFailureInvariants(
+        {
+          ok: false,
+          reason: 'Could not fit 7 meals within €30.00. Minimum possible is €NaN.',
+          eligibleCount: 3,
+          minimumPossibleCostEur: Number.NaN,
+        },
+        30,
+        3,
+        28
+      )
+    ).toThrow();
+
+    expect(() =>
+      assertNonEmptyPlanFailureInvariants(
+        {
+          ok: false,
+          reason: 'Could not fit 7 meals within €20.00. Minimum possible is €28.00.',
+          eligibleCount: 3,
+          minimumPossibleCostEur: 28,
+        },
+        20,
+        3,
+        28
+      )
+    ).toThrow();
+
+    expect(() =>
+      assertNonEmptyPlanFailureInvariants(
+        {
+          ok: false,
+          reason: 'Unexpected failure reason',
+          eligibleCount: 3,
+          minimumPossibleCostEur: 28,
+        },
+        30,
+        3,
+        28
+      )
+    ).toThrow();
   });
 
   it('dietaryPreferences filtering rejects disallowed recipes and disallowed locked days across synthetic tagged recipe pools', () => {
