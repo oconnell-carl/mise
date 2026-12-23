@@ -525,9 +525,9 @@ export async function searchStoreProducts(
   take = 10,
   options?: StoreFetchOptions
 ): Promise<StoreProductCandidate[]> {
-  assertOutboundFetchAllowed(`store product search (${storeId})`, options?.offlineMode);
   const cfg = WYNSHOP_STORES[storeId];
   if (!cfg) return [];
+  assertOutboundFetchAllowed(`store product search (${storeId})`, options?.offlineMode);
 
   const url = `${cfg.gatewayBase}/search?q=${encodeURIComponent(query)}&take=${Math.min(20, Math.max(1, take))}`;
   try {
@@ -581,9 +581,9 @@ export async function fetchStoreProductDetail(
   ingredient?: IngredientCatalogItem,
   options?: StoreFetchOptions
 ): Promise<StoreProductCandidate | null> {
-  assertOutboundFetchAllowed(`store product detail (${storeId})`, options?.offlineMode);
   const cfg = WYNSHOP_STORES[storeId];
   if (!cfg || !sku) return null;
+  assertOutboundFetchAllowed(`store product detail (${storeId})`, options?.offlineMode);
 
   const url = `${cfg.gatewayBase}/products/${encodeURIComponent(sku)}`;
   try {
