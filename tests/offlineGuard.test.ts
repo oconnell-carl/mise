@@ -177,7 +177,9 @@ describe('Server-side offline fetch guard', () => {
   });
 
   it('blocks storeFetcher live search, detail, and refresh with zero fetch calls while keeping Aldi local-only', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('unexpected live fetch'));
     process.env[E2E_OFFLINE_ENV_VAR] = 'true';
 
     await expect(searchStoreProducts('dunnes', 'chicken')).rejects.toThrow(OfflineFetchBlockedError);
@@ -207,6 +209,25 @@ describe('Server-side offline fetch guard', () => {
     expect(aldiResult.attempted).toBe(0);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('allows local-only store search and detail cleanly in offline mode while rejecting network-backed stores', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('unexpected live fetch'));
+    process.env[E2E_OFFLINE_ENV_VAR] = 'true';
+
+    await expect(searchStoreProducts('aldi-ie', 'chicken')).resolves.toEqual([]);
+    await expect(searchStoreProducts('lidl-ie', 'pasta')).resolves.toEqual([]);
+    await expect(fetchStoreProductDetail('aldi-ie', 'sku-123')).resolves.toBeNull();
+    await expect(fetchStoreProductDetail('lidl-ie', 'sku-456')).resolves.toBeNull();
+    await expect(fetchStoreProductDetail('dunnes', '')).resolves.toBeNull();
+
+    await expect(searchStoreProducts('dunnes', 'chicken')).rejects.toThrow(OfflineFetchBlockedError);
+    await expect(searchStoreProducts('supervalu', 'pasta')).rejects.toThrow(OfflineFetchBlockedError);
+    await expect(fetchStoreProductDetail('dunnes', 'sku-123')).rejects.toThrow(OfflineFetchBlockedError);
+    await expect(fetchStoreProductDetail('supervalu', 'sku-456')).rejects.toThrow(OfflineFetchBlockedError);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('preserves normal live storeFetcher behavior when MISE_E2E_OFFLINE is unset', async () => {
@@ -341,6 +362,19 @@ describe('Server-side offline fetch guard', () => {
     const aldiBody = (await aldiRefreshRes.json()) as { status: string; attempted: number };
     expect(aldiBody.status).toBe('local_only_store');
     expect(aldiBody.attempted).toBe(0);
+
+    const aldiSearchRes = await fetch(`${ctx.baseUrl}/api/stores/aldi-ie/search?q=chicken`);
+    expect(aldiSearchRes.status).toBe(200);
+    const aldiSearchBody = (await aldiSearchRes.json()) as { storeId: string; products: unknown[] };
+    expect(aldiSearchBody.storeId).toBe('aldi-ie');
+    expect(aldiSearchBody.products).toEqual([]);
+
+    const aldiLinkRes = await fetch(`${ctx.baseUrl}/api/stores/aldi-ie/prices/chicken-breast/link-product`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sku: '12345' }),
+    });
+    expect(aldiLinkRes.status).toBe(404);
 
     const createRecipeRes = await fetch(`${ctx.baseUrl}/api/recipes`, {
       method: 'POST',
